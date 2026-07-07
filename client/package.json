@@ -18,8 +18,8 @@
     "chokidar": "^5.0.0",
     "dotenv": "^17.3.1",
     "node-pty": "^1.0.0",
-    "simple-git": "^3.27.0",
-    "ws": "^8.18.0"
+    "simple-git": "^3.36.0",
+    "ws": "^8.21.0"
   },
   "devDependencies": {
     "@types/node": "^20",
