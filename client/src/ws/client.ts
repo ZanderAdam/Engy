@@ -139,6 +139,7 @@ const OUTBOX_MAX = 100;
 
 interface WsClientOptions {
   serverUrl: string;
+  authToken?: string;
   onWatchPathsSync?: (message: WatchPathsSyncMessage) => void;
   terminalManager?: TerminalManager;
   runner?: Runner;
@@ -318,6 +319,7 @@ export class WsClient {
   private readonly wsUrl: string;
   private readonly terminalRelayUrl: string;
   private readonly serverPort: number;
+  private readonly authToken?: string;
   private readonly onWatchPathsSync?: (message: WatchPathsSyncMessage) => void;
   private readonly terminalManager?: TerminalManager;
   private readonly runner: Runner;
@@ -328,6 +330,7 @@ export class WsClient {
     this.serverPort = new URL(options.serverUrl).port
       ? parseInt(new URL(options.serverUrl).port, 10)
       : 3000;
+    this.authToken = options.authToken;
     this.onWatchPathsSync = options.onWatchPathsSync;
     this.terminalManager = options.terminalManager;
     const spawner = new AgentSpawner(this.containerManager, this.coderManager);
@@ -338,6 +341,11 @@ export class WsClient {
     this.intentionallyClosed = false;
     this.createConnection();
     this.createTerminalConnection();
+  }
+
+  /** WS client options carrying the auth token header, or undefined in none mode. */
+  private authHeaders(): { headers: Record<string, string> } | undefined {
+    return this.authToken ? { headers: { 'x-engy-token': this.authToken } } : undefined;
   }
 
   send(message: ClientToServerMessage): void {
@@ -434,7 +442,7 @@ export class WsClient {
     }
 
     console.log(`[ws-main] Connecting to ${this.wsUrl}`);
-    const ws = new WebSocket(this.wsUrl);
+    const ws = new WebSocket(this.wsUrl, this.authHeaders());
     this.ws = ws;
 
     ws.on('open', () => {
@@ -478,7 +486,7 @@ export class WsClient {
     }
 
     console.log(`[ws-terminal] Connecting to ${this.terminalRelayUrl}`);
-    const ws = new WebSocket(this.terminalRelayUrl);
+    const ws = new WebSocket(this.terminalRelayUrl, this.authHeaders());
     this.terminalWs = ws;
 
     ws.on('pong', () => {

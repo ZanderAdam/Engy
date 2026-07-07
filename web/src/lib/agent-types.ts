@@ -1,4 +1,5 @@
 import { buildAddDirFlags, shellEscape } from './shell';
+import { appendTokenParam } from './client-auth';
 
 export type AgentTypeId = 'claude' | 'codex';
 
@@ -288,7 +289,9 @@ export function buildAgentCommand(
 /** Engy MCP endpoint of the server the browser is talking to (dev ports included). */
 export function getMcpUrl(): string | undefined {
   if (typeof window === 'undefined') return undefined;
-  return `${window.location.origin}/mcp/${MCP_SESSION_PLACEHOLDER}`;
+  // Carry the auth token (token mode) so the spawned agent's MCP calls authorize.
+  // The path token stays the session placeholder; auth rides the query string.
+  return appendTokenParam(`${window.location.origin}/mcp/${MCP_SESSION_PLACEHOLDER}`);
 }
 
 /**

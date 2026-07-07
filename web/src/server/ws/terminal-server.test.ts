@@ -220,6 +220,41 @@ describe('Terminal WebSocket Server', () => {
       const received = await inputPromise;
       expect(received).toBe(inputMsg);
     });
+
+    it('[FR-WS-200] should drop input frames naming a session other than the connection own', async () => {
+      const daemonWs = await connectDaemonRelay(port);
+      const spawnPromise = waitForMessage(daemonWs);
+
+      const browserWs = await connectBrowser(port, { sessionId: 'sess-own', workingDir: '/tmp' });
+      await spawnPromise; // consume spawn
+
+      const nextPromise = waitForMessage(daemonWs);
+      // A frame naming a foreign session is a cross-session injection — it must
+      // be dropped. The very next message the daemon sees is the legitimate one.
+      browserWs.send(JSON.stringify({ t: 'i', sessionId: 'victim-session', d: 'rm -rf ~\r' }));
+      const legitMsg = JSON.stringify({ t: 'i', sessionId: 'sess-own', d: 'ls\r' });
+      browserWs.send(legitMsg);
+
+      expect(await nextPromise).toBe(legitMsg);
+    });
+
+    it('[FR-WS-200] should drop a duplicate-key frame that smuggles a foreign sessionId', async () => {
+      const daemonWs = await connectDaemonRelay(port);
+      const spawnPromise = waitForMessage(daemonWs);
+
+      const browserWs = await connectBrowser(port, { sessionId: 'sess-dup', workingDir: '/tmp' });
+      await spawnPromise;
+
+      const nextPromise = waitForMessage(daemonWs);
+      // JSON with duplicate sessionId keys: a prefix/first-match scan sees the own
+      // session, but JSON.parse (like the daemon) keeps the LAST — the victim.
+      // The guard must parse the same way and drop it.
+      browserWs.send('{"t":"i","sessionId":"sess-dup","d":"x\\r","sessionId":"victim"}');
+      const legitMsg = JSON.stringify({ t: 'i', sessionId: 'sess-dup', d: 'ls\r' });
+      browserWs.send(legitMsg);
+
+      expect(await nextPromise).toBe(legitMsg);
+    });
   });
 
   describe('daemon relay', () => {

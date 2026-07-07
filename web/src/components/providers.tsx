@@ -3,9 +3,17 @@
 import { useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { trpc, getTrpcClientOptions } from "@/lib/trpc";
+import { bootstrapClientToken } from "@/lib/client-auth";
 import { ThemeProvider } from "./theme-provider";
 
 export function Providers({ children }: { children: React.ReactNode }) {
+  // Capture a `?token=` bootstrap param into localStorage before the tRPC client
+  // issues its first request. Runs once (useState initializer); no-op in none mode.
+  useState(() => {
+    bootstrapClientToken();
+    return null;
+  });
+
   const [queryClient] = useState(
     () =>
       new QueryClient({

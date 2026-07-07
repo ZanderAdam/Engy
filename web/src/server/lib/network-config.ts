@@ -1,0 +1,221 @@
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { IncomingMessage } from 'node:http';
+import { getEngyDir } from '../db/client';
+
+/**
+ * Network exposure + authentication posture for the single HTTP server.
+ *
+ * Engy's daemon runs shell commands, git, and file I/O on the real machine, so
+ * every request surface (WS, tRPC, MCP, raw HTTP) is an RCE vector. This module
+ * is the single source of truth for how those surfaces are gated:
+ *
+ * - Loopback bind + `authMode: 'none'` — the safe default for local dev.
+ * - Non-loopback bind (LAN / tailnet / 0.0.0.0) REQUIRES `authMode: 'token'`.
+ *   Starting exposed with no auth is refused (see the interlock below) so the
+ *   dangerous wide-open state can't be reached by accident.
+ *
+ * The token is presented explicitly by clients (WS query param / `x-engy-token`
+ * header) — never as an auto-sent cookie — so a malicious webpage can't ride it
+ * (CSWSH). Origin/Host allowlisting is defense-in-depth on top.
+ */
+
+type AuthMode = 'none' | 'token';
+
+interface NetworkConfig {
+  bindHost: string;
+  authMode: AuthMode;
+  token: string | null;
+  /** Extra browser origins allowed beyond loopback + the bind host. */
+  allowedOrigins: string[];
+  isLoopbackBind: boolean;
+}
+
+const CONFIG_KEY = '__engy_network_config__' as const;
+const TOKEN_FILENAME = 'auth-token';
+
+function isLoopbackHostname(hostname: string): boolean {
+  return hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '::1';
+}
+
+/** A wildcard bind (all interfaces) never appears in a browser Host/Origin header. */
+function isWildcardBind(host: string): boolean {
+  return host === '0.0.0.0' || host === '::';
+}
+
+function loadOrCreateToken(): string {
+  const file = path.join(getEngyDir(), TOKEN_FILENAME);
+  try {
+    const existing = fs.readFileSync(file, 'utf-8').trim();
+    if (existing) return existing;
+  } catch {
+    // Not present yet — fall through to generate.
+  }
+  const token = randomBytes(32).toString('hex');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${token}\n`, { mode: 0o600 });
+  console.log(`[auth] Generated auth token at ${file} (mode 0600)`);
+  return token;
+}
+
+function resolveNetworkConfig(): NetworkConfig {
+  const bindHost = process.env.ENGY_BIND_HOST?.trim() || '127.0.0.1';
+  const isLoopbackBind = isLoopbackHostname(bindHost);
+
+  const rawMode = process.env.ENGY_AUTH_MODE?.trim();
+  let authMode: AuthMode;
+  if (rawMode === 'none' || rawMode === 'token') {
+    authMode = rawMode;
+  } else {
+    if (rawMode) {
+      throw new Error(
+        `Invalid ENGY_AUTH_MODE='${rawMode}'. Expected 'none' or 'token' (or leave unset).`,
+      );
+    }
+    authMode = isLoopbackBind ? 'none' : 'token';
+  }
+
+  // Interlock: never serve an exposed bind with no authentication.
+  if (!isLoopbackBind && authMode === 'none') {
+    throw new Error(
+      `Refusing to start: ENGY_BIND_HOST='${bindHost}' exposes Engy beyond loopback, but ` +
+        `ENGY_AUTH_MODE='none'. Engy's daemon runs shell commands, so an exposed unauthenticated ` +
+        `server is a remote-code-execution risk. Set ENGY_AUTH_MODE=token (recommended) or bind to ` +
+        `127.0.0.1. See docs/projects/initial/security-audit.md.`,
+    );
+  }
+
+  const token =
+    authMode === 'token' ? process.env.ENGY_AUTH_TOKEN?.trim() || loadOrCreateToken() : null;
+
+  const allowedOrigins = (process.env.ENGY_ALLOWED_ORIGINS ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  // A wildcard bind can't be matched against a browser Host/Origin, so without an
+  // explicit allowlist we fall back to token-only gating (see isOriginAllowed).
+  // Warn so the operator can add ENGY_ALLOWED_ORIGINS for defense-in-depth.
+  if (isWildcardBind(bindHost) && allowedOrigins.length === 0) {
+    console.warn(
+      `[auth] ENGY_BIND_HOST='${bindHost}' with no ENGY_ALLOWED_ORIGINS — browser Origin/Host ` +
+        `checks fall back to token-only. Set ENGY_ALLOWED_ORIGINS to your access URL(s) to ` +
+        `restore Origin/rebinding defense-in-depth.`,
+    );
+  }
+
+  return { bindHost, authMode, token, allowedOrigins, isLoopbackBind };
+}
+
+/** Resolved once and cached on globalThis so Next.js HMR re-imports reuse it. */
+export function getNetworkConfig(): NetworkConfig {
+  const g = globalThis as Record<string, unknown>;
+  const cached = g[CONFIG_KEY] as NetworkConfig | undefined;
+  if (cached) return cached;
+  const cfg = resolveNetworkConfig();
+  g[CONFIG_KEY] = cfg;
+  return cfg;
+}
+
+/** Test-only: drop the cached config so the next getNetworkConfig() re-reads env. */
+export function resetNetworkConfig(): void {
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('resetNetworkConfig() must not be called in production');
+  }
+  delete (globalThis as Record<string, unknown>)[CONFIG_KEY];
+}
+
+/** Constant-time token check. Always true in `none` mode. */
+export function isTokenValid(provided: string | null | undefined): boolean {
+  const cfg = getNetworkConfig();
+  if (cfg.authMode === 'none') return true;
+  if (!cfg.token || !provided) return false;
+  const a = Buffer.from(provided);
+  const b = Buffer.from(cfg.token);
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+
+/**
+ * Browser Origin allowlist. A missing Origin means a non-browser client
+ * (the daemon, curl, an MCP client) — allowed, since the token is the real gate
+ * there. Present origins must be loopback, the bind host, or explicitly allowed.
+ */
+export function isOriginAllowed(origin: string | undefined): boolean {
+  if (!origin) return true;
+  const cfg = getNetworkConfig();
+  if (cfg.allowedOrigins.includes(origin)) return true;
+  try {
+    const { hostname } = new URL(origin);
+    if (isLoopbackHostname(hostname) || hostname === cfg.bindHost) return true;
+    // Wildcard bind can't be matched by hostname; with no allowlist configured,
+    // defer to the token (token-only gating). An allowlist, if set, is enforced.
+    return isWildcardBind(cfg.bindHost) && cfg.allowedOrigins.length === 0;
+  } catch {
+    return false;
+  }
+}
+
+/** Host header allowlist — defends DNS rebinding. Applied to gated surfaces only. */
+export function isHostAllowed(hostHeader: string | undefined): boolean {
+  if (!hostHeader) return true;
+  const cfg = getNetworkConfig();
+  if (
+    cfg.allowedOrigins.some((o) => {
+      try {
+        return new URL(o).host === hostHeader;
+      } catch {
+        return false;
+      }
+    })
+  ) {
+    return true;
+  }
+  const hostname = hostHeader.replace(/:\d+$/, '');
+  if (isLoopbackHostname(hostname) || hostname === cfg.bindHost) return true;
+  return isWildcardBind(cfg.bindHost) && cfg.allowedOrigins.length === 0;
+}
+
+function tokenFromUrl(reqUrl: string | undefined, hostHeader: string | undefined): string | undefined {
+  try {
+    const url = new URL(reqUrl ?? '/', `http://${hostHeader ?? 'localhost'}`);
+    return url.searchParams.get('token') ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Extract the auth token from a Node IncomingMessage (header preferred, else `?token=`). */
+export function extractRequestToken(req: IncomingMessage): string | undefined {
+  const header = req.headers['x-engy-token'];
+  if (typeof header === 'string' && header) return header;
+  return tokenFromUrl(req.url, req.headers.host);
+}
+
+/**
+ * Full authorization decision for a gated Node request or WS upgrade:
+ * Origin allowed AND Host allowed AND token valid.
+ */
+export function isRequestAuthorized(req: IncomingMessage): boolean {
+  return (
+    isOriginAllowed(req.headers.origin) &&
+    isHostAllowed(req.headers.host) &&
+    isTokenValid(extractRequestToken(req))
+  );
+}
+
+/** Authorization decision for a Fetch API Request (tRPC route handler). */
+export function isFetchRequestAuthorized(req: Request): boolean {
+  const origin = req.headers.get('origin') ?? undefined;
+  const host = req.headers.get('host') ?? undefined;
+  let token = req.headers.get('x-engy-token') ?? undefined;
+  if (!token) {
+    try {
+      token = new URL(req.url).searchParams.get('token') ?? undefined;
+    } catch {
+      token = undefined;
+    }
+  }
+  return isOriginAllowed(origin) && isHostAllowed(host) && isTokenValid(token);
+}

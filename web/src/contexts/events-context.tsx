@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 import type { TerminalActivityState } from '@engy/common';
+import { appendTokenParam } from '@/lib/client-auth';
 
 // ── Event Types ─────────────────────────────────────────────────────
 
@@ -155,7 +156,9 @@ export function EventsProvider({ workspaceSlug, children }: EventsProviderProps)
       if (disposed) return;
 
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const ws = new WebSocket(`${protocol}//${window.location.host}/ws/events`);
+      const ws = new WebSocket(
+        appendTokenParam(`${protocol}//${window.location.host}/ws/events`),
+      );
       wsRef.current = ws;
 
       // Deltas broadcast while the socket was down are gone for good, so

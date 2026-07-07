@@ -252,6 +252,26 @@ async function handleTerminalConnection(
   ws.on('message', (raw: Buffer | string) => {
     const str = typeof raw === 'string' ? raw : raw.toString('utf-8');
 
+    // Bind this connection to the sessionId it opened with. Parse the frame the
+    // SAME way the daemon routes it — full JSON, last duplicate key wins — so a
+    // padded frame (sessionId pushed past a prefix scan) or a duplicate-key frame
+    // can't smuggle a foreign sessionId into another pane's PTY. Every browser
+    // control frame carries a sessionId; anything we can't parse, or that names a
+    // different session, is dropped (fail closed).
+    let frameSid: string | null = null;
+    try {
+      const parsed = JSON.parse(str) as { sessionId?: unknown };
+      if (typeof parsed.sessionId === 'string') frameSid = parsed.sessionId;
+    } catch {
+      return;
+    }
+    if (frameSid !== sessionId) {
+      console.warn(
+        `[terminal] sid=${short} dropped frame for foreign session ${frameSid?.slice(0, 8) ?? '<none>'}`,
+      );
+      return;
+    }
+
     // Liveness probe from the browser's wake handler — answered here so a
     // healthy socket is confirmed without a daemon round-trip.
     if (str.startsWith('{"t":"ping"')) {

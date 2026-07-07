@@ -145,6 +145,14 @@ function rejectAllPending(state: AppState): void {
 }
 
 function handleMessage(ws: WebSocket, msg: ClientToServerMessage, state: AppState): void {
+  // Only the registered daemon may drive server state. REGISTER is the bootstrap
+  // exception (it establishes which connection IS the daemon); every other
+  // message from a connection that is not the current daemon is ignored, so a
+  // stray or hostile /ws peer can't inject responses or fabricate events.
+  if (msg.type !== 'REGISTER' && ws !== state.daemon) {
+    return;
+  }
+
   switch (msg.type) {
     case 'REGISTER':
       handleRegister(ws, msg, state);

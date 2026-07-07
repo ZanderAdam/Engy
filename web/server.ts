@@ -13,9 +13,16 @@ import { loadPersistedTerminalSessions } from './src/server/ws/terminal-session-
 import { attachMCP, isMcpPath } from './src/server/mcp/index';
 import { runMigrations, runPostMigrationBackfills } from './src/server/db/migrate';
 import { startPrPoller, stopPrPoller } from './src/server/pr/poller';
+import { getNetworkConfig, isRequestAuthorized } from './src/server/lib/network-config';
 
 const dev = process.env.NODE_ENV !== 'production';
 const port = parseInt(process.env.PORT || '3000', 10);
+
+// Resolve the network posture up front — this throws (refuses to start) when the
+// server is bound beyond loopback with authentication disabled.
+const netConfig = getNetworkConfig();
+
+const RENAME_MAX_BODY_BYTES = 8_192;
 
 const app = next({ dev });
 const handle = app.getRequestHandler();
@@ -35,6 +42,14 @@ app.prepare().then(() => {
 
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
+
+    // Gate the raw terminal HTTP endpoints behind the same auth as the rest of
+    // the app. Next.js pages and the MCP transport run their own paths below.
+    if (url.pathname.startsWith('/api/terminal/') && !isRequestAuthorized(req)) {
+      res.writeHead(401, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Unauthorized' }));
+      return;
+    }
 
     // Terminal session list endpoint — returns persisted sessions filtered by
     // scope, or every session when `all=1` (the command center's global view).
@@ -72,9 +87,26 @@ app.prepare().then(() => {
 
     // Terminal session rename endpoint
     if (req.method === 'POST' && url.pathname === '/api/terminal/sessions/rename') {
+      if (!(req.headers['content-type'] ?? '').includes('application/json')) {
+        res.writeHead(415, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Content-Type must be application/json' }));
+        return;
+      }
       let body = '';
-      req.on('data', (chunk: Buffer) => { body += chunk.toString(); });
+      let aborted = false;
+      req.on('data', (chunk: Buffer) => {
+        if (aborted) return;
+        if (body.length + chunk.length > RENAME_MAX_BODY_BYTES) {
+          aborted = true;
+          res.writeHead(413, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Request body too large' }));
+          req.destroy();
+          return;
+        }
+        body += chunk.toString();
+      });
       req.on('end', () => {
+        if (aborted) return;
         try {
           const { sessionId, newLabel } = JSON.parse(body) as { sessionId: string; newLabel: string };
           if (typeof sessionId !== 'string' || !sessionId || typeof newLabel !== 'string' || !newLabel.trim()) {
@@ -114,6 +146,21 @@ app.prepare().then(() => {
 
   server.on('upgrade', (req, socket, head) => {
     const { pathname } = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
+    // Every Engy WS endpoint lives at /ws or under /ws/. A prefix match ensures a
+    // future sub-path can't be added without inheriting the auth gate. Next.js HMR
+    // upgrades use /_next/webpack-hmr, so this never shadows them.
+    const isEngyWsPath = pathname === '/ws' || pathname.startsWith('/ws/');
+
+    // Authenticate every Engy WS endpoint before upgrading. Rejecting here (not
+    // in the connection handler) means an unauthorized peer never gets a socket.
+    // Browsers cannot forge the token (it is not a cookie), so this also closes
+    // cross-site WebSocket hijacking. Next.js HMR sockets pass through untouched.
+    if (isEngyWsPath && !isRequestAuthorized(req)) {
+      socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+
     if (pathname === '/ws') {
       wss.handleUpgrade(req, socket, head, (ws) => {
         wss.emit('connection', ws, req);
@@ -140,7 +187,10 @@ app.prepare().then(() => {
 
   server.on('close', () => stopPrPoller(state));
 
-  server.listen(port, () => {
-    console.log(`> Ready on http://localhost:${port}`);
+  server.listen(port, netConfig.bindHost, () => {
+    console.log(
+      `> Ready on http://${netConfig.bindHost}:${port} ` +
+        `(auth: ${netConfig.authMode}${netConfig.isLoopbackBind ? ', loopback' : ', exposed'})`,
+    );
   });
 });

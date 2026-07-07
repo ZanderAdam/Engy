@@ -11,6 +11,28 @@ const SERVER_URL = process.env.ENGY_SERVER_URL ?? 'http://localhost:3000';
 const ENGY_DIR = process.env.ENGY_DIR ?? path.join(os.homedir(), '.engy');
 const PID_FILE = path.join(ENGY_DIR, 'daemon.pid');
 
+/**
+ * Shared secret presented on both WS connections when the server runs in token
+ * mode. Read from ENGY_AUTH_TOKEN, else the `auth-token` file the server writes
+ * into ENGY_DIR. Absent in loopback `none` mode — the daemon then sends nothing
+ * and the server requires nothing.
+ */
+function resolveAuthToken(): string | undefined {
+  const fromEnv = process.env.ENGY_AUTH_TOKEN?.trim();
+  if (fromEnv) return fromEnv;
+  try {
+    const fromFile = fs.readFileSync(path.join(ENGY_DIR, 'auth-token'), 'utf-8').trim();
+    if (fromFile) return fromFile;
+  } catch (err) {
+    // ENOENT is the normal loopback/none case; anything else (EACCES, EISDIR)
+    // would otherwise silently degrade to "no token" and fail auth confusingly.
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+      console.warn('[daemon] Unexpected error reading auth-token file:', err);
+    }
+  }
+  return undefined;
+}
+
 function isProcessRunning(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -86,6 +108,7 @@ function main(): void {
 
   const wsClient = new WsClient({
     serverUrl: SERVER_URL,
+    authToken: resolveAuthToken(),
     onWatchPathsSync: (msg) => {
       specWatcher.sync(msg.payload.workspaces);
     },

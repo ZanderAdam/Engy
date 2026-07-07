@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { eq, and, desc, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import path from 'node:path';
 import { getDb } from '../db/client';
+import { isRequestAuthorized } from '../lib/network-config';
 import {
   tasks,
   taskDependencies,
@@ -423,6 +424,17 @@ export function attachMCP(server: HttpServer): void {
     // The path token is the ONLY identity channel that every MCP client honors,
     // because a client always POSTs to the endpoint URL it was configured with.
     if (!isMcpPath(url.pathname)) return;
+
+    // MCP tools mutate project state and can dispatch prompts into live agents,
+    // so the endpoint is gated by the same token as every other surface. Engy
+    // injects the token into the MCP config it generates for spawned agents
+    // (see agent-types.ts); in loopback `none` mode this always passes.
+    if (!isRequestAuthorized(req)) {
+      res.writeHead(401, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Unauthorized' }));
+      return;
+    }
+
     let callerTerminalSessionId: string | undefined;
     try {
       callerTerminalSessionId = parseMcpSessionToken(url.pathname);
