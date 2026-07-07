@@ -69,6 +69,7 @@ import {
   localGitRunner,
   type GitRunner,
   globTestFiles,
+  validateRef,
 } from '../git/index.js';
 import { ContainerManager } from '../container/manager.js';
 import { CoderManager, shellQuote } from '../container/coder-manager.js';
@@ -300,6 +301,8 @@ function resolveContainedPath(rootDir: string, relPath: string, label: string): 
   return resolved;
 }
 
+const MAX_CREATE_DIR_PATHS = 100;
+
 export class WsClient {
   private ws: WebSocket | null = null;
   private terminalWs: WebSocket | null = null;
@@ -316,6 +319,9 @@ export class WsClient {
   private outbox: ClientToServerMessage[] = [];
   // Last-pong timestamps for half-open detection.
   private lastPong: Record<'main' | 'terminal', number> = { main: 0, terminal: 0 };
+  // Workspace roots synced from the server; used for path containment checks.
+  private syncedWorkspaces: Array<{ slug: string; repos: string[]; docsDir?: string | null }> = [];
+  private readonly engyDir: string;
   private readonly wsUrl: string;
   private readonly terminalRelayUrl: string;
   private readonly serverPort: number;
@@ -335,6 +341,38 @@ export class WsClient {
     this.terminalManager = options.terminalManager;
     const spawner = new AgentSpawner(this.containerManager, this.coderManager);
     this.runner = options.runner ?? new Runner(spawner, (msg) => this.send(msg));
+
+    const rawEngyDir = process.env.ENGY_DIR ?? path.join(os.homedir(), '.engy');
+    this.engyDir = rawEngyDir.startsWith('~')
+      ? path.join(os.homedir(), rawEngyDir.slice(1))
+      : path.resolve(rawEngyDir);
+  }
+
+  /**
+   * Returns the union of allowed filesystem roots: daemon's ENGY_DIR plus every
+   * synced workspace's repos[] and docsDir.
+   */
+  private getAllowedDaemonRoots(): string[] {
+    const roots: string[] = [this.engyDir];
+    for (const ws of this.syncedWorkspaces) {
+      for (const repo of ws.repos) {
+        if (repo) roots.push(path.resolve(repo));
+      }
+      if (ws.docsDir) roots.push(path.resolve(ws.docsDir));
+    }
+    return roots;
+  }
+
+  /**
+   * Returns true if the resolved form of candidate equals or is nested within
+   * any allowed daemon root.
+   */
+  private isDaemonPathAllowed(candidate: string): boolean {
+    const resolved = path.resolve(candidate);
+    for (const root of this.getAllowedDaemonRoots()) {
+      if (resolved === root || resolved.startsWith(root + path.sep)) return true;
+    }
+    return false;
   }
 
   connect(): void {
@@ -730,7 +768,14 @@ export class WsClient {
 
   private async handleSearchFilesRequest(message: SearchFilesRequestMessage): Promise<void> {
     const { requestId, dirs, query, limit } = message.payload;
-    const results = await searchFilesInDirs(dirs, query, limit);
+    const allowedDirs = dirs.filter((dir) => this.isDaemonPathAllowed(dir));
+    const rejectedCount = dirs.length - allowedDirs.length;
+    if (rejectedCount > 0) {
+      console.warn(
+        `[ws-main] SEARCH_FILES_REQUEST: filtered ${rejectedCount} dir(s) outside allowed roots`,
+      );
+    }
+    const results = await searchFilesInDirs(allowedDirs, query, limit);
     this.send({
       type: 'SEARCH_FILES_RESPONSE',
       payload: { requestId, results },
@@ -905,6 +950,14 @@ export class WsClient {
 
   private async handleDirListRequest(message: DirListRequestMessage): Promise<void> {
     const { requestId, dirPath } = message.payload;
+    if (!this.isDaemonPathAllowed(dirPath)) {
+      console.warn(`[ws-main] DIR_LIST_REQUEST: rejected path outside allowed roots: ${dirPath}`);
+      this.send({
+        type: 'DIR_LIST_RESPONSE',
+        payload: { requestId, error: `Path is outside allowed workspace roots: ${dirPath}` },
+      });
+      return;
+    }
     try {
       const entries = await readdir(dirPath, { withFileTypes: true });
       const dirs = entries.filter((e) => e.isDirectory()).map((e) => e.name);
@@ -937,6 +990,16 @@ export class WsClient {
 
   private async handleCreateDirRequest(message: CreateDirRequestMessage): Promise<void> {
     const { requestId, paths } = message.payload;
+    if (paths.length > MAX_CREATE_DIR_PATHS) {
+      this.send({
+        type: 'CREATE_DIR_RESPONSE',
+        payload: {
+          requestId,
+          error: `Too many paths: ${paths.length} exceeds the limit of ${MAX_CREATE_DIR_PATHS}`,
+        },
+      });
+      return;
+    }
     try {
       const results = await Promise.all(
         paths.map(async (p) => {
@@ -1088,6 +1151,9 @@ export class WsClient {
     const quote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
     let script: string;
     if (ref) {
+      // Reject refs that could be read as git flags (arg injection), matching
+      // the validation applied to local git show in git/index.ts.
+      validateRef(ref);
       let root = repoDir;
       try {
         const { stdout: rootOut } = await this.gitRunnerFor(workspace)([

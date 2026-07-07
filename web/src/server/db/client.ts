@@ -30,8 +30,10 @@ export function getDb() {
   fs.mkdirSync(dir, { recursive: true });
 
   const dbPath = path.join(dir, 'engy.db');
-  console.log(`[db] Resolved ENGY_DIR: ${dir}`);
-  console.log(`[db] Database path: ${dbPath}`);
+  if (process.env.ENGY_DEBUG) {
+    console.log(`[db] Resolved ENGY_DIR: ${dir}`);
+    console.log(`[db] Database path: ${dbPath}`);
+  }
 
   const sqlite = new Database(dbPath);
   sqlite.pragma('journal_mode = WAL');

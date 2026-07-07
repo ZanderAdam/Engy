@@ -30,10 +30,29 @@ import {
 } from '../../ws/server';
 import type { AppState } from '../context';
 
+// Keep in sync with client/src/container/config-generator.ts sanitization rules.
+const DEBIAN_PACKAGE_NAME_RE = /^[a-z0-9][a-z0-9+.-]*$/;
+const DOMAIN_NAME_RE = /^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$/;
+
 const containerConfigSchema = z
   .object({
-    allowedDomains: z.array(z.string()).optional(),
-    extraPackages: z.array(z.string()).optional(),
+    allowedDomains: z
+      .array(
+        z
+          .string()
+          .regex(DOMAIN_NAME_RE, 'Each domain must be a valid hostname (e.g. api.example.com)'),
+      )
+      .optional(),
+    extraPackages: z
+      .array(
+        z
+          .string()
+          .regex(
+            DEBIAN_PACKAGE_NAME_RE,
+            'Each package name must follow Debian naming rules (lowercase letters, digits, +, ., -)',
+          ),
+      )
+      .optional(),
     envVars: z.record(z.string(), z.string()).optional(),
     idleTimeout: z.number().min(1).optional(),
   })

@@ -1,6 +1,11 @@
 import { mkdir, writeFile, access } from 'node:fs/promises';
 import { join, resolve, relative } from 'node:path';
 
+// Debian package naming rules: lowercase letters, digits, +, ., -
+const DEBIAN_PACKAGE_NAME_RE = /^[a-z0-9][a-z0-9+.-]*$/;
+// RFC-compliant hostname: labels of alphanumeric + hyphens, dot-separated, TLD >= 2 chars
+const DOMAIN_NAME_RE = /^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$/;
+
 export interface ConfigGeneratorOptions {
   docsDir: string;
   repos: string[];
@@ -107,7 +112,8 @@ export function dockerfileContent(extraPackages?: string[]): string {
     'vim',
   ];
 
-  const allPackages = extraPackages ? [...basePackages, ...extraPackages] : basePackages;
+  const safeExtra = (extraPackages ?? []).filter((p) => DEBIAN_PACKAGE_NAME_RE.test(p));
+  const allPackages = [...basePackages, ...safeExtra];
   const packageList = allPackages.map((p) => `  ${p}`).join(' \\\n');
 
   return `FROM node:20
@@ -197,9 +203,10 @@ export function firewallScriptContent(allowedDomains?: string[], hostPorts?: num
     'update.code.visualstudio.com',
   ];
 
-  const allDomains = allowedDomains ? [...defaultDomains, ...allowedDomains] : defaultDomains;
+  const safeDomains = (allowedDomains ?? []).filter((d) => DOMAIN_NAME_RE.test(d));
+  const allDomains = [...defaultDomains, ...safeDomains];
 
-  const domainEntries = allDomains.map((d) => `    "${d}"`).join(' \\\n');
+  const domainEntries = allDomains.map((d) => `    '${d}'`).join(' \\\n');
 
   const ports = hostPorts ?? [];
   const hostPortsIPv4Block =

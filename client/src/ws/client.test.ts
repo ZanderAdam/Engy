@@ -11,6 +11,9 @@ import type {
   RemoteFilePushRequestMessage,
   WorktreeMergeRequestMessage,
   DevcontainerConfigGenerateRequestMessage,
+  DirListRequestMessage,
+  SearchFilesRequestMessage,
+  CreateDirRequestMessage,
 } from '@engy/common';
 import type { TerminalManager } from '../terminal/manager.js';
 import type { PersistentSession } from '../terminal/types.js';
@@ -1729,6 +1732,10 @@ describe('WsClient dir list handler', () => {
 
     const ws = await connPromise;
     await waitForMessage(ws); // consume REGISTER
+    ws.send(
+      JSON.stringify({ type: 'WORKSPACES_SYNC', payload: { workspaces: [{ slug: 'test', repos: [tmpDir] }] } }),
+    );
+    await new Promise<void>((resolve) => setTimeout(resolve, 10));
 
     ws.send(
       JSON.stringify({
@@ -1758,6 +1765,10 @@ describe('WsClient dir list handler', () => {
 
     const ws = await connPromise;
     await waitForMessage(ws); // consume REGISTER
+    ws.send(
+      JSON.stringify({ type: 'WORKSPACES_SYNC', payload: { workspaces: [{ slug: 'test', repos: [tmpDir] }] } }),
+    );
+    await new Promise<void>((resolve) => setTimeout(resolve, 10));
 
     const missing = nodePath.join(tmpDir, 'does-not-exist');
     ws.send(
@@ -1829,6 +1840,11 @@ describe('WsClient search files handler', () => {
 
     const ws = await connPromise;
     await waitForMessage(ws); // consume REGISTER
+    // Register tmpDir as allowed before the security check runs.
+    ws.send(
+      JSON.stringify({ type: 'WORKSPACES_SYNC', payload: { workspaces: [{ slug: 'test', repos: [tmpDir] }] } }),
+    );
+    await new Promise<void>((resolve) => setTimeout(resolve, 10));
 
     ws.send(
       JSON.stringify({
@@ -1867,6 +1883,11 @@ describe('WsClient search files handler', () => {
 
     const ws = await connPromise;
     await waitForMessage(ws); // consume REGISTER
+    // Register repoRoot as allowed before the security check runs.
+    ws.send(
+      JSON.stringify({ type: 'WORKSPACES_SYNC', payload: { workspaces: [{ slug: 'test', repos: [repoRoot] }] } }),
+    );
+    await new Promise<void>((resolve) => setTimeout(resolve, 10));
 
     ws.send(
       JSON.stringify({
@@ -2048,6 +2069,11 @@ describe('WsClient dir list mtime', () => {
     client.connect();
     const ws = await connPromise;
     await waitForMessage(ws);
+    // Register tmpDir as allowed before the security check runs.
+    ws.send(
+      JSON.stringify({ type: 'WORKSPACES_SYNC', payload: { workspaces: [{ slug: 'test', repos: [tmpDir] }] } }),
+    );
+    await new Promise<void>((resolve) => setTimeout(resolve, 10));
 
     ws.send(
       JSON.stringify({
@@ -2922,5 +2948,164 @@ describe('WsClient GH handlers', () => {
 
     expect(response.type).toBe('GH_PR_REVIEW_COMMENTS_RESPONSE');
     expect(response.payload.error).toMatch('gh not authenticated');
+  });
+});
+
+describe('[H1] WsClient daemon path containment', () => {
+  let server: WebSocketServer;
+  let port: number;
+  let client: WsClient;
+  let allowedRepo: string;
+
+  function waitForConnection(wss: WebSocketServer): Promise<WsWebSocket> {
+    return new Promise((resolve) => {
+      wss.once('connection', resolve);
+    });
+  }
+
+  function waitForMessage(ws: WsWebSocket): Promise<string> {
+    return new Promise((resolve) => {
+      ws.once('message', (data) => resolve(data.toString()));
+    });
+  }
+
+  beforeEach(async () => {
+    allowedRepo = mkdtempSync(nodePath.join(os.tmpdir(), 'engy-sec-test-'));
+
+    server = new WebSocketServer({ port: 0 });
+    await new Promise<void>((resolve) => {
+      if (server.address()) {
+        resolve();
+      } else {
+        server.on('listening', () => resolve());
+      }
+    });
+    port = (server.address() as { port: number }).port;
+  });
+
+  afterEach(async () => {
+    client?.close();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    rmSync(allowedRepo, { recursive: true, force: true });
+  });
+
+  async function connectAndSync(
+    ws: WsWebSocket,
+    repos: string[] = [allowedRepo],
+  ): Promise<void> {
+    await waitForMessage(ws); // consume REGISTER
+    const sync: WorkspacesSyncMessage = {
+      type: 'WORKSPACES_SYNC',
+      payload: { workspaces: [{ slug: 'test', repos }] },
+    };
+    ws.send(JSON.stringify(sync));
+    // Give the client a tick to process the sync message
+    await new Promise<void>((resolve) => setTimeout(resolve, 10));
+  }
+
+  it('DIR_LIST_REQUEST: rejects a dirPath outside allowed roots', async () => {
+    const connPromise = waitForConnection(server);
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWorkspacesSync: vi.fn() });
+    client.connect();
+
+    const ws = await connPromise;
+    await connectAndSync(ws);
+
+    const req: DirListRequestMessage = {
+      type: 'DIR_LIST_REQUEST',
+      payload: { requestId: 'dlr-1', dirPath: '/etc' },
+    };
+    ws.send(JSON.stringify(req));
+
+    const resp = JSON.parse(await waitForMessage(ws));
+    expect(resp.type).toBe('DIR_LIST_RESPONSE');
+    expect(resp.payload.requestId).toBe('dlr-1');
+    expect(resp.payload.error).toMatch(/outside allowed workspace roots/);
+  });
+
+  it('DIR_LIST_REQUEST: allows a dirPath inside an allowed repo', async () => {
+    const connPromise = waitForConnection(server);
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWorkspacesSync: vi.fn() });
+    client.connect();
+
+    const ws = await connPromise;
+    await connectAndSync(ws);
+
+    const req: DirListRequestMessage = {
+      type: 'DIR_LIST_REQUEST',
+      payload: { requestId: 'dlr-ok', dirPath: allowedRepo },
+    };
+    ws.send(JSON.stringify(req));
+
+    const resp = JSON.parse(await waitForMessage(ws));
+    expect(resp.type).toBe('DIR_LIST_RESPONSE');
+    expect(resp.payload.requestId).toBe('dlr-ok');
+    // No error — allowed path succeeds (may have empty dirs/files)
+    expect(resp.payload.error).toBeUndefined();
+  });
+
+  it('SEARCH_FILES_REQUEST: filters out dirs outside allowed roots', async () => {
+    const connPromise = waitForConnection(server);
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWorkspacesSync: vi.fn() });
+    client.connect();
+
+    const ws = await connPromise;
+    await connectAndSync(ws);
+
+    const req: SearchFilesRequestMessage = {
+      type: 'SEARCH_FILES_REQUEST',
+      payload: { requestId: 'sfr-1', dirs: ['/etc', '/usr/bin'], query: '', limit: 10 },
+    };
+    ws.send(JSON.stringify(req));
+
+    const resp = JSON.parse(await waitForMessage(ws));
+    expect(resp.type).toBe('SEARCH_FILES_RESPONSE');
+    expect(resp.payload.requestId).toBe('sfr-1');
+    // All dirs rejected → empty results
+    expect(resp.payload.results).toEqual([]);
+  });
+
+  it('SEARCH_FILES_REQUEST: passes allowed dirs through to the search', async () => {
+    // Create a file in allowedRepo so the search has something to find
+    nodeFs.writeFileSync(nodePath.join(allowedRepo, 'hello.ts'), 'export {}');
+
+    const connPromise = waitForConnection(server);
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWorkspacesSync: vi.fn() });
+    client.connect();
+
+    const ws = await connPromise;
+    await connectAndSync(ws);
+
+    const req: SearchFilesRequestMessage = {
+      type: 'SEARCH_FILES_REQUEST',
+      payload: { requestId: 'sfr-ok', dirs: [allowedRepo], query: 'hello', limit: 10 },
+    };
+    ws.send(JSON.stringify(req));
+
+    const resp = JSON.parse(await waitForMessage(ws));
+    expect(resp.type).toBe('SEARCH_FILES_RESPONSE');
+    expect(resp.payload.results.length).toBeGreaterThan(0);
+  });
+
+  it('CREATE_DIR_REQUEST: rejects paths array exceeding the cap', async () => {
+    const connPromise = waitForConnection(server);
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWorkspacesSync: vi.fn() });
+    client.connect();
+
+    const ws = await connPromise;
+    await connectAndSync(ws);
+
+    const paths = Array.from({ length: 101 }, (_, i) =>
+      nodePath.join(allowedRepo, `dir-${i}`),
+    );
+    const req: CreateDirRequestMessage = {
+      type: 'CREATE_DIR_REQUEST',
+      payload: { requestId: 'cdr-cap', paths },
+    };
+    ws.send(JSON.stringify(req));
+
+    const resp = JSON.parse(await waitForMessage(ws));
+    expect(resp.type).toBe('CREATE_DIR_RESPONSE');
+    expect(resp.payload.error).toMatch(/Too many paths/);
   });
 });

@@ -472,6 +472,7 @@ export async function getShow(
   commitHash: string,
   runGit: GitRunner = localGitRunner,
 ): Promise<{ files: Array<{ path: string; status: GitFileStatus; oldPath?: string }> }> {
+  validateRef(commitHash, 'commitHash');
   // `diff-tree <hash>` prints nothing for merge commits, so diff against the
   // first parent explicitly (GitHub behavior). Root commits have no parent —
   // fall back to `--root`.
@@ -648,6 +649,16 @@ export async function listWorktrees(
   return parseWorktreeList(stdout);
 }
 
+// Refs starting with '-' would be interpreted as git flags (arg injection).
+// Allow hex SHAs (abbreviated or full) and standard ref name characters.
+const SAFE_REF_RE = /^(?:[0-9a-f]{4,40}|[A-Za-z0-9][A-Za-z0-9._/~^@{}!+-]*)$/i;
+
+export function validateRef(ref: string, label = 'ref'): void {
+  if (!ref || !SAFE_REF_RE.test(ref)) {
+    throw new Error(`Invalid git ${label}: ${JSON.stringify(ref)}`);
+  }
+}
+
 function resolveAndValidatePath(dir: string, filePath: string): string {
   const fullPath = isAbsolute(filePath) ? filePath : resolve(dir, filePath);
   const resolvedDir = resolve(dir);
@@ -664,7 +675,12 @@ export async function getFileContent(
   runGit: GitRunner = localGitRunner,
 ): Promise<string> {
   if (ref) {
+    validateRef(ref);
     const root = await getGitRoot(dir, runGit);
+    // Note: `--` cannot be used before `ref:path` in `git show` because git
+    // would treat the argument as a filesystem path rather than an object id.
+    // validateRef() above already rejects refs starting with '-', which is the
+    // only arg-injection vector for this form.
     const { stdout } = await runGit(['-C', root, 'show', `${ref}:${filePath}`]);
     return stdout;
   }
@@ -691,7 +707,10 @@ export async function getFileBytes(
   maxBytes = EXEC_MAX_BUFFER,
 ): Promise<Buffer> {
   if (ref) {
+    validateRef(ref);
     const root = await getGitRoot(dir, localGitRunner);
+    // `--` cannot be used before `ref:path` in `git show` (it turns the arg
+    // into a path lookup). validateRef() rejects any ref starting with '-'.
     const { stdout } = await execFileAsync('git', ['-C', root, 'show', `${ref}:${filePath}`], {
       encoding: 'buffer',
       maxBuffer: maxBytes,

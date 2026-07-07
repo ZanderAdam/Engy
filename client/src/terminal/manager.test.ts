@@ -488,6 +488,61 @@ describe('TerminalManager', () => {
     });
   });
 
+  describe('[H5] Coder spawn shell injection prevention', () => {
+    it('should use shellQuote+eval for command in Coder spawn to prevent injection', () => {
+      manager.spawn({
+        sessionId: 'coder-1',
+        workingDir: '/home/user/repo',
+        cols: 80,
+        rows: 24,
+        command: 'claude --permission-mode acceptEdits',
+        coderWorkspace: 'myworkspace',
+      });
+
+      expect(mockedSpawn).toHaveBeenCalledWith(
+        'coder',
+        expect.arrayContaining([
+          expect.stringContaining("eval 'claude --permission-mode acceptEdits'"),
+        ]),
+        expect.anything(),
+      );
+    });
+
+    it('should properly escape single-quote injection in Coder command', () => {
+      manager.spawn({
+        sessionId: 'coder-inject',
+        workingDir: '/dir',
+        cols: 80,
+        rows: 24,
+        command: "'; rm -rf /; echo '",
+        coderWorkspace: 'myworkspace',
+      });
+
+      const spawnArgs: string[] = mockedSpawn.mock.calls[0][1] as string[];
+      // The shellCmd is the last element passed to bash -c
+      const shellCmd = spawnArgs[spawnArgs.length - 1];
+      // The raw injection must not appear unescaped in the shell string
+      expect(shellCmd).not.toContain("&& '; rm -rf /");
+      // The command must be wrapped so single quotes are escaped
+      expect(shellCmd).toContain("'\\''");
+    });
+
+    it('should spawn Coder without a command using a clean shell string', () => {
+      manager.spawn({
+        sessionId: 'coder-nocmd',
+        workingDir: '/home/user',
+        cols: 80,
+        rows: 24,
+        coderWorkspace: 'myworkspace',
+      });
+
+      const spawnArgs: string[] = mockedSpawn.mock.calls[0][1] as string[];
+      const shellCmd = spawnArgs[spawnArgs.length - 1];
+      expect(shellCmd).toContain("exec /bin/bash");
+      expect(shellCmd).not.toContain('eval');
+    });
+  });
+
   describe('[FR-TERMINAL-130] activity events', () => {
     let sessions: SessionManager;
     let manager: TerminalManager;

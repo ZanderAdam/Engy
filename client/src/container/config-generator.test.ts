@@ -301,6 +301,25 @@ describe('config-generator', () => {
 
       expect(content).toContain('NOPASSWD: /usr/local/bin/init-firewall.sh, /usr/bin/chown');
     });
+
+    it('[SEC-M1] should drop extra packages with names that violate Debian naming rules', () => {
+      const content = dockerfileContent(['python3', 'INJECT\nRUN evil', 'UPPERCASE', '; malicious']);
+
+      expect(content).toContain('python3');
+      expect(content).not.toContain('INJECT');
+      expect(content).not.toContain('RUN evil');
+      expect(content).not.toContain('UPPERCASE');
+      expect(content).not.toContain('malicious');
+    });
+
+    it('[SEC-M1] should accept valid Debian package names including + . - characters', () => {
+      const content = dockerfileContent(['python3-dev', 'libssl-dev', 'g++', 'apt.conf']);
+
+      expect(content).toContain('python3-dev');
+      expect(content).toContain('libssl-dev');
+      expect(content).toContain('g++');
+      expect(content).toContain('apt.conf');
+    });
   });
 
   describe('firewallScriptContent', () => {
@@ -392,6 +411,25 @@ describe('config-generator', () => {
       expect(content).toContain(
         'ip6tables -A OUTPUT -p tcp -d "$DOCKER_HOST_IPV6" --dport 4000 -j ACCEPT',
       );
+    });
+
+    it('[SEC-M2] should drop domains that fail hostname validation', () => {
+      const content = firewallScriptContent(['$(id>/tmp/x)', 'valid.example.com', 'bad domain', '`whoami`']);
+
+      expect(content).toContain('valid.example.com');
+      expect(content).not.toContain('$(id>/tmp/x)');
+      expect(content).not.toContain('id>/tmp/x');
+      expect(content).not.toContain('bad domain');
+      expect(content).not.toContain('`whoami`');
+    });
+
+    it('[SEC-M2] should quote domain literals with single quotes to prevent shell expansion', () => {
+      const content = firewallScriptContent(['custom.example.com']);
+
+      expect(content).toContain("'custom.example.com'");
+      // Default domains must also use single quotes
+      expect(content).toContain("'registry.npmjs.org'");
+      expect(content).not.toContain('"registry.npmjs.org"');
     });
 
     it('[FR-CONTAINER-140] should place the IPv4 HOST_PORTS block between host-network rule and DROP policies', () => {

@@ -469,9 +469,23 @@ describe('execution router', () => {
       expect(result.entries).toEqual([]);
     });
 
-    it('should return empty entries when session not found', async () => {
-      const result = await caller.execution.getSessionFile({ sessionId: 'nonexistent' });
+    it('should return empty entries when session UUID is not found', async () => {
+      const result = await caller.execution.getSessionFile({
+        sessionId: '00000000-0000-0000-0000-000000000000',
+      });
       expect(result.entries).toEqual([]);
+    });
+
+    it('[L2] should reject non-UUID sessionId to prevent path traversal', async () => {
+      await expect(
+        caller.execution.getSessionFile({ sessionId: '../../../etc/passwd' }),
+      ).rejects.toThrow();
+    });
+
+    it('[L2] should reject sessionId with shell metacharacters', async () => {
+      await expect(
+        caller.execution.getSessionFile({ sessionId: "abc'; rm -rf /; echo '" }),
+      ).rejects.toThrow();
     });
   });
 

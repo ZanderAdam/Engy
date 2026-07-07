@@ -15,10 +15,9 @@ const handler = (req: Request) => {
     req,
     router: appRouter,
     createContext: () => ({ state: getAppState() }),
-    onError: ({ path, error, input }) => {
+    onError: ({ path, error }) => {
       console.error(`[tRPC] ${path}: ${error.message}`, {
         code: error.code,
-        input,
         ...(error.cause ? { cause: error.cause } : {}),
       });
     },

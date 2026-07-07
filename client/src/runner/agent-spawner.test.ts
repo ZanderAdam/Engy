@@ -561,6 +561,89 @@ describe('AgentSpawner', () => {
     });
   });
 
+  describe('host env allowlist', () => {
+    it('should pass PATH and HOME to the spawned process', async () => {
+      const proc = createMockProcess();
+      mockSpawn.mockReturnValue(proc);
+
+      const savedPath = process.env.PATH;
+      const savedHome = process.env.HOME;
+      process.env.PATH = '/usr/local/bin:/usr/bin';
+      process.env.HOME = '/home/testuser';
+
+      const promise = spawner.spawn(HOST_CONFIG);
+      proc.emit('close', 0);
+      await promise;
+
+      process.env.PATH = savedPath;
+      process.env.HOME = savedHome;
+
+      const spawnEnv = mockSpawn.mock.calls[0][2].env as Record<string, string>;
+      expect(spawnEnv['PATH']).toBe('/usr/local/bin:/usr/bin');
+      expect(spawnEnv['HOME']).toBe('/home/testuser');
+    });
+
+    it('should include ANTHROPIC_* vars for Claude CLI auth', async () => {
+      const proc = createMockProcess();
+      mockSpawn.mockReturnValue(proc);
+
+      process.env.ANTHROPIC_API_KEY = 'sk-test-key';
+
+      const promise = spawner.spawn(HOST_CONFIG);
+      proc.emit('close', 0);
+      await promise;
+
+      delete process.env.ANTHROPIC_API_KEY;
+
+      const spawnEnv = mockSpawn.mock.calls[0][2].env as Record<string, string>;
+      expect(spawnEnv['ANTHROPIC_API_KEY']).toBe('sk-test-key');
+    });
+
+    it('should exclude unrelated ambient credentials from the spawned env', async () => {
+      const proc = createMockProcess();
+      mockSpawn.mockReturnValue(proc);
+
+      process.env.DATABASE_URL = 'postgres://secret@host/db';
+      process.env.AWS_SECRET_ACCESS_KEY = 'AKIASECRET';
+      process.env.MY_INTERNAL_TOKEN = 'very-secret';
+
+      const promise = spawner.spawn(HOST_CONFIG);
+      proc.emit('close', 0);
+      await promise;
+
+      delete process.env.DATABASE_URL;
+      delete process.env.AWS_SECRET_ACCESS_KEY;
+      delete process.env.MY_INTERNAL_TOKEN;
+
+      const spawnEnv = mockSpawn.mock.calls[0][2].env as Record<string, string>;
+      expect(spawnEnv['DATABASE_URL']).toBeUndefined();
+      expect(spawnEnv['AWS_SECRET_ACCESS_KEY']).toBeUndefined();
+      expect(spawnEnv['MY_INTERNAL_TOKEN']).toBeUndefined();
+    });
+
+    it('should merge config.env on top of the allowlist', async () => {
+      const proc = createMockProcess();
+      mockSpawn.mockReturnValue(proc);
+
+      process.env.DATABASE_URL = 'postgres://secret@host/db';
+
+      const promise = spawner.spawn({
+        ...HOST_CONFIG,
+        env: { MCP_EXTRA: 'mcp-value', OVERRIDE_PATH: '/custom/bin' },
+      });
+      proc.emit('close', 0);
+      await promise;
+
+      delete process.env.DATABASE_URL;
+
+      const spawnEnv = mockSpawn.mock.calls[0][2].env as Record<string, string>;
+      expect(spawnEnv['MCP_EXTRA']).toBe('mcp-value');
+      expect(spawnEnv['OVERRIDE_PATH']).toBe('/custom/bin');
+      // Unrelated ambient secrets still excluded even when config.env is provided
+      expect(spawnEnv['DATABASE_URL']).toBeUndefined();
+    });
+  });
+
   describe('stdin handling', () => {
     it('should write prompt to stdin and close it', async () => {
       const proc = createMockProcess();

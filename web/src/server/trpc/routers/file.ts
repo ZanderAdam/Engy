@@ -13,6 +13,9 @@ import {
   dispatchFsRename,
 } from '../../ws/server';
 import { imageMimeType } from '@/lib/file-types';
+import { getAllowedRoots, assertWithinAllowedRoots } from '../../lib/path-security';
+
+const MAX_FILE_WRITE_BYTES = 10_000_000;
 
 /**
  * Identity of the content the caller expects to read back. The reads themselves
@@ -80,6 +83,7 @@ export const fileRouter = router({
       }),
     )
     .query(async ({ input, ctx }) => {
+      assertWithinAllowedRoots(input.dirPath);
       try {
         return await dispatchDirList(input.dirPath, ctx.state);
       } catch (err) {
@@ -107,6 +111,7 @@ export const fileRouter = router({
     )
     .query(async ({ input, ctx }) => {
       const dir = input.worktreePath ?? input.repoDir;
+      assertWithinAllowedRoots(dir);
       return dispatchFileRead(dir, input.filePath, ctx.state, input.ref, input.coderWorkspace);
     }),
 
@@ -135,6 +140,7 @@ export const fileRouter = router({
         throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'No daemon connected' });
       }
       const dir = input.worktreePath ?? input.repoDir;
+      assertWithinAllowedRoots(dir);
       const { base64 } = await dispatchFileReadImage(
         dir,
         input.filePath,
@@ -150,13 +156,14 @@ export const fileRouter = router({
       z.object({
         repoDir: z.string().min(1),
         filePath: z.string().min(1),
-        content: z.string(),
+        content: z.string().max(MAX_FILE_WRITE_BYTES),
         worktreePath: z.string().optional(),
         coderWorkspace: z.string().optional(),
       }),
     )
     .mutation(async ({ input, ctx }) => {
       const dir = input.worktreePath ?? input.repoDir;
+      assertWithinAllowedRoots(dir);
       return dispatchFileWrite(dir, input.filePath, input.content, ctx.state, input.coderWorkspace);
     }),
 
@@ -168,6 +175,7 @@ export const fileRouter = router({
       }),
     )
     .mutation(async ({ input, ctx }) => {
+      assertWithinAllowedRoots(input.rootDir);
       const dirPath = resolveContainedDirPath(input.rootDir, input.relPath);
       const result = await dispatchCreateDir([dirPath], ctx.state);
       const entry = result.results.find((r) => r.path === dirPath);
@@ -188,6 +196,7 @@ export const fileRouter = router({
       }),
     )
     .mutation(async ({ input, ctx }) => {
+      assertWithinAllowedRoots(input.rootDir);
       return dispatchFsDelete(input.rootDir, input.relPath, ctx.state);
     }),
 
@@ -200,6 +209,7 @@ export const fileRouter = router({
       }),
     )
     .mutation(async ({ input, ctx }) => {
+      assertWithinAllowedRoots(input.rootDir);
       return dispatchFsRename(input.rootDir, input.oldRelPath, input.newRelPath, ctx.state);
     }),
 });

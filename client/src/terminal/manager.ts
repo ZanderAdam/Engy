@@ -5,6 +5,7 @@ import headless from '@xterm/headless';
 import type { ITerminalAddon } from '@xterm/headless';
 import { SerializeAddon } from '@xterm/addon-serialize';
 import type { TerminalActivityState } from '@engy/common';
+import { shellQuote } from '../container/coder-manager.js';
 import { SessionManager } from './session-manager.js';
 import { createTerminalActivityParser, type TerminalActivityParser } from './activity-parse.js';
 import { createActivityTracker } from './activity-tracker.js';
@@ -119,9 +120,11 @@ export class TerminalManager {
     }
     const escapedDir = workingDir.replace(/'/g, "'\\''");
     // Pass the command directly in the shell invocation so it runs after cd,
-    // avoiding timing issues with SSH startup output triggering initialCommandSent too early
+    // avoiding timing issues with SSH startup output triggering initialCommandSent too early.
+    // shellQuote prevents shell injection — command is a shell command string, so eval
+    // re-evaluates the quoted literal to correctly split command and arguments.
     const shellCmd = command
-      ? `cd '${escapedDir}' && ${command}; exec /bin/bash`
+      ? `cd '${escapedDir}' && eval ${shellQuote(command)}; exec /bin/bash`
       : `cd '${escapedDir}' && exec /bin/bash`;
     sshArgs.push(workspace, '--', '/bin/bash', '-c', shellCmd);
     // The command is baked into the shell invocation above. Mark it as sent, or

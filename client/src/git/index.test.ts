@@ -15,6 +15,7 @@ import {
   remoteForBase,
   fetchRemote,
   localGitRunner,
+  getFileContent,
   parsePorcelainStatus,
   expandStatusEntry,
   parseWorktreeList,
@@ -986,6 +987,56 @@ describe('git integration', () => {
         isMain: false,
         isLocked: true,
       });
+    });
+  });
+
+  describe('[M4] git arg injection prevention', () => {
+    it('[M4] getFileContent rejects a ref beginning with "-"', async () => {
+      repoDir = await createTempRepo();
+      await commitFile(repoDir, 'file.txt', 'content');
+
+      await expect(getFileContent(repoDir, 'file.txt', '-pflag')).rejects.toThrow(
+        'Invalid git ref',
+      );
+    });
+
+    it('[M4] getFileContent rejects a ref with shell metacharacters', async () => {
+      repoDir = await createTempRepo();
+      await commitFile(repoDir, 'file.txt', 'content');
+
+      await expect(getFileContent(repoDir, 'file.txt', 'main;evil')).rejects.toThrow(
+        'Invalid git ref',
+      );
+    });
+
+    it('[M4] getShow rejects a commitHash beginning with "-"', async () => {
+      repoDir = await createTempRepo();
+      await commitFile(repoDir, 'file.txt', 'content');
+
+      await expect(getShow(repoDir, '--exec-cmd=evil')).rejects.toThrow(
+        'Invalid git commitHash',
+      );
+    });
+
+    it('[M4] getFileContent still works with a valid commit hash ref', async () => {
+      repoDir = await createTempRepo();
+      await commitFile(repoDir, 'file.txt', 'hello from ref');
+      const git = simpleGit(repoDir);
+      const log = await git.log();
+      const hash = log.latest!.hash;
+
+      const content = await getFileContent(repoDir, 'file.txt', hash);
+      expect(content).toBe('hello from ref');
+    });
+
+    it('[M4] getFileContent still works with a valid branch ref', async () => {
+      repoDir = await createTempRepo();
+      await commitFile(repoDir, 'file.txt', 'branch content');
+      const git = simpleGit(repoDir);
+      const branch = (await git.status()).current!;
+
+      const content = await getFileContent(repoDir, 'file.txt', branch);
+      expect(content).toBe('branch content');
     });
   });
 
