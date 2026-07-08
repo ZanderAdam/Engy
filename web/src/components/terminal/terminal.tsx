@@ -20,7 +20,7 @@ import { toBracketedPaste } from "./bracketed-paste";
 import { shouldSendResize } from "./terminal-resize";
 import { attachTouchScroll } from "./touch-scroll";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { appendTokenParam } from "@/lib/client-auth";
+import { tokenSubprotocols } from "@/lib/client-auth";
 
 export interface TerminalActions {
   write: (data: string) => void;
@@ -71,7 +71,7 @@ function buildWsUrl(tab: TerminalTab): string {
   if (scope.containerMode) params.set('containerMode', scope.containerMode);
   if (scope.taskId != null) params.set('taskId', String(scope.taskId));
   if (scope.resumedFrom) params.set('resumedFrom', scope.resumedFrom);
-  return appendTokenParam(`${base}/ws/terminal?${params.toString()}`);
+  return `${base}/ws/terminal?${params.toString()}`;
 }
 
 export function TerminalInstance({ tab, xtermTheme, onStatusChange, onReady, onActivity, onOscTitle, panelApi }: TerminalProps) {
@@ -254,6 +254,7 @@ export function TerminalInstance({ tab, xtermTheme, onStatusChange, onReady, onA
 
     const socket = new ReconnectingSocket({
       urlFactory: () => buildWsUrl(tab),
+      protocolsFactory: () => tokenSubprotocols(),
       // Wake recovery probes the server instead of blindly force-reconnecting —
       // a healthy socket answers with pong (handled below) and keeps its state.
       sendProbe: (ws) =>

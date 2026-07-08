@@ -186,10 +186,29 @@ function tokenFromUrl(reqUrl: string | undefined, hostHeader: string | undefined
   }
 }
 
-/** Extract the auth token from a Node IncomingMessage (header preferred, else `?token=`). */
+// Must match WS_TOKEN_PROTOCOL_PREFIX in web/src/lib/client-auth.ts. Browsers can't
+// set WS request headers, so the token rides the Sec-WebSocket-Protocol handshake.
+const WS_TOKEN_PROTOCOL_PREFIX = 'engy-token.';
+
+/**
+ * Extract the auth token from a Node IncomingMessage. Order: `x-engy-token`
+ * header (tRPC, daemon, Claude MCP), then the WS subprotocol (browser sockets),
+ * then `?token=` query (Codex MCP + a compatibility fallback).
+ */
 export function extractRequestToken(req: IncomingMessage): string | undefined {
   const header = req.headers['x-engy-token'];
   if (typeof header === 'string' && header) return header;
+
+  const proto = req.headers['sec-websocket-protocol'];
+  if (typeof proto === 'string') {
+    for (const part of proto.split(',')) {
+      const value = part.trim();
+      if (value.startsWith(WS_TOKEN_PROTOCOL_PREFIX)) {
+        return value.slice(WS_TOKEN_PROTOCOL_PREFIX.length) || undefined;
+      }
+    }
+  }
+
   return tokenFromUrl(req.url, req.headers.host);
 }
 

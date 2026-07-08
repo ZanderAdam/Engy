@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { trpc, getTrpcClientOptions } from "@/lib/trpc";
-import { bootstrapClientToken } from "@/lib/client-auth";
+import { bootstrapClientToken, stripTokenFromUrl } from "@/lib/client-auth";
 import { ThemeProvider } from "./theme-provider";
 
 export function Providers({ children }: { children: React.ReactNode }) {
@@ -13,6 +13,11 @@ export function Providers({ children }: { children: React.ReactNode }) {
     bootstrapClientToken();
     return null;
   });
+
+  // Strip the token from the URL after hydration (see stripTokenFromUrl).
+  useEffect(() => {
+    stripTokenFromUrl();
+  }, []);
 
   const [queryClient] = useState(
     () =>

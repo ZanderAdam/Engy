@@ -4,12 +4,30 @@
     "dev": {
       "persistent": true,
       "cache": false,
-      "passThroughEnv": ["ENGY_DIR", "PORT", "ENGY_SERVER_URL"]
+      "passThroughEnv": [
+        "ENGY_DIR",
+        "PORT",
+        "ENGY_SERVER_URL",
+        "ENGY_BIND_HOST",
+        "ENGY_AUTH_MODE",
+        "ENGY_AUTH_TOKEN",
+        "ENGY_ALLOWED_ORIGINS",
+        "ENGY_DEBUG"
+      ]
     },
     "start": {
       "persistent": true,
       "cache": false,
-      "passThroughEnv": ["ENGY_DIR", "PORT", "ENGY_SERVER_URL"]
+      "passThroughEnv": [
+        "ENGY_DIR",
+        "PORT",
+        "ENGY_SERVER_URL",
+        "ENGY_BIND_HOST",
+        "ENGY_AUTH_MODE",
+        "ENGY_AUTH_TOKEN",
+        "ENGY_ALLOWED_ORIGINS",
+        "ENGY_DEBUG"
+      ]
     },
     "build": {
       "dependsOn": ["^build"],

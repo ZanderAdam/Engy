@@ -13,6 +13,7 @@ import { useOnServerEvent } from "@/contexts/events-context";
 import { applyOscTitle } from "./osc-title";
 import { useOptionalTab } from "@/components/tabs/tab-context";
 import { randomId } from "@/lib/random-id";
+import { authFetch } from "@/lib/client-auth";
 import { isAgentTypeId, type AgentTypeId } from "@/lib/agent-types";
 import { publishTerminalSessions, clearTerminalSessions, terminalRailKey } from "./terminal-session-store";
 
@@ -371,7 +372,7 @@ export function TerminalManager({ onCollapse, defaultScope, extraDropdownGroups,
   const renameTerminal = useCallback((sessionId: string, newLabel: string) => {
     updateTabLabel(sessionId, newLabel);
 
-    fetch('/api/terminal/sessions/rename', {
+    authFetch('/api/terminal/sessions/rename', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sessionId, newLabel }),
@@ -509,7 +510,7 @@ export function TerminalManager({ onCollapse, defaultScope, extraDropdownGroups,
         const liveApi = dockviewApiRef.current;
         const url = buildSessionsUrl();
         if (!liveApi || !url) return;
-        fetch(url)
+        authFetch(url)
           .then((res) => res.json())
           .then((data: { sessions: SessionListItem[] }) => {
             for (const s of data.sessions) {
@@ -573,7 +574,7 @@ export function TerminalManager({ onCollapse, defaultScope, extraDropdownGroups,
       const url = buildSessionsUrl();
       if (!url) return;
 
-      fetch(url)
+      authFetch(url)
         .then((res) => {
           if (!res.ok) throw new Error(`Failed to fetch sessions: ${res.status}`);
           return res.json();

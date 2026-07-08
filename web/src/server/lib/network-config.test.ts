@@ -209,6 +209,23 @@ describe('network-config', () => {
       expect(extractRequestToken(req)).toBe('hdr');
     });
 
+    it('should read the token from the Sec-WebSocket-Protocol handshake header', () => {
+      getNetworkConfig();
+      const req = fakeReq({
+        headers: { 'sec-websocket-protocol': 'engy-token.abc123' },
+        url: '/ws/terminal',
+      });
+      expect(extractRequestToken(req)).toBe('abc123');
+    });
+
+    it('should prefer the x-engy-token header over the WS subprotocol', () => {
+      getNetworkConfig();
+      const req = fakeReq({
+        headers: { 'x-engy-token': 'hdr', 'sec-websocket-protocol': 'engy-token.sub' },
+      });
+      expect(extractRequestToken(req)).toBe('hdr');
+    });
+
     it('should fall back to the token query param', () => {
       getNetworkConfig();
       const req = fakeReq({ headers: { host: 'localhost:3000' }, url: '/ws?token=qs' });

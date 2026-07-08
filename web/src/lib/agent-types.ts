@@ -1,5 +1,5 @@
 import { buildAddDirFlags, shellEscape } from './shell';
-import { appendTokenParam } from './client-auth';
+import { appendTokenParam, authHeaders } from './client-auth';
 
 export type AgentTypeId = 'claude' | 'codex';
 
@@ -68,9 +68,14 @@ const MCP_SERVER_NAME = 'Engy';
 export const MCP_SESSION_PLACEHOLDER = '__ENGY_SESSION__';
 
 function claudeMcpFlag(mcpUrl: string): string {
-  const config = JSON.stringify({
-    mcpServers: { [MCP_SERVER_NAME]: { type: 'http', url: mcpUrl } },
-  });
+  // Auth rides in a header (the idiomatic HTTP-MCP channel), not the URL.
+  const headers = authHeaders();
+  const server: { type: 'http'; url: string; headers?: Record<string, string> } = {
+    type: 'http',
+    url: mcpUrl,
+  };
+  if (Object.keys(headers).length > 0) server.headers = headers;
+  const config = JSON.stringify({ mcpServers: { [MCP_SERVER_NAME]: server } });
   return ` --mcp-config '${shellEscape(config)}'`;
 }
 
@@ -203,8 +208,12 @@ const codex: AgentType = {
       // Ephemeral config override — registers the Engy MCP server for this
       // invocation only, without touching ~/.codex/config.toml. The value is a
       // TOML string (inner double quotes), wrapped in a single-quoted shell arg,
-      // so escape both layers.
-      const tomlUrl = options.mcpUrl.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+      // so escape both layers. Codex's HTTP-MCP config has no headers field like
+      // Claude's, so the token rides the URL here (the server accepts ?token= as
+      // a fallback); it's on the spawn command line either way.
+      const tomlUrl = appendTokenParam(options.mcpUrl)
+        .replace(/\\/g, '\\\\')
+        .replace(/"/g, '\\"');
       cmd += ` -c 'mcp_servers.${MCP_SERVER_NAME}.url="${shellEscape(tomlUrl)}"'`;
     }
     if (options?.dangerouslySkipPermissions) {
@@ -289,9 +298,8 @@ export function buildAgentCommand(
 /** Engy MCP endpoint of the server the browser is talking to (dev ports included). */
 export function getMcpUrl(): string | undefined {
   if (typeof window === 'undefined') return undefined;
-  // Carry the auth token (token mode) so the spawned agent's MCP calls authorize.
-  // The path token stays the session placeholder; auth rides the query string.
-  return appendTokenParam(`${window.location.origin}/mcp/${MCP_SESSION_PLACEHOLDER}`);
+  // Clean URL; auth is attached per-agent (Claude: header, Codex: query param).
+  return `${window.location.origin}/mcp/${MCP_SESSION_PLACEHOLDER}`;
 }
 
 /**

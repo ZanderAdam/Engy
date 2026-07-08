@@ -12,6 +12,7 @@ import {
   type ActivitySnapshot,
   type ProjectActivityCounts,
 } from './project-activity-store';
+import { authFetch } from '@/lib/client-auth';
 
 /** Per-project activity counts for one project. Re-renders on live updates. */
 export function useProjectActivity(projectSlug: string | undefined): ProjectActivityCounts {
@@ -23,7 +24,7 @@ export function useProjectActivity(projectSlug: string | undefined): ProjectActi
 }
 
 function seedFromSnapshot(): void {
-  fetch('/api/terminal/activity')
+  authFetch('/api/terminal/activity')
     .then((r) => (r.ok ? r.json() : { sessions: [] }))
     .then((d: { sessions?: ActivitySnapshot[] }) => {
       seed(d.sessions ?? []);
