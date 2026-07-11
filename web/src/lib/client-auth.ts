@@ -89,16 +89,3 @@ export function authHeaders(): Record<string, string> {
   const token = getClientToken();
   return token ? { 'x-engy-token': token } : {};
 }
-
-/**
- * Append the token as a `?token=` query param. Used only for the Codex MCP URL:
- * Codex's HTTP-MCP config doesn't expose a headers field the way Claude's does,
- * and the token is already on the spawn command line regardless, so the server's
- * query-param fallback is the pragmatic channel there. Claude uses authHeaders().
- */
-export function appendTokenParam(url: string): string {
-  const token = getClientToken();
-  if (!token) return url;
-  const sep = url.includes('?') ? '&' : '?';
-  return `${url}${sep}token=${encodeURIComponent(token)}`;
-}

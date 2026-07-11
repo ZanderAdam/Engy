@@ -1,5 +1,5 @@
 import { buildAddDirFlags, shellEscape } from './shell';
-import { appendTokenParam, authHeaders } from './client-auth';
+import { authHeaders } from './client-auth';
 
 export type AgentTypeId = 'claude' | 'codex';
 
@@ -206,15 +206,16 @@ const codex: AgentType = {
     }
     if (options?.mcpUrl) {
       // Ephemeral config override — registers the Engy MCP server for this
-      // invocation only, without touching ~/.codex/config.toml. The value is a
+      // invocation only, without touching ~/.codex/config.toml. Each value is a
       // TOML string (inner double quotes), wrapped in a single-quoted shell arg,
-      // so escape both layers. Codex's HTTP-MCP config has no headers field like
-      // Claude's, so the token rides the URL here (the server accepts ?token= as
-      // a fallback); it's on the spawn command line either way.
-      const tomlUrl = appendTokenParam(options.mcpUrl)
-        .replace(/\\/g, '\\\\')
-        .replace(/"/g, '\\"');
+      // so escape both layers. Auth rides an http_headers entry (Codex's HTTP-MCP
+      // header mechanism), matching Claude — not the URL.
+      const tomlUrl = options.mcpUrl.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
       cmd += ` -c 'mcp_servers.${MCP_SERVER_NAME}.url="${shellEscape(tomlUrl)}"'`;
+      const token = authHeaders()['x-engy-token'];
+      if (token) {
+        cmd += ` -c 'mcp_servers.${MCP_SERVER_NAME}.http_headers.x-engy-token="${shellEscape(token)}"'`;
+      }
     }
     if (options?.dangerouslySkipPermissions) {
       cmd += ' --dangerously-bypass-approvals-and-sandbox';
