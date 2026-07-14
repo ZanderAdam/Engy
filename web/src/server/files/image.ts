@@ -5,16 +5,23 @@ import { imageMimeType } from '@/lib/file-types';
 
 const SVG_MIME = 'image/svg+xml';
 
+// JSDOM construction is expensive; build the DOMPurify instance once and reuse
+// it across calls (the window is safe to share — sanitize is stateless).
+// jsdom's window satisfies DOMPurify's WindowLike at runtime; the cast targets
+// exactly the factory's expected parameter type rather than the DOM lib Window.
+const svgPurify = DOMPurify(new JSDOM('').window as unknown as Parameters<typeof DOMPurify>[0]);
+
 /**
- * Strip active content (scripts, event handlers, etc.) from an SVG string.
- * Uses DOMPurify with jsdom so this runs safely in Node.js.
+ * Strip active content (scripts, event handlers) AND external-resource loaders
+ * from an SVG string, so a repo SVG can't run code or beacon out when previewed.
+ * `feImage` and `image` can load an external href (data exfiltration), so they
+ * are forbidden on top of the svg profile's script/handler stripping.
  */
 function sanitizeSvg(svgContent: string): string {
-  const { window } = new JSDOM('');
-  // jsdom's window satisfies DOMPurify's WindowLike at runtime; the cast targets
-  // exactly the factory's expected parameter type rather than the DOM lib Window.
-  const purify = DOMPurify(window as unknown as Parameters<typeof DOMPurify>[0]);
-  return purify.sanitize(svgContent, { USE_PROFILES: { svg: true, svgFilters: true } });
+  return svgPurify.sanitize(svgContent, {
+    USE_PROFILES: { svg: true, svgFilters: true },
+    FORBID_TAGS: ['feImage', 'image'],
+  });
 }
 
 /**

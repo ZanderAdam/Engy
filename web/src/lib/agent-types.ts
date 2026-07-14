@@ -32,6 +32,12 @@ interface BuildAgentCommandOptions {
   dangerouslySkipPermissions?: boolean;
   /** Engy MCP endpoint injected into the spawned CLI so it can call Engy tools. */
   mcpUrl?: string;
+  /**
+   * Auth token for the MCP header, in token mode. Server-side spawners must pass
+   * this explicitly (no localStorage); browser spawners may omit it (it falls
+   * back to the browser token store).
+   */
+  authToken?: string;
   /** Workspace per-agent overrides — the command picks up its own agent's mode. */
   agentSettings?: WorkspaceAgentSettings | null;
   /**
@@ -67,19 +73,27 @@ const MCP_SERVER_NAME = 'Engy';
 // calling (and thus its agent type). See web/src/server/ws/terminal-server.ts.
 export const MCP_SESSION_PLACEHOLDER = '__ENGY_SESSION__';
 
-function claudeMcpFlag(mcpUrl: string): string {
+function claudeMcpFlag(mcpUrl: string, token: string | undefined): string {
   // Auth rides in a header (the idiomatic HTTP-MCP channel), not the URL.
-  const headers = authHeaders();
   const server: { type: 'http'; url: string; headers?: Record<string, string> } = {
     type: 'http',
     url: mcpUrl,
   };
-  if (Object.keys(headers).length > 0) server.headers = headers;
+  if (token) server.headers = { 'x-engy-token': token };
   const config = JSON.stringify({ mcpServers: { [MCP_SERVER_NAME]: server } });
   return ` --mcp-config '${shellEscape(config)}'`;
 }
 
 const CLAUDE_DEFAULT_MODE_ID = 'acceptEdits';
+
+/**
+ * Resolve the auth token to inject into an agent's MCP config. Prefers an
+ * explicit `authToken` (passed by server-side spawners like terminal-dispatch,
+ * where there is no localStorage) and falls back to the browser token store.
+ */
+function resolveMcpToken(options: BuildAgentCommandOptions | undefined): string | undefined {
+  return options?.authToken ?? authHeaders()['x-engy-token'];
+}
 
 // The CLI also accepts `dontAsk` (deny everything not explicitly allowlisted,
 // no prompting) — deliberately not offered: it is a CI/allowlist mode that
@@ -100,7 +114,7 @@ function coerceModeId(modes: AgentMode[], defaultModeId: string, mode: string | 
 function claudeSharedFlags(options?: BuildAgentCommandOptions): string {
   let cmd = '';
   if (options?.mcpUrl) {
-    cmd += claudeMcpFlag(options.mcpUrl);
+    cmd += claudeMcpFlag(options.mcpUrl, resolveMcpToken(options));
   }
   if (options?.dangerouslySkipPermissions) {
     cmd += ' --dangerously-skip-permissions';
@@ -212,7 +226,7 @@ const codex: AgentType = {
       // header mechanism), matching Claude — not the URL.
       const tomlUrl = options.mcpUrl.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
       cmd += ` -c 'mcp_servers.${MCP_SERVER_NAME}.url="${shellEscape(tomlUrl)}"'`;
-      const token = authHeaders()['x-engy-token'];
+      const token = resolveMcpToken(options);
       if (token) {
         cmd += ` -c 'mcp_servers.${MCP_SERVER_NAME}.http_headers.x-engy-token="${shellEscape(token)}"'`;
       }

@@ -214,7 +214,11 @@ async function findSessionFileViaCoder(
       'bash', '-c', `find ~/.claude/projects -name '${sessionId}.jsonl' -print -quit`,
     ]);
     const filePath = stdout.trim();
-    return filePath || null;
+    // The result is untrusted remote-process output; only accept a path whose
+    // basename is exactly <sessionId>.jsonl (guards a symlinked/spoofed result
+    // that `cat` would otherwise follow).
+    if (!filePath || path.basename(filePath) !== `${sessionId}.jsonl`) return null;
+    return filePath;
   } catch {
     return null;
   }

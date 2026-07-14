@@ -36,7 +36,9 @@ const CONFIG_KEY = '__engy_network_config__' as const;
 const TOKEN_FILENAME = 'auth-token';
 
 function isLoopbackHostname(hostname: string): boolean {
-  return hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '::1';
+  // WHATWG URL and Host headers render IPv6 with brackets ([::1]) — strip them.
+  const h = hostname.replace(/^\[(.+)\]$/, '$1');
+  return h === '127.0.0.1' || h === 'localhost' || h === '::1';
 }
 
 /** A wildcard bind (all interfaces) never appears in a browser Host/Origin header. */

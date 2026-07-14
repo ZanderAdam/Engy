@@ -412,6 +412,7 @@ export async function getDiff(
     return stdout || diffAgainstEmpty(root, filePath, runGit);
   }
 
+  if (base) validateRef(base, 'base');
   try {
     const { stdout } = await runGit(['-C', root, 'diff', base ?? 'HEAD', '--', filePath]);
     if (stdout) return stdout;
@@ -529,6 +530,7 @@ export async function getBranchFiles(
   mergeBase: string;
   head?: string;
 }> {
+  validateRef(base, 'base');
   const mergeBase = await resolveMergeBase(dir, base, runGit);
   // `-M` matches getShow, so branch diffs report renames rather than add+delete pairs.
   const diffArgs = ['-C', dir, 'diff', '--name-status', '-M', mergeBase];

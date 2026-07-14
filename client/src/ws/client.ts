@@ -1000,6 +1000,15 @@ export class WsClient {
       });
       return;
     }
+    const disallowed = paths.filter((p) => !this.isDaemonPathAllowed(p));
+    if (disallowed.length > 0) {
+      console.warn(`[ws-main] CREATE_DIR_REQUEST: rejected paths outside allowed roots: ${disallowed.join(', ')}`);
+      this.send({
+        type: 'CREATE_DIR_RESPONSE',
+        payload: { requestId, error: `Path(s) outside allowed workspace roots: ${disallowed.join(', ')}` },
+      });
+      return;
+    }
     try {
       const results = await Promise.all(
         paths.map(async (p) => {
@@ -1076,6 +1085,14 @@ export class WsClient {
 
   private async handleFileReadRequest(message: FileReadRequestMessage): Promise<void> {
     const { requestId, repoDir, filePath, ref, coderWorkspace } = message.payload;
+    if (!coderWorkspace && !this.isDaemonPathAllowed(repoDir)) {
+      console.warn(`[ws-main] FILE_READ_REQUEST: rejected path outside allowed roots: ${repoDir}`);
+      this.send({
+        type: 'FILE_READ_RESPONSE',
+        payload: { requestId, error: `Path is outside allowed workspace roots: ${repoDir}` },
+      });
+      return;
+    }
     try {
       let content: string;
       if (coderWorkspace) {
@@ -1178,6 +1195,14 @@ export class WsClient {
 
   private async handleGlobFilesRequest(message: GlobFilesRequestMessage): Promise<void> {
     const { requestId, repoDir, patterns } = message.payload;
+    if (!this.isDaemonPathAllowed(repoDir)) {
+      console.warn(`[ws-main] GLOB_FILES_REQUEST: rejected path outside allowed roots: ${repoDir}`);
+      this.send({
+        type: 'GLOB_FILES_RESPONSE',
+        payload: { requestId, error: `Path is outside allowed workspace roots: ${repoDir}` },
+      });
+      return;
+    }
     try {
       const files = await globTestFiles(repoDir, patterns);
       console.log(
@@ -1199,6 +1224,14 @@ export class WsClient {
 
   private async handleFileWriteRequest(message: FileWriteRequestMessage): Promise<void> {
     const { requestId, repoDir, filePath, content, coderWorkspace } = message.payload;
+    if (!coderWorkspace && !this.isDaemonPathAllowed(repoDir)) {
+      console.warn(`[ws-main] FILE_WRITE_REQUEST: rejected path outside allowed roots: ${repoDir}`);
+      this.send({
+        type: 'FILE_WRITE_RESPONSE',
+        payload: { requestId, success: false, error: `Path is outside allowed workspace roots: ${repoDir}` },
+      });
+      return;
+    }
     try {
       if (coderWorkspace) {
         const posixPath = filePath.startsWith('/') ? filePath : `${repoDir}/${filePath}`;

@@ -19,7 +19,10 @@ const csp = [
   `style-src 'self' 'unsafe-inline' ${MONACO_CDN}`,
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
-  `connect-src 'self' ws: wss: ${MONACO_CDN}`,
+  // 'self' covers same-origin ws:/wss: (all Engy sockets connect to the page's
+  // own host), so bare ws:/wss: wildcards are dropped — an injected script can't
+  // exfiltrate to an arbitrary WebSocket host.
+  `connect-src 'self' ${MONACO_CDN}`,
   `worker-src 'self' blob: ${MONACO_CDN}`,
   "frame-ancestors 'none'",
   "frame-src 'none'",
@@ -37,7 +40,7 @@ const nextConfig: NextConfig = {
           { key: 'Content-Security-Policy', value: csp },
           { key: 'X-Frame-Options', value: 'DENY' },
           { key: 'X-Content-Type-Options', value: 'nosniff' },
-          { key: 'Referrer-Policy', value: 'same-origin' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
         ],
       },
     ];

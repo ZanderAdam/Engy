@@ -11,6 +11,7 @@ import {
   type WorkspaceAgentSettings,
 } from '@/lib/agent-types';
 import { broadcastTerminalActivityChange, broadcastTerminalSessionsChange } from './ws/broadcast';
+import { getNetworkConfig } from './lib/network-config';
 import {
   persistTerminalSession,
   deletePersistedTerminalSession,
@@ -434,6 +435,9 @@ export function spawnAgentTerminal(
     prompt: opts.prompt,
     mcpUrl: `${opts.mcpOrigin}/mcp/${sessionId}`,
     agentSettings: opts.agentSettings,
+    // Server-side spawn: no localStorage, so pass the token explicitly (token
+    // mode) so the spawned agent can authenticate its MCP calls.
+    authToken: getNetworkConfig().token ?? undefined,
   }).replaceAll(MCP_SESSION_PLACEHOLDER, sessionId);
 
   const { callerMeta } = opts;

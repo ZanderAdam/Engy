@@ -217,7 +217,7 @@ export const dirRouter = router({
       z.object({
         dirPath: z.string().min(1),
         filePath: z.string().min(1),
-        content: z.string(),
+        content: z.string().max(10_000_000), // 10 MB cap, matches file.write
         workspaceSlug: z.string().optional(),
       }),
     )

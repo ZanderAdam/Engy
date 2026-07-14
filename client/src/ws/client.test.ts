@@ -1942,6 +1942,11 @@ describe('WsClient CREATE_DIR_REQUEST handler', () => {
     client.connect();
     const ws = await connPromise;
     await waitForMessage(ws); // consume REGISTER
+    // Register tmpDir as an allowed daemon root so paths under it pass the
+    // daemon-side containment guard (WORKSPACES_SYNC sends no reply).
+    ws.send(
+      JSON.stringify({ type: 'WORKSPACES_SYNC', payload: { workspaces: [{ slug: 'test', repos: [tmpDir] }] } }),
+    );
     ws.send(JSON.stringify(req));
     return waitForMessage(ws);
   }

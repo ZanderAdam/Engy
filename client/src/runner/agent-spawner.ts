@@ -78,7 +78,9 @@ const AGENT_ENV_ALLOWLIST = new Set([
   'TMPDIR', 'TEMP', 'TMP',
   'LANG', 'LC_ALL', 'LC_CTYPE', 'LC_MESSAGES',
   'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'XDG_RUNTIME_DIR',
-  'NODE_PATH', 'NODE_OPTIONS',
+  // NODE_OPTIONS/NODE_PATH are deliberately NOT forwarded: NODE_OPTIONS=--require
+  // would inject arbitrary code into the agent CLI's Node process. The CLIs don't
+  // need them; set process limits explicitly in spawn config if ever required.
   // ENGY_SERVER_URL lets the spawned agent's MCP client reach back to the server
   'ENGY_SERVER_URL',
 ]);

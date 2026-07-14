@@ -40,7 +40,11 @@ export function bootstrapClientToken(): void {
   if (typeof window === 'undefined') return;
   try {
     const fromQuery = new URL(window.location.href).searchParams.get('token');
-    if (fromQuery) window.localStorage.setItem(STORAGE_KEY, fromQuery);
+    // Only store a plausibly-valid token so a malformed/garbage ?token= param
+    // can't clobber a working stored token.
+    if (fromQuery && /^[\w.-]{8,}$/.test(fromQuery)) {
+      window.localStorage.setItem(STORAGE_KEY, fromQuery);
+    }
   } catch {
     // Non-fatal — the server still accepts ?token= as a fallback.
   }
@@ -68,10 +72,10 @@ export function stripTokenFromUrl(): void {
 export function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const token = getClientToken();
   if (!token) return fetch(input, init);
-  return fetch(input, {
-    ...init,
-    headers: { ...(init?.headers as Record<string, string> | undefined), 'x-engy-token': token },
-  });
+  // Use Headers so any init.headers shape (Headers | record | tuples) merges correctly.
+  const headers = new Headers(init?.headers);
+  headers.set('x-engy-token', token);
+  return fetch(input, { ...init, headers });
 }
 
 /**
