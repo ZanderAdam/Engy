@@ -167,6 +167,8 @@ Open [http://localhost:3000](http://localhost:3000) (or whichever port you confi
 
 The `web/` server runs on the configured port. The `client/` daemon connects to it over WebSocket — it handles local filesystem access and git operations on your machine.
 
+> **Note:** the client daemon runs shell commands, git, and file operations on your machine. Treat network access to Engy as equivalent to shell access — hence the auth gate below whenever it isn't loopback-only.
+
 **Environment variables** (see `.env.example`):
 
 | Variable | Default | Description |
@@ -174,6 +176,53 @@ The `web/` server runs on the configured port. The `client/` daemon connects to 
 | `PORT` | `3000` | Web server port |
 | `ENGY_DIR` | `~/.engy/` | Data directory (SQLite DB + workspace dirs). Dev default: `.dev-engy/` |
 | `ENGY_SERVER_URL` | `http://localhost:3000` | Server URL for the client daemon |
+| `ENGY_BIND_HOST` | `127.0.0.1` | Interface to bind. Any non-loopback value (LAN IP, Tailscale IP, `0.0.0.0`) **requires** auth |
+| `ENGY_AUTH_MODE` | `none` on loopback, else `token` | `none` (no auth) or `token` (shared secret required) |
+| `ENGY_AUTH_TOKEN` | auto-generated | Shared secret; auto-written to `{ENGY_DIR}/auth-token` (mode 0600) in token mode, or set to pin it |
+| `ENGY_ALLOWED_ORIGINS` | — | Comma-separated extra browser origins (only needed for `0.0.0.0` or a reverse proxy) |
+
+See **[Network access & security](#network-access--security)** below before exposing Engy beyond your own machine.
+
+## Network access & security
+
+By default Engy binds to **loopback only (`127.0.0.1`) with no authentication** — safe for local use. The client daemon executes shell commands and file/git operations on your machine, so reaching Engy over the network is effectively shell access. Exposing it beyond localhost therefore turns on a **required token auth gate**.
+
+### Exposing over LAN or Tailscale
+
+Set a non-loopback bind host and enable token auth (in `.env`, or the environment):
+
+```bash
+ENGY_BIND_HOST=100.x.y.z   # your Tailscale IP, a LAN IP, or 0.0.0.0 for all interfaces
+ENGY_AUTH_MODE=token
+```
+
+- **Get the token.** A random secret is generated at `{ENGY_DIR}/auth-token` (mode `0600`) on first run — read it from there, or pin your own with `ENGY_AUTH_TOKEN`.
+- **Enroll a browser once.** Open `http://<host>:<port>/?token=<token>`. Engy stores the token in `localStorage` and strips it from the URL; you won't need it again on that device.
+- **How the token travels.** Sent as an `x-engy-token` header for the API and MCP, and in the WebSocket handshake (`Sec-WebSocket-Protocol`) for the terminal and events streams — never left sitting in a URL. Browser requests are also checked against an `Origin`/`Host` allowlist, which blocks cross-site WebSocket hijacking.
+
+**Safety interlock:** the server **refuses to start** if bound beyond loopback while `ENGY_AUTH_MODE=none`, so you can't accidentally expose it unauthenticated.
+
+### Recommended: Tailscale
+
+Bind to your Tailscale interface/IP (`ENGY_BIND_HOST=100.x.y.z`). Traffic is WireGuard-encrypted and reachable only from your tailnet — and when your phone and machine are on the same LAN, Tailscale connects them directly at LAN speed. This is the simplest safe way to reach Engy from another device.
+
+Raw LAN / `0.0.0.0` is **plaintext HTTP** — keystrokes and terminal output are sniffable on the segment. If you must use it, terminate **TLS** in front (a reverse proxy, or a local CA such as `mkcert`) and set `ENGY_ALLOWED_ORIGINS` to your access URL.
+
+### Connecting Claude Code in token mode
+
+Terminals that Engy spawns get the token injected automatically. For a **hand-configured** MCP client, send the token as a header — e.g. in `.mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "engy": {
+      "type": "http",
+      "url": "http://<host>:<port>/mcp",
+      "headers": { "x-engy-token": "<token>" }
+    }
+  }
+}
+```
 
 ## Usage
 
@@ -219,6 +268,8 @@ Or add it to your `.mcp.json` (adjust the port if needed):
 ```
 
 Claude Code can then read specs, create tasks, update milestones, capture memories, search, and trace requirements.
+
+If you've enabled token auth (see [Network access & security](#network-access--security)), add an `x-engy-token` header to the MCP config.
 
 ## Architecture
 
