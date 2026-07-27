@@ -14,24 +14,48 @@ import { attachMCP, isMcpPath } from './src/server/mcp/index';
 import { runMigrations, runPostMigrationBackfills } from './src/server/db/migrate';
 import { startPrPoller, stopPrPoller } from './src/server/pr/poller';
 import { getNetworkConfig, isRequestAuthorized } from './src/server/lib/network-config';
+import {
+  assertLoginPostureCoherent,
+  getLoginMode,
+  getSessionSecret,
+} from './src/server/lib/login-config';
+import { applyEnvPasswordOverride } from './src/server/lib/user-account';
 
 const dev = process.env.NODE_ENV !== 'production';
 const port = parseInt(process.env.PORT || '3000', 10);
 
-// Resolve the network posture up front — this throws (refuses to start) when the
-// server is bound beyond loopback with authentication disabled.
+// Resolve the auth posture up front — getNetworkConfig() throws (refuses to
+// start) when the server is bound beyond loopback with authentication disabled,
+// and getLoginMode() throws on an invalid ENGY_LOGIN_MODE.
 const netConfig = getNetworkConfig();
+const loginMode = getLoginMode();
+assertLoginPostureCoherent();
+
+// Resolve the cookie-signing secret at boot so an unwritable ENGY_DIR fails
+// here rather than as a 500 on the first sign-in attempt.
+if (loginMode === 'password') getSessionSecret();
+
+if (loginMode === 'none' && process.env.ENGY_LOGIN_PASSWORD?.trim()) {
+  console.warn(
+    `[auth] ENGY_LOGIN_PASSWORD is set but ENGY_LOGIN_MODE is not 'password' — no login screen ` +
+      `will be shown and the password is ignored.`,
+  );
+}
 
 const RENAME_MAX_BODY_BYTES = 8_192;
 
 const app = next({ dev });
 const handle = app.getRequestHandler();
 
-app.prepare().then(() => {
+app.prepare().then(async () => {
   runMigrations();
   runPostMigrationBackfills().catch((err) =>
     console.error('[db] Post-migration backfills failed:', err),
   );
+
+  // Awaited before the first request can be served, so a password reset from
+  // the environment can never race a sign-in against the stale credential.
+  if (loginMode === 'password') await applyEnvPasswordOverride();
 
   const state = getAppState();
 
@@ -190,7 +214,8 @@ app.prepare().then(() => {
   server.listen(port, netConfig.bindHost, () => {
     console.log(
       `> Ready on http://${netConfig.bindHost}:${port} ` +
-        `(auth: ${netConfig.authMode}${netConfig.isLoopbackBind ? ', loopback' : ', exposed'})`,
+        `(auth: ${netConfig.authMode}, login: ${loginMode}` +
+        `${netConfig.isLoopbackBind ? ', loopback' : ', exposed'})`,
     );
   });
 });

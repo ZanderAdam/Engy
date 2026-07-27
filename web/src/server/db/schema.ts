@@ -544,3 +544,25 @@ export const terminalSessionHistory = sqliteTable(
   },
   (table) => [index('idx_tsh_workspace_started').on(table.workspaceSlug, table.startedAt)],
 );
+
+// ── Users ───────────────────────────────────────────────────────────
+
+// The web UI login account. Engy is single-user, so in practice this table
+// holds exactly one row, created through the first-run setup screen; the table
+// exists (rather than a single settings key) so the credential carries its own
+// identity and timestamps. Deleting the row — or the whole database — puts the
+// UI back into first-run setup.
+//
+// `passwordHash` is a self-describing scrypt string, never a reversible cipher:
+//   scrypt$<N>$<r>$<p>$<salt-base64>$<hash-base64>
+export const users = sqliteTable('users', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  username: text('username').notNull().unique(),
+  passwordHash: text('password_hash').notNull(),
+  createdAt: text('created_at')
+    .notNull()
+    .$defaultFn(() => new Date().toISOString()),
+  updatedAt: text('updated_at')
+    .notNull()
+    .$defaultFn(() => new Date().toISOString()),
+});

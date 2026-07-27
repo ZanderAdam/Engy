@@ -6,6 +6,7 @@ import { ThemeToggle } from '@/components/theme-toggle';
 import { QuestionList } from '@/components/questions/question-list';
 import { QuestionDialog } from '@/components/questions/question-dialog';
 import { GlobalSearch } from '@/components/search/global-search';
+import { SignOutButton } from '@/components/auth/sign-out-button';
 import { trpc } from '@/lib/trpc';
 import { RiQuestionLine, RiSearchLine } from '@remixicon/react';
 
@@ -69,6 +70,7 @@ export function HeaderActions() {
         </Popover>
       )}
       <ThemeToggle />
+      <SignOutButton />
       {selectedTaskId !== null && (
         <QuestionDialog
           open

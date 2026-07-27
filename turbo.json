@@ -12,7 +12,11 @@
         "ENGY_AUTH_MODE",
         "ENGY_AUTH_TOKEN",
         "ENGY_ALLOWED_ORIGINS",
-        "ENGY_DEBUG"
+        "ENGY_DEBUG",
+        "ENGY_LOGIN_MODE",
+        "ENGY_LOGIN_USER",
+        "ENGY_LOGIN_PASSWORD",
+        "AUTH_SECRET"
       ]
     },
     "start": {
@@ -26,7 +30,11 @@
         "ENGY_AUTH_MODE",
         "ENGY_AUTH_TOKEN",
         "ENGY_ALLOWED_ORIGINS",
-        "ENGY_DEBUG"
+        "ENGY_DEBUG",
+        "ENGY_LOGIN_MODE",
+        "ENGY_LOGIN_USER",
+        "ENGY_LOGIN_PASSWORD",
+        "AUTH_SECRET"
       ]
     },
     "build": {

@@ -31,22 +31,54 @@ function getClientToken(): string | null {
   }
 }
 
+// Cheap token-gated endpoint used to check a candidate token before trusting it.
+const TOKEN_PROBE_PATH = '/api/terminal/activity';
+
+/** Shape check only — says nothing about whether the server would accept it. */
+const TOKEN_SHAPE = /^[\w.-]{8,}$/;
+
 /**
  * Capture a `?token=...` param into localStorage. Call during render (before the
  * first request fires) so the token is available to authHeaders() immediately.
  * The URL is cleaned separately by stripTokenFromUrl() in an effect.
+ *
+ * A URL token never displaces a token that already works. Shape alone can't
+ * tell a real token from `?token=aaaaaaaa`, so blindly storing it meant any
+ * link to your own Engy could swap your working credential for a junk one and
+ * leave every request 401ing until you re-enrolled by hand. A wrong token now
+ * simply changes nothing.
  */
 export function bootstrapClientToken(): void {
   if (typeof window === 'undefined') return;
   try {
-    const fromQuery = new URL(window.location.href).searchParams.get('token');
-    // Only store a plausibly-valid token so a malformed/garbage ?token= param
-    // can't clobber a working stored token.
-    if (fromQuery && /^[\w.-]{8,}$/.test(fromQuery)) {
-      window.localStorage.setItem(STORAGE_KEY, fromQuery);
+    const candidate = new URL(window.location.href).searchParams.get('token');
+    if (!candidate || !TOKEN_SHAPE.test(candidate)) return;
+
+    const stored = getClientToken();
+    if (stored === candidate) return;
+    if (!stored) {
+      // First enrolment: nothing to lose, and storing it synchronously keeps it
+      // available to the first request rather than racing a probe.
+      window.localStorage.setItem(STORAGE_KEY, candidate);
+      return;
     }
+    // Re-enrolment (e.g. the operator regenerated {ENGY_DIR}/auth-token) is
+    // still supported — it just has to prove itself first.
+    void replaceStoredTokenIfValid(candidate);
   } catch {
     // Non-fatal — the server still accepts ?token= as a fallback.
+  }
+}
+
+async function replaceStoredTokenIfValid(candidate: string): Promise<void> {
+  try {
+    const res = await fetch(TOKEN_PROBE_PATH, {
+      headers: { 'x-engy-token': candidate },
+      cache: 'no-store',
+    });
+    if (res.ok) window.localStorage.setItem(STORAGE_KEY, candidate);
+  } catch {
+    // Unreachable server — keep the token that works.
   }
 }
 
@@ -63,6 +95,40 @@ export function stripTokenFromUrl(): void {
       url.searchParams.delete('token');
       window.history.replaceState(null, '', url.toString());
     }
+  } catch {
+    // Non-fatal.
+  }
+}
+
+/** True when a token is already stored (token mode with a bootstrapped browser). */
+export function hasClientToken(): boolean {
+  return getClientToken() !== null;
+}
+
+/**
+ * Exchange the login session cookie for the bearer token and store it.
+ *
+ * Called right after sign-in, and again on app start so a browser that has a
+ * valid session but an empty localStorage (cleared storage, a different device)
+ * heals itself instead of silently failing every request.
+ */
+export async function adoptSessionToken(): Promise<void> {
+  if (typeof window === 'undefined') return;
+  try {
+    const res = await fetch('/api/session-token', { cache: 'no-store' });
+    if (!res.ok) return;
+    const { token } = (await res.json()) as { token: string | null };
+    if (token) window.localStorage.setItem(STORAGE_KEY, token);
+  } catch {
+    // Non-fatal — login mode may be off, in which case there is nothing to adopt.
+  }
+}
+
+/** Drop the stored token. Pairs with signing out so the next visitor starts clean. */
+export function clearClientToken(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(STORAGE_KEY);
   } catch {
     // Non-fatal.
   }

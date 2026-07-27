@@ -3,21 +3,27 @@
 import { useEffect, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { trpc, getTrpcClientOptions } from "@/lib/trpc";
-import { bootstrapClientToken, stripTokenFromUrl } from "@/lib/client-auth";
+import { useTokenBootstrap } from "@/hooks/use-token-bootstrap";
+import { LoginEnabledProvider } from "@/contexts/login-context";
+import { adoptSessionToken, hasClientToken } from "@/lib/client-auth";
 import { ThemeProvider } from "./theme-provider";
 
-export function Providers({ children }: { children: React.ReactNode }) {
-  // Capture a `?token=` bootstrap param into localStorage before the tRPC client
-  // issues its first request. Runs once (useState initializer); no-op in none mode.
-  useState(() => {
-    bootstrapClientToken();
-    return null;
-  });
+export function Providers({
+  loginEnabled,
+  children,
+}: {
+  loginEnabled: boolean;
+  children: React.ReactNode;
+}) {
+  useTokenBootstrap();
 
-  // Strip the token from the URL after hydration (see stripTokenFromUrl).
+  // Reached the app shell (so a login session exists) but no stored token —
+  // cleared storage, or a different device. Trade the session for one rather
+  // than failing every request silently. Deliberately not in
+  // useTokenBootstrap: on the login screen there is no session to trade yet.
   useEffect(() => {
-    stripTokenFromUrl();
-  }, []);
+    if (loginEnabled && !hasClientToken()) void adoptSessionToken();
+  }, [loginEnabled]);
 
   const [queryClient] = useState(
     () =>
@@ -35,9 +41,11 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
   return (
     <ThemeProvider>
-      <trpc.Provider client={trpcClient} queryClient={queryClient}>
-        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
-      </trpc.Provider>
+      <LoginEnabledProvider enabled={loginEnabled}>
+        <trpc.Provider client={trpcClient} queryClient={queryClient}>
+          <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+        </trpc.Provider>
+      </LoginEnabledProvider>
     </ThemeProvider>
   );
 }

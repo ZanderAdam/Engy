@@ -28,6 +28,8 @@ const csp = [
   "frame-src 'none'",
   "object-src 'none'",
   "base-uri 'self'",
+  // Keeps an injected <form> from posting the login credentials off-origin.
+  "form-action 'self'",
 ].join('; ');
 
 const nextConfig: NextConfig = {

@@ -1,8 +1,6 @@
-import { randomBytes, timingSafeEqual } from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
+import { timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
-import { getEngyDir } from '../db/client';
+import { loadOrCreateSecretFile } from './secret-file';
 
 /**
  * Network exposure + authentication posture for the single HTTP server.
@@ -46,21 +44,6 @@ function isWildcardBind(host: string): boolean {
   return host === '0.0.0.0' || host === '::';
 }
 
-function loadOrCreateToken(): string {
-  const file = path.join(getEngyDir(), TOKEN_FILENAME);
-  try {
-    const existing = fs.readFileSync(file, 'utf-8').trim();
-    if (existing) return existing;
-  } catch {
-    // Not present yet — fall through to generate.
-  }
-  const token = randomBytes(32).toString('hex');
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, `${token}\n`, { mode: 0o600 });
-  console.log(`[auth] Generated auth token at ${file} (mode 0600)`);
-  return token;
-}
-
 function resolveNetworkConfig(): NetworkConfig {
   const bindHost = process.env.ENGY_BIND_HOST?.trim() || '127.0.0.1';
   const isLoopbackBind = isLoopbackHostname(bindHost);
@@ -84,12 +67,15 @@ function resolveNetworkConfig(): NetworkConfig {
       `Refusing to start: ENGY_BIND_HOST='${bindHost}' exposes Engy beyond loopback, but ` +
         `ENGY_AUTH_MODE='none'. Engy's daemon runs shell commands, so an exposed unauthenticated ` +
         `server is a remote-code-execution risk. Set ENGY_AUTH_MODE=token (recommended) or bind to ` +
-        `127.0.0.1. See docs/projects/initial/security-audit.md.`,
+        `127.0.0.1. See "Network access & security" in the README.`,
     );
   }
 
   const token =
-    authMode === 'token' ? process.env.ENGY_AUTH_TOKEN?.trim() || loadOrCreateToken() : null;
+    authMode === 'token'
+      ? process.env.ENGY_AUTH_TOKEN?.trim() ||
+        loadOrCreateSecretFile(TOKEN_FILENAME, 'auth token')
+      : null;
 
   const allowedOrigins = (process.env.ENGY_ALLOWED_ORIGINS ?? '')
     .split(',')
