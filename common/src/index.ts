@@ -3,6 +3,7 @@ export type {
   ClientToServerMessage,
   ServerToClientMessage,
   RegisterMessage,
+  WorkspaceRootsSyncMessage,
   WatchPathsSyncMessage,
   ValidatePathsRequestMessage,
   ValidatePathsResponseMessage,

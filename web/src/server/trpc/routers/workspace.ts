@@ -27,6 +27,7 @@ import {
   dispatchValidation,
   dispatchDevcontainerGenerate,
   dispatchCreateDir,
+  syncWorkspaceRootsToDaemon,
 } from '../../ws/server';
 import type { AppState } from '../context';
 
@@ -286,6 +287,10 @@ export const workspaceRouter = router({
         console.warn(`[workspace] Git init failed for ${slug}:`, err);
       }
 
+      // The daemon rejects file operations outside known workspace roots, so a
+      // brand-new workspace is unusable until it learns about it.
+      syncWorkspaceRootsToDaemon(ctx.state);
+
       return workspace;
     }),
 
@@ -507,6 +512,10 @@ export const workspaceRouter = router({
           );
         });
       }
+
+      // `repos` and `docsDir` are the daemon's containment roots — a repo added
+      // here is off-limits to file operations until the daemon is told.
+      syncWorkspaceRootsToDaemon(ctx.state);
 
       return updated;
     }),

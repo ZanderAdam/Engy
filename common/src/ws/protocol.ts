@@ -3,6 +3,17 @@ export interface RegisterMessage {
   payload: { homeDir?: string };
 }
 
+export interface WorkspaceRootsSyncMessage {
+  type: 'WORKSPACE_ROOTS_SYNC';
+  payload: {
+    workspaces: Array<{
+      slug: string;
+      repos: string[];
+      docsDir?: string | null;
+    }>;
+  };
+}
+
 export interface WatchPathsSyncMessage {
   type: 'WATCH_PATHS_SYNC';
   payload: {
@@ -753,6 +764,7 @@ export interface GhPrReviewCommentsResponseMessage {
 
 export type WsMessage =
   | RegisterMessage
+  | WorkspaceRootsSyncMessage
   | WatchPathsSyncMessage
   | ValidatePathsRequestMessage
   | ValidatePathsResponseMessage
@@ -865,6 +877,7 @@ export type ClientToServerMessage =
   | GhPrReviewCommentsResponseMessage;
 
 export type ServerToClientMessage =
+  | WorkspaceRootsSyncMessage
   | WatchPathsSyncMessage
   | ValidatePathsRequestMessage
   | CreateDirRequestMessage

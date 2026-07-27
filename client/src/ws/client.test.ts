@@ -3,6 +3,7 @@ import { WebSocketServer, type WebSocket as WsWebSocket } from 'ws';
 import { createServer, type Server } from 'node:http';
 import { WsClient, computeBackoff, deriveWsUrl, deriveTerminalRelayUrl } from './client.js';
 import type {
+  WorkspaceRootsSyncMessage,
   WatchPathsSyncMessage,
   ValidatePathsRequestMessage,
   ExecutionStartRequestMessage,
@@ -1733,7 +1734,7 @@ describe('WsClient dir list handler', () => {
     const ws = await connPromise;
     await waitForMessage(ws); // consume REGISTER
     ws.send(
-      JSON.stringify({ type: 'WORKSPACES_SYNC', payload: { workspaces: [{ slug: 'test', repos: [tmpDir] }] } }),
+      JSON.stringify({ type: 'WORKSPACE_ROOTS_SYNC', payload: { workspaces: [{ slug: 'test', repos: [tmpDir] }] } }),
     );
     await new Promise<void>((resolve) => setTimeout(resolve, 10));
 
@@ -1766,7 +1767,7 @@ describe('WsClient dir list handler', () => {
     const ws = await connPromise;
     await waitForMessage(ws); // consume REGISTER
     ws.send(
-      JSON.stringify({ type: 'WORKSPACES_SYNC', payload: { workspaces: [{ slug: 'test', repos: [tmpDir] }] } }),
+      JSON.stringify({ type: 'WORKSPACE_ROOTS_SYNC', payload: { workspaces: [{ slug: 'test', repos: [tmpDir] }] } }),
     );
     await new Promise<void>((resolve) => setTimeout(resolve, 10));
 
@@ -1842,7 +1843,7 @@ describe('WsClient search files handler', () => {
     await waitForMessage(ws); // consume REGISTER
     // Register tmpDir as allowed before the security check runs.
     ws.send(
-      JSON.stringify({ type: 'WORKSPACES_SYNC', payload: { workspaces: [{ slug: 'test', repos: [tmpDir] }] } }),
+      JSON.stringify({ type: 'WORKSPACE_ROOTS_SYNC', payload: { workspaces: [{ slug: 'test', repos: [tmpDir] }] } }),
     );
     await new Promise<void>((resolve) => setTimeout(resolve, 10));
 
@@ -1885,7 +1886,7 @@ describe('WsClient search files handler', () => {
     await waitForMessage(ws); // consume REGISTER
     // Register repoRoot as allowed before the security check runs.
     ws.send(
-      JSON.stringify({ type: 'WORKSPACES_SYNC', payload: { workspaces: [{ slug: 'test', repos: [repoRoot] }] } }),
+      JSON.stringify({ type: 'WORKSPACE_ROOTS_SYNC', payload: { workspaces: [{ slug: 'test', repos: [repoRoot] }] } }),
     );
     await new Promise<void>((resolve) => setTimeout(resolve, 10));
 
@@ -1943,9 +1944,9 @@ describe('WsClient CREATE_DIR_REQUEST handler', () => {
     const ws = await connPromise;
     await waitForMessage(ws); // consume REGISTER
     // Register tmpDir as an allowed daemon root so paths under it pass the
-    // daemon-side containment guard (WORKSPACES_SYNC sends no reply).
+    // daemon-side containment guard (WORKSPACE_ROOTS_SYNC sends no reply).
     ws.send(
-      JSON.stringify({ type: 'WORKSPACES_SYNC', payload: { workspaces: [{ slug: 'test', repos: [tmpDir] }] } }),
+      JSON.stringify({ type: 'WORKSPACE_ROOTS_SYNC', payload: { workspaces: [{ slug: 'test', repos: [tmpDir] }] } }),
     );
     ws.send(JSON.stringify(req));
     return waitForMessage(ws);
@@ -2076,7 +2077,7 @@ describe('WsClient dir list mtime', () => {
     await waitForMessage(ws);
     // Register tmpDir as allowed before the security check runs.
     ws.send(
-      JSON.stringify({ type: 'WORKSPACES_SYNC', payload: { workspaces: [{ slug: 'test', repos: [tmpDir] }] } }),
+      JSON.stringify({ type: 'WORKSPACE_ROOTS_SYNC', payload: { workspaces: [{ slug: 'test', repos: [tmpDir] }] } }),
     );
     await new Promise<void>((resolve) => setTimeout(resolve, 10));
 
@@ -2999,8 +3000,8 @@ describe('[H1] WsClient daemon path containment', () => {
     repos: string[] = [allowedRepo],
   ): Promise<void> {
     await waitForMessage(ws); // consume REGISTER
-    const sync: WorkspacesSyncMessage = {
-      type: 'WORKSPACES_SYNC',
+    const sync: WorkspaceRootsSyncMessage = {
+      type: 'WORKSPACE_ROOTS_SYNC',
       payload: { workspaces: [{ slug: 'test', repos }] },
     };
     ws.send(JSON.stringify(sync));
@@ -3010,7 +3011,7 @@ describe('[H1] WsClient daemon path containment', () => {
 
   it('DIR_LIST_REQUEST: rejects a dirPath outside allowed roots', async () => {
     const connPromise = waitForConnection(server);
-    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWorkspacesSync: vi.fn() });
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
     client.connect();
 
     const ws = await connPromise;
@@ -3030,7 +3031,7 @@ describe('[H1] WsClient daemon path containment', () => {
 
   it('DIR_LIST_REQUEST: allows a dirPath inside an allowed repo', async () => {
     const connPromise = waitForConnection(server);
-    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWorkspacesSync: vi.fn() });
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
     client.connect();
 
     const ws = await connPromise;
@@ -3051,7 +3052,7 @@ describe('[H1] WsClient daemon path containment', () => {
 
   it('SEARCH_FILES_REQUEST: filters out dirs outside allowed roots', async () => {
     const connPromise = waitForConnection(server);
-    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWorkspacesSync: vi.fn() });
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
     client.connect();
 
     const ws = await connPromise;
@@ -3075,7 +3076,7 @@ describe('[H1] WsClient daemon path containment', () => {
     nodeFs.writeFileSync(nodePath.join(allowedRepo, 'hello.ts'), 'export {}');
 
     const connPromise = waitForConnection(server);
-    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWorkspacesSync: vi.fn() });
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
     client.connect();
 
     const ws = await connPromise;
@@ -3094,7 +3095,7 @@ describe('[H1] WsClient daemon path containment', () => {
 
   it('CREATE_DIR_REQUEST: rejects paths array exceeding the cap', async () => {
     const connPromise = waitForConnection(server);
-    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWorkspacesSync: vi.fn() });
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
     client.connect();
 
     const ws = await connPromise;

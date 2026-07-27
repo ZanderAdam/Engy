@@ -329,6 +329,44 @@ function handleMessage(ws: WebSocket, msg: ClientToServerMessage, state: AppStat
   }
 }
 
+/**
+ * Tell the daemon which directories it is allowed to touch.
+ *
+ * This is deliberately separate from WATCH_PATHS_SYNC: that carries whichever
+ * paths the UI currently has open, which is a shifting subset and would make
+ * the daemon's containment guard reject legitimate work the moment a surface
+ * closed. Containment needs the workspace's full repo and docs roots, which
+ * only ever change when a workspace does.
+ */
+function sendWorkspaceRootsSync(ws: WebSocket): void {
+  try {
+    const rows = getDb().select().from(workspaces).all();
+    ws.send(
+      JSON.stringify({
+        type: 'WORKSPACE_ROOTS_SYNC',
+        payload: {
+          workspaces: rows.map((w) => ({
+            slug: w.slug,
+            repos: (w.repos as string[]) ?? [],
+            docsDir: w.docsDir,
+          })),
+        },
+      }),
+    );
+  } catch (err) {
+    console.error('[ws-main-server] Failed to send WORKSPACE_ROOTS_SYNC:', err);
+  }
+}
+
+/**
+ * Re-send the containment roots after workspaces change. A no-op when no daemon
+ * is connected — REGISTER sends a fresh copy anyway.
+ */
+export function syncWorkspaceRootsToDaemon(state: AppState): void {
+  const daemon = state.daemon;
+  if (daemon && daemon.readyState === daemon.OPEN) sendWorkspaceRootsSync(daemon);
+}
+
 function handleRegister(ws: WebSocket, msg: RegisterMessage, state: AppState): void {
   const oldDaemon = state.daemon !== ws ? state.daemon : null;
   console.log(`[ws-main-server] REGISTER: hadOldDaemon=${oldDaemon !== null}`);
@@ -341,6 +379,7 @@ function handleRegister(ws: WebSocket, msg: RegisterMessage, state: AppState): v
     oldDaemon.terminate();
   }
 
+  sendWorkspaceRootsSync(ws);
   sendWatchPathsSync(state, { force: true });
 }
 

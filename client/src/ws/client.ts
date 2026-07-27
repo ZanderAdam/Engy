@@ -6,6 +6,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import type {
   ClientToServerMessage,
+  WorkspaceRootsSyncMessage,
   WatchPathsSyncMessage,
   ValidatePathsRequestMessage,
   CreateDirRequestMessage,
@@ -608,6 +609,10 @@ export class WsClient {
     }
 
     switch (message.type) {
+      case 'WORKSPACE_ROOTS_SYNC':
+        // Feeds the containment guard only — deliberately not the watcher.
+        this.syncedWorkspaces = (message as WorkspaceRootsSyncMessage).payload.workspaces;
+        break;
       case 'WATCH_PATHS_SYNC':
         this.onWatchPathsSync?.(message as WatchPathsSyncMessage);
         break;
