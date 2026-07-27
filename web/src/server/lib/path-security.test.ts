@@ -1,9 +1,11 @@
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { setupTestDb } from '../trpc/test-helpers';
-import { getEngyDir } from '../db/client';
-import { getAllowedRoots, assertWithinAllowedRoots } from './path-security';
+import { getDb, getEngyDir } from '../db/client';
+import { workspaces } from '../db/schema';
+import { getAllowedRoots, assertWithinAllowedRoots, isInsideAnyRepo } from './path-security';
 
 describe('path security', () => {
   beforeEach(() => {
@@ -27,9 +29,9 @@ describe('path security', () => {
       expect(() =>
         assertWithinAllowedRoots(path.join(os.homedir(), '.claude', '.credentials.json')),
       ).toThrow(/outside allowed workspace roots/);
-      expect(() => assertWithinAllowedRoots(path.join(os.homedir(), '.claude', 'projects'))).toThrow(
-        /outside allowed workspace roots/,
-      );
+      expect(() =>
+        assertWithinAllowedRoots(path.join(os.homedir(), '.claude', 'projects')),
+      ).toThrow(/outside allowed workspace roots/);
     });
   });
 
@@ -62,6 +64,81 @@ describe('path security', () => {
       expect(() => assertWithinAllowedRoots(`${path.resolve(getEngyDir())}-evil`)).toThrow(
         /outside allowed workspace roots/,
       );
+    });
+  });
+
+  describe('symlink escapes', () => {
+    let root: string;
+    let outside: string;
+
+    beforeEach(() => {
+      // A real allowed root to plant symlinks inside of.
+      // realpathSync at creation: on macOS os.tmpdir() is itself behind a
+      // symlink (/var -> /private/var), so an un-resolved temp root makes the
+      // lexical and resolved forms differ for reasons that have nothing to do
+      // with the symlink under test — which would make these pass vacuously.
+      root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'engy-root-')));
+      outside = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'engy-outside-')));
+      getDb()
+        .insert(workspaces)
+        .values({ name: 'WS', slug: 'ws', repos: [root] })
+        .run();
+    });
+
+    it('should reject a symlink inside a root that points outside it', () => {
+      fs.symlinkSync(outside, path.join(root, 'link'));
+      // Lexically this looks contained; only resolving the link reveals it isn't.
+      expect(() => assertWithinAllowedRoots(path.join(root, 'link', 'secret.txt'))).toThrow(
+        /outside allowed workspace roots/,
+      );
+    });
+
+    it('should reject a not-yet-existing path several levels below an escaping symlink', () => {
+      // Regression: resolving only ONE level up gave up here (the parent does
+      // not exist either) and fell back to the unresolved lexical path, which
+      // still looked contained. The walk must continue to the nearest real
+      // ancestor — the symlink itself.
+      fs.symlinkSync(outside, path.join(root, 'link'));
+      expect(() =>
+        assertWithinAllowedRoots(path.join(root, 'link', 'newdir', 'newfile.txt')),
+      ).toThrow(/outside allowed workspace roots/);
+    });
+
+    it('should accept a not-yet-existing file in a real directory inside a root', () => {
+      // The fallback must not over-reject: creating new files is normal.
+      fs.mkdirSync(path.join(root, 'sub'));
+      expect(() =>
+        assertWithinAllowedRoots(path.join(root, 'sub', 'deeper', 'new.txt')),
+      ).not.toThrow();
+    });
+
+    it('should accept a symlink that points to another location inside the same root', () => {
+      fs.mkdirSync(path.join(root, 'real'));
+      fs.symlinkSync(path.join(root, 'real'), path.join(root, 'alias'));
+      expect(() => assertWithinAllowedRoots(path.join(root, 'alias', 'file.txt'))).not.toThrow();
+    });
+
+    it('should resolve symlinked roots so a real path under them is contained', () => {
+      // macOS /tmp is itself a symlink to /private/tmp — both sides must resolve.
+      expect(() =>
+        assertWithinAllowedRoots(path.join(fs.realpathSync(root), 'f.txt')),
+      ).not.toThrow();
+    });
+  });
+
+  describe('isInsideAnyRepo', () => {
+    it('should follow symlinks rather than compare lexically', () => {
+      const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'engy-repo-')));
+      const outside = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'engy-out-')));
+      fs.symlinkSync(outside, path.join(root, 'link'));
+
+      expect(isInsideAnyRepo(path.join(root, 'sub'), [root])).toBe(true);
+      expect(isInsideAnyRepo(path.join(root, 'link', 'x'), [root])).toBe(false);
+      expect(isInsideAnyRepo(outside, [root])).toBe(false);
+    });
+
+    it('should return false when no repos are registered', () => {
+      expect(isInsideAnyRepo('/anywhere', [])).toBe(false);
     });
   });
 });

@@ -10,6 +10,48 @@
 
 ---
 
+## 0. Remediation status (updated 2026-07-27)
+
+| ID | Severity | Status |
+|---|---|---|
+| N1 | HIGH | **Fixed** — `isOriginAllowed` now compares the full origin (scheme+host+**port**) against the Host the request arrived on. See the note below on `workingDir`. |
+| N2 | HIGH | **Fixed** — `POST /api/account` requires the token unconditionally; the `isLoopbackBind` short-circuit is gone. |
+| N3 | HIGH | **Fixed** — the kill path uses the id the binding guard validated instead of re-deriving it with the regex. Regression test verified to fail against the old code. |
+| N4 | HIGH | **Fixed** — `terminal_dispatch` requires a live, identified caller, matching `terminal_close`. |
+| N12 | HIGH | **NOT FIXED — needs a decision.** See below. |
+| N13 | HIGH | **Fixed for local paths** — `diff.ts` contains every local path input; three regression tests added. The `coderWorkspace` branch remains unconstrained (see below). |
+| N5 | MEDIUM | **Partly fixed** — containment now resolves symlinks (`realPath`). The self-authorising-roots half is inherent to the product and remains. |
+| N6 | MEDIUM | **Fixed** — `next` → 16.2.12; every override converted from an open `>=` floor to a range closed at the major. `pnpm audit --prod` went from **45 findings (1 critical, 17 high) to 5 (0 critical, 0 high)**. |
+| N7b | MEDIUM | **Fixed** — `engy.db` and its WAL sidecars are chmod'd 0600 on every open; `ENGY_DIR` is created 0700; `secret-file.ts` re-chmods pre-existing files. |
+| N14 | MEDIUM | **Fixed** — `BRANCH_RE` anchored to reject a leading `-`. |
+| N15 | MEDIUM | **Fixed** — `FS_DELETE`/`FS_RENAME` validate `rootDir` daemon-side; two regression tests added. |
+| N9b | LOW | **Fixed** — `.dev.env` is gitignored and untracked. |
+| N7, N8, N9, N10, N11, N16, N17 | MEDIUM/LOW | Not addressed — hardening and documentation items. |
+
+`pnpm blt` passes (9/9 tasks). `pnpm audit --prod`: **45 → 5**, zero critical, zero high.
+
+### Findings from the review of the fixes themselves
+
+A code review of the remediation caught two real defects in the fixes, both now corrected:
+
+- **`realPath()`'s fallback was unsound.** Resolving only one level up meant that when a candidate *and* its parent were both missing — e.g. `repo/link/newdir/newfile.txt` where `repo/link` is an escaping symlink — it gave up and returned the unresolved lexical path, which still looked contained. It now walks up to the nearest existing ancestor and re-appends the missing suffix. My first regression test for this passed against the broken version (macOS's `/var` → `/private/var` symlink masked the effect); the fixture now realpaths its temp dirs so the planted symlink is the only variable, and the test has been confirmed to fail against the old code.
+- **The same-origin comparison rejected a legitimate reverse-proxy setup.** `new URL('https://x:443').host` is `'x'` — the URL parser drops a default port — but a Host header does not get that normalisation, and configs using `proxy_set_header Host $host:$server_port` send `x:443`. That mismatch would have rejected genuinely same-origin requests. Both sides are now normalised (`stripDefaultPort`).
+
+Also from the review, and applied: a daemon-side `validateRef` backstop for `worktree add` (N14 had been fixed server-side only), and symlink test coverage for the containment primitives, which had none.
+
+**One review finding is recorded but not fixed:** `diff.ts`'s `coderWorkspace` branch remains unconstrained — `coderWorkspace` is not validated against the calling workspace's own `coderConfig.workspace`, and the remote path is not checked against `repoBasePath`. Pre-existing rather than introduced here, but it means N13 is fixed for local paths only. The code comment at `resolveGitDir` now says so explicitly rather than implying full containment.
+
+### Two scope decisions worth reviewing
+
+**N1's second half was deliberately not implemented.** The report recommended also confining `workingDir` and dropping `command` on the browser terminal WebSocket. Confining `workingDir` breaks a real feature: `/open?path=…` (linked from the home page) opens a terminal in any directory the operator picks. And it would buy nothing — this endpoint *is* a shell, so anyone entitled to reach it can already run commands anywhere the daemon's user can. Containment there only ever defended against a confused deputy, which the Origin fix now closes at the door. The reasoning is recorded in a comment at the call site.
+
+**N12 needs your call.** The proper fix is a separate daemon-only secret required for `REGISTER` and for `/ws/terminal-relay` to be accepted as the daemon. It was not implemented because it changes deployment configuration: the daemon can run on a different machine from the server, so it cannot always read `{ENGY_DIR}/daemon-token` and would need a new `ENGY_DAEMON_TOKEN` env var — a breaking change for existing setups. Options:
+1. **New required `ENGY_DAEMON_TOKEN`** — correct and complete; breaks existing deployments until set.
+2. **Derive it from the existing token** (e.g. HMAC with a fixed label) so no new configuration is needed, and have the daemon compute the same value. Closes impersonation by anyone holding only the browser-facing token — but the browser holds the same base token, so it does not separate browser from daemon. Weaker.
+3. **Refuse to replace a live relay connection** — no config change, but does not stop an attacker who wins the race at startup or after a daemon disconnect.
+
+Option 1 is the only one that actually establishes the trust boundary.
+
 ## 1. Executive summary
 
 The remediation landed real, well-reasoned controls. The bearer-token gate now covers tRPC, MCP, all four WebSocket endpoints and `/api/terminal/*`; the two start-up interlocks (`getNetworkConfig` refusing an exposed bind without auth, `assertLoginPostureCoherent` refusing a login screen in front of ungated machine surfaces) are genuinely good design and catch the subtle reverse-proxy trap most projects get wrong. Path containment, coder-mode shell quoting, the mermaid DOMPurify pass, CSP/security headers and the dependency bumps are all present. The login layer is competently built — scrypt with per-row salts, a dummy-hash path against username enumeration, credential-versioned sessions that actually evict a stale cookie on password reset, and a session cookie that deliberately authorises nothing but the token exchange.

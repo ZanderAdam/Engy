@@ -238,6 +238,29 @@ describe('Terminal WebSocket Server', () => {
       expect(await nextPromise).toBe(legitMsg);
     });
 
+    it('[FR-WS-200] should not tear down a foreign session via a duplicate-key kill frame', async () => {
+      const daemonWs = await connectDaemonRelay(port);
+      const ownSpawn = waitForMessage(daemonWs);
+      const browserWs = await connectBrowser(port, { sessionId: 'sess-killer', workingDir: '/tmp' });
+      await ownSpawn;
+
+      const victimSpawn = waitForMessage(daemonWs);
+      const victimWs = await connectBrowser(port, { sessionId: 'sess-victim', workingDir: '/tmp' });
+      await victimSpawn;
+      expect(state.terminalSessionMeta.has('sess-victim')).toBe(true);
+
+      // Reverse key order to the input-frame case above: JSON.parse (the guard)
+      // keeps the LAST key and sees the sender's own session, so the frame
+      // passes — while a first-match regex sees the victim. The kill handler
+      // must act on the bound id, not re-derive one.
+      browserWs.send('{"t":"kill","sessionId":"sess-victim","sessionId":"sess-killer"}');
+      await new Promise((r) => setTimeout(r, 100));
+
+      expect(state.terminalSessionMeta.has('sess-victim')).toBe(true);
+      expect(victimWs.readyState).toBe(victimWs.OPEN);
+      expect(state.terminalSessionMeta.has('sess-killer')).toBe(false);
+    });
+
     it('[FR-WS-200] should drop a duplicate-key frame that smuggles a foreign sessionId', async () => {
       const daemonWs = await connectDaemonRelay(port);
       const spawnPromise = waitForMessage(daemonWs);

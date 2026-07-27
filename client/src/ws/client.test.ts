@@ -2122,7 +2122,16 @@ describe('WsClient FS_DELETE_REQUEST handler', () => {
     client = new WsClient({ serverUrl: `http://127.0.0.1:${port}` });
     client.connect();
     const ws = await connPromise;
-    await waitForMessage(ws);
+    await waitForMessage(ws); // consume REGISTER
+    // Delete/rename validate rootDir against the synced workspace roots, so the
+    // temp dir under test has to be registered as one.
+    ws.send(
+      JSON.stringify({
+        type: 'WORKSPACE_ROOTS_SYNC',
+        payload: { workspaces: [{ slug: 'test', repos: [tmpDir] }] },
+      } satisfies WorkspaceRootsSyncMessage),
+    );
+    await new Promise<void>((resolve) => setTimeout(resolve, 10));
     ws.send(JSON.stringify(req));
     return waitForMessage(ws);
   }
@@ -2268,7 +2277,16 @@ describe('WsClient FS_RENAME_REQUEST handler', () => {
     client = new WsClient({ serverUrl: `http://127.0.0.1:${port}` });
     client.connect();
     const ws = await connPromise;
-    await waitForMessage(ws);
+    await waitForMessage(ws); // consume REGISTER
+    // Delete/rename validate rootDir against the synced workspace roots, so the
+    // temp dir under test has to be registered as one.
+    ws.send(
+      JSON.stringify({
+        type: 'WORKSPACE_ROOTS_SYNC',
+        payload: { workspaces: [{ slug: 'test', repos: [tmpDir] }] },
+      } satisfies WorkspaceRootsSyncMessage),
+    );
+    await new Promise<void>((resolve) => setTimeout(resolve, 10));
     ws.send(JSON.stringify(req));
     return waitForMessage(ws);
   }
@@ -3051,6 +3069,50 @@ describe('[H1] WsClient daemon path containment', () => {
     expect(resp.payload.requestId).toBe('dlr-ok');
     // No error — allowed path succeeds (may have empty dirs/files)
     expect(resp.payload.error).toBeUndefined();
+  });
+
+  it('FS_DELETE_REQUEST: rejects a rootDir outside allowed roots', async () => {
+    const connPromise = waitForConnection(server);
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
+    client.connect();
+
+    const ws = await connPromise;
+    await connectAndSync(ws);
+
+    // relPath is perfectly well-contained within rootDir — it is rootDir itself
+    // that is off-limits, which the relPath traversal guard cannot see.
+    ws.send(
+      JSON.stringify({
+        type: 'FS_DELETE_REQUEST',
+        payload: { requestId: 'fsd-1', rootDir: '/etc', relPath: 'hosts' },
+      }),
+    );
+
+    const resp = JSON.parse(await waitForMessage(ws));
+    expect(resp.type).toBe('FS_DELETE_RESPONSE');
+    expect(resp.payload.requestId).toBe('fsd-1');
+    expect(resp.payload.error).toMatch(/outside allowed workspace roots/);
+  });
+
+  it('FS_RENAME_REQUEST: rejects a rootDir outside allowed roots', async () => {
+    const connPromise = waitForConnection(server);
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
+    client.connect();
+
+    const ws = await connPromise;
+    await connectAndSync(ws);
+
+    ws.send(
+      JSON.stringify({
+        type: 'FS_RENAME_REQUEST',
+        payload: { requestId: 'fsr-1', rootDir: '/etc', oldRelPath: 'hosts', newRelPath: 'pwned' },
+      }),
+    );
+
+    const resp = JSON.parse(await waitForMessage(ws));
+    expect(resp.type).toBe('FS_RENAME_RESPONSE');
+    expect(resp.payload.requestId).toBe('fsr-1');
+    expect(resp.payload.error).toMatch(/outside allowed workspace roots/);
   });
 
   it('SEARCH_FILES_REQUEST: filters out dirs outside allowed roots', async () => {

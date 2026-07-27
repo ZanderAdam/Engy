@@ -19,7 +19,10 @@ export async function GET(req: Request): Promise<Response> {
     return Response.json({ error: 'Login is not enabled' }, { status: 404 });
   }
   if (
-    !isOriginAllowed(req.headers.get('origin') ?? undefined) ||
+    !isOriginAllowed(
+      req.headers.get('origin') ?? undefined,
+      req.headers.get('host') ?? undefined,
+    ) ||
     !isHostAllowed(req.headers.get('host') ?? undefined)
   ) {
     return Response.json({ error: 'Forbidden' }, { status: 403 });

@@ -10,10 +10,22 @@ describe('diff router', () => {
     ctx?.cleanup();
   });
 
+  /**
+   * Every diff procedure contains its path input against the registered
+   * workspace roots, so the dirs a test drives have to actually be registered.
+   */
+  function registerRepos(repos: string[] = ['/tmp/repo', '/tmp/worktree'], extra = {}) {
+    ctx.db
+      .insert(workspaces)
+      .values({ id: 1, name: 'WS', slug: 'ws', repos, ...extra })
+      .run();
+  }
+
   describe('getStatus', () => {
     it('[FR-GIT-020] throws when no daemon is connected', async () => {
       ctx = setupTestDb();
       const caller = appRouter.createCaller({ state: ctx.state });
+      registerRepos();
 
       await expect(caller.diff.getStatus({ repoDir: '/tmp/repo' })).rejects.toThrow(
         'No daemon connected',
@@ -23,6 +35,7 @@ describe('diff router', () => {
     it('[FR-GIT-010] uses worktreePath as effective dir when provided', async () => {
       ctx = setupTestDb();
       const caller = appRouter.createCaller({ state: ctx.state });
+      registerRepos();
 
       // Still throws no-daemon, but with worktreePath — confirms the input shape is accepted
       await expect(
@@ -36,6 +49,8 @@ describe('diff router', () => {
       ctx = setupTestDb();
       const caller = appRouter.createCaller({ state: ctx.state });
 
+      registerRepos();
+
       await expect(caller.diff.getLog({ repoDir: '/tmp/repo' })).rejects.toThrow(
         'No daemon connected',
       );
@@ -47,6 +62,8 @@ describe('diff router', () => {
       ctx = setupTestDb();
       const caller = appRouter.createCaller({ state: ctx.state });
 
+      registerRepos();
+
       await expect(
         caller.diff.getCommitDiff({ repoDir: '/tmp/repo', commitHash: 'abc123' }),
       ).rejects.toThrow('No daemon connected');
@@ -57,6 +74,8 @@ describe('diff router', () => {
     it('[FR-GIT-020] throws when no daemon is connected', async () => {
       ctx = setupTestDb();
       const caller = appRouter.createCaller({ state: ctx.state });
+
+      registerRepos();
 
       await expect(
         caller.diff.getBranchDiff({ repoDir: '/tmp/repo', base: 'origin/main' }),
@@ -108,12 +127,45 @@ describe('diff router', () => {
     });
   });
 
+  describe('path containment', () => {
+    it('should refuse a repoDir outside the registered workspace roots', async () => {
+      ctx = setupTestDb();
+      const caller = appRouter.createCaller({ state: ctx.state });
+      registerRepos(['/tmp/repo']);
+
+      // Without containment this ran `git log` against any repo on the machine.
+      await expect(caller.diff.getLog({ repoDir: '/tmp/somebody-elses-repo' })).rejects.toThrow(
+        'Path is outside allowed workspace roots',
+      );
+    });
+
+    it('should refuse a worktreePath outside the roots even when repoDir is registered', async () => {
+      ctx = setupTestDb();
+      const caller = appRouter.createCaller({ state: ctx.state });
+      registerRepos(['/tmp/repo']);
+
+      await expect(
+        caller.diff.getStatus({ repoDir: '/tmp/repo', worktreePath: '/tmp/elsewhere' }),
+      ).rejects.toThrow('Path is outside allowed workspace roots');
+    });
+
+    it('should refuse an unregistered repoDir on getWorktrees', async () => {
+      ctx = setupTestDb();
+      const caller = appRouter.createCaller({ state: ctx.state });
+      registerRepos(['/tmp/repo']);
+
+      await expect(
+        caller.diff.getWorktrees({ workspaceSlug: 'ws', repoDir: '/tmp/elsewhere' }),
+      ).rejects.toThrow('Path is outside allowed workspace roots');
+    });
+  });
+
   describe('getWorktrees', () => {
     it('[FR-GIT-020] throws when no daemon is connected', async () => {
       ctx = setupTestDb();
       const caller = appRouter.createCaller({ state: ctx.state });
 
-      ctx.db.insert(workspaces).values({ id: 1, name: 'WS', slug: 'ws' }).run();
+      registerRepos();
 
       await expect(
         caller.diff.getWorktrees({ workspaceSlug: 'ws', repoDir: '/tmp/repo' }),
@@ -133,10 +185,7 @@ describe('diff router', () => {
       ctx = setupTestDb();
       const caller = appRouter.createCaller({ state: ctx.state });
 
-      ctx.db
-        .insert(workspaces)
-        .values({ id: 1, name: 'WS', slug: 'ws', executionBackend: 'devcontainer' })
-        .run();
+      registerRepos(['/tmp/repo'], { executionBackend: 'devcontainer' });
 
       // No daemon — throws after attempting exactly one dispatch (local)
       await expect(
@@ -148,16 +197,10 @@ describe('diff router', () => {
       ctx = setupTestDb();
       const caller = appRouter.createCaller({ state: ctx.state });
 
-      ctx.db
-        .insert(workspaces)
-        .values({
-          id: 1,
-          name: 'WS',
-          slug: 'ws',
-          executionBackend: 'coder',
-          coderConfig: { workspace: 'my-coder-ws', repoBasePath: '/home/user/repos' },
-        })
-        .run();
+      registerRepos(['/tmp/repo'], {
+        executionBackend: 'coder',
+        coderConfig: { workspace: 'my-coder-ws', repoBasePath: '/home/user/repos' },
+      });
 
       // Local dispatch fails (no daemon), error is caught. Coder dispatch also fails,
       // and since local also failed, the local error is re-thrown.

@@ -222,6 +222,18 @@ async function handleTerminalConnection(
     return;
   }
 
+  // NOTE: `workingDir` and `command` are deliberately NOT confined to workspace
+  // repos here, unlike the MCP `terminal_spawn` tool.
+  //
+  // The "Open directory" flow (app/(app)/open/page.tsx, linked from the home
+  // page as /open?path=…) opens a terminal in any directory the operator picks,
+  // so repo containment would break a real feature. And it would buy nothing:
+  // this endpoint is a *shell*, so anyone entitled to reach it is by definition
+  // entitled to run commands anywhere the daemon's user can. Containment only
+  // ever defended against a confused deputy — a foreign page driving the socket
+  // on the operator's behalf — and that is now closed at the door by the
+  // same-origin check in isOriginAllowed(), which is where it belongs.
+
   // Swap the MCP session placeholder for the real sessionId, so the agent's
   // Engy MCP endpoint is /mcp/<sessionId> — its identity on every tool call.
   // Stored substituted in meta so respawns reuse the same endpoint.
@@ -283,11 +295,13 @@ async function handleTerminalConnection(
     // sender ws is excluded from the exit-frame fan-out — it initiated the
     // kill and tears itself down client-side.
     if (str.startsWith('{"t":"kill"')) {
-      const sid = extractSessionId(str);
-      if (sid) {
-        console.log(`[terminal] Kill intercepted for session ${sid}`);
-        destroyTerminalSession(state, sid, { excludeWs: ws });
-      }
+      // Use the id the binding check above validated, never a second parse.
+      // extractSessionId() is a first-match regex scan for the output hot path;
+      // the guard uses JSON.parse, where the LAST duplicate key wins. A frame
+      // carrying two sessionId keys made the two disagree, so a frame that
+      // passed the guard as "mine" tore down someone else's session.
+      console.log(`[terminal] Kill intercepted for session ${sessionId}`);
+      destroyTerminalSession(state, sessionId, { excludeWs: ws });
     }
 
     // Last OSC title doubles as the session's resume summary. Handled fully

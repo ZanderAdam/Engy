@@ -16,7 +16,13 @@ import {
 } from '../../engy-dir/init';
 import type { WorktreeAddErrorCode, WorktreeRemoveErrorCode } from '@engy/common';
 
-const BRANCH_RE = /^[A-Za-z0-9._/-]+$/;
+// The first character must be alphanumeric. The daemon interpolates the branch
+// into `git worktree add [-b <branch>] <path> [<branch>]`, where a trailing bare
+// positional starting with '-' is parsed by git as a FLAG, not a ref — `-f` and
+// `--force` both matched the previous pattern. `git worktree add` has no flag
+// that executes code, so this was semantics-flipping rather than RCE, but it is
+// the same argument-injection class already closed in client/src/git/index.ts.
+const BRANCH_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
 
 interface RepoSuccess {
   repoPath: string;

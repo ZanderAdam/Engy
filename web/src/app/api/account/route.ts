@@ -1,6 +1,5 @@
 import { isLoginRequired } from '@/server/lib/login-config';
 import {
-  getNetworkConfig,
   isFetchRequestAuthorized,
   isHostAllowed,
 } from '@/server/lib/network-config';
@@ -13,22 +12,34 @@ import { createAccount, hasAccount, validateCredentials } from '@/server/lib/use
  * POST creates the one operator account, and is the security-sensitive half:
  * without a guard, exposing Engy before setting a password would let whoever
  * reaches it first claim the account (trust-on-first-use). Creation therefore
- * requires a loopback-only bind or proof of the bearer token (`setupAllowed`),
- * AND a same-origin JSON submission (`isSameOriginJsonPost`) — a loopback bind
- * keeps out remote hosts but not the operator's own browser following a
- * malicious page's instructions.
+ * requires proof of the bearer token (`setupAllowed`) AND a same-origin JSON
+ * submission (`isSameOriginJsonPost`) — the token keeps out strangers, the
+ * same-origin check keeps out the operator's own browser following a malicious
+ * page's instructions.
  */
 
 function setupAllowed(req: Request): boolean {
-  // The Host allowlist is checked first and unconditionally. Without it, a
-  // loopback bind short-circuits the whole guard — and "loopback" describes the
-  // socket, not the caller: an attacker-controlled name with a short DNS TTL
-  // that re-resolves to 127.0.0.1 (DNS rebinding) makes their page genuinely
-  // same-origin with this server, so Origin and Content-Type checks all pass.
-  // A rebound request still carries the attacker's hostname in Host, which is
-  // what this rejects.
+  // The Host allowlist is checked first and unconditionally. "Loopback"
+  // describes the socket, not the caller: an attacker-controlled name with a
+  // short DNS TTL that re-resolves to 127.0.0.1 (DNS rebinding) makes their
+  // page genuinely same-origin with this server, so Origin and Content-Type
+  // checks all pass. A rebound request still carries the attacker's hostname in
+  // Host, which is what this rejects.
   if (!isHostAllowed(req.headers.get('host') ?? undefined)) return false;
-  return getNetworkConfig().isLoopbackBind || isFetchRequestAuthorized(req);
+
+  // Proof of the token, always — never "the bind is loopback, so the caller
+  // must be local". That inference is false in exactly the deployment the
+  // README recommends: behind `tailscale serve` / Caddy / cloudflared the bind
+  // genuinely is 127.0.0.1 while every caller is remote. The Host check alone
+  // did not cover it either, because a proxy that rewrites Host to the upstream
+  // (nginx's `proxy_pass` default) presents 127.0.0.1, and a proxy that
+  // preserves it presents a hostname the operator was told to put in
+  // ENGY_ALLOWED_ORIGINS. Either way a stranger could claim the account in the
+  // window before first-run setup, then trade the session for the bearer token.
+  //
+  // In loopback `none` mode there is no token and isTokenValid() passes
+  // unconditionally, so local development is unaffected.
+  return isFetchRequestAuthorized(req);
 }
 
 /**

@@ -376,6 +376,13 @@ export class WsClient {
     return false;
   }
 
+  /** Throwing form, for handlers that report failure through their response envelope. */
+  private assertDaemonRootAllowed(rootDir: string): void {
+    if (!this.isDaemonPathAllowed(rootDir)) {
+      throw new Error(`Path is outside allowed workspace roots: ${rootDir}`);
+    }
+  }
+
   connect(): void {
     this.intentionallyClosed = false;
     this.createConnection();
@@ -1007,10 +1014,15 @@ export class WsClient {
     }
     const disallowed = paths.filter((p) => !this.isDaemonPathAllowed(p));
     if (disallowed.length > 0) {
-      console.warn(`[ws-main] CREATE_DIR_REQUEST: rejected paths outside allowed roots: ${disallowed.join(', ')}`);
+      console.warn(
+        `[ws-main] CREATE_DIR_REQUEST: rejected paths outside allowed roots: ${disallowed.join(', ')}`,
+      );
       this.send({
         type: 'CREATE_DIR_RESPONSE',
-        payload: { requestId, error: `Path(s) outside allowed workspace roots: ${disallowed.join(', ')}` },
+        payload: {
+          requestId,
+          error: `Path(s) outside allowed workspace roots: ${disallowed.join(', ')}`,
+        },
       });
       return;
     }
@@ -1045,6 +1057,13 @@ export class WsClient {
     const { requestId, rootDir, relPath } = message.payload;
     try {
       const resolved = resolveContainedPath(rootDir, relPath, 'relPath');
+      // resolveContainedPath only stops relPath escaping rootDir — it says
+      // nothing about rootDir itself. FILE_READ/WRITE/GLOB/CREATE_DIR all check
+      // the root daemon-side as a backstop to the server's check; delete and
+      // rename, the two destructive ops, were the ones left relying on the
+      // server alone. Checked after the traversal guard so the more specific
+      // traversal/relative-path errors still surface first.
+      this.assertDaemonRootAllowed(rootDir);
       if (resolved === path.resolve(rootDir)) {
         throw new Error('Cannot delete root directory');
       }
@@ -1066,6 +1085,7 @@ export class WsClient {
     try {
       const resolvedOld = resolveContainedPath(rootDir, oldRelPath, 'oldRelPath');
       const resolvedNew = resolveContainedPath(rootDir, newRelPath, 'newRelPath');
+      this.assertDaemonRootAllowed(rootDir);
       try {
         await stat(resolvedNew);
         throw new Error(`Target already exists: ${newRelPath}`);
@@ -1233,7 +1253,11 @@ export class WsClient {
       console.warn(`[ws-main] FILE_WRITE_REQUEST: rejected path outside allowed roots: ${repoDir}`);
       this.send({
         type: 'FILE_WRITE_RESPONSE',
-        payload: { requestId, success: false, error: `Path is outside allowed workspace roots: ${repoDir}` },
+        payload: {
+          requestId,
+          success: false,
+          error: `Path is outside allowed workspace roots: ${repoDir}`,
+        },
       });
       return;
     }
@@ -1388,13 +1412,21 @@ export class WsClient {
       message.payload;
     const runGit = this.gitRunnerFor(coderWorkspace);
 
-    const args = ['-C', repoDir, 'worktree', 'add'];
-    if (createBranch) args.push('-b', branch);
-    args.push(worktreePath);
-    if (createBranch && baseRef) args.push(baseRef);
-    if (!createBranch) args.push(branch);
-
     try {
+      // `branch` and `baseRef` land as bare positionals, where a leading '-' is
+      // parsed by git as a flag rather than a ref. The server's BRANCH_RE also
+      // rejects that, but every other ref interpolation in the daemon validates
+      // locally too (see git/index.ts) — the guard should not live only on the
+      // far side of the socket.
+      validateRef(branch, 'branch');
+      if (baseRef) validateRef(baseRef, 'baseRef');
+
+      const args = ['-C', repoDir, 'worktree', 'add'];
+      if (createBranch) args.push('-b', branch);
+      args.push(worktreePath);
+      if (createBranch && baseRef) args.push(baseRef);
+      if (!createBranch) args.push(branch);
+
       await runGit(args);
       this.send({
         type: 'WORKTREE_ADD_RESULT',

@@ -14,6 +14,7 @@ import {
 } from '../../ws/server';
 import { getDb } from '../../db/client';
 import { workspaces } from '../../db/schema';
+import { assertWithinAllowedRoots } from '../../lib/path-security';
 import type { GitWorktreeEntry } from '@engy/common';
 
 type WorktreeLocation = 'local' | { coderWorkspace: string };
@@ -28,23 +29,49 @@ const worktreeInput = z.object({
   coderWorkspace: z.string().optional(),
 });
 
+/**
+ * Resolve the directory a git op should run in, refusing anything outside the
+ * registered workspace roots.
+ *
+ * `repoDir`/`worktreePath` are caller-supplied absolute paths. Without this the
+ * router would run `git log`/`git show`/`git status` against any repository
+ * readable by the daemon's user — `file.ts` and `dir.ts` have always contained
+ * their path inputs, and this router was simply missed.
+ *
+ * A `coderWorkspace` request is exempt because the path names a location on the
+ * remote Coder workspace, not this filesystem, so local roots do not describe
+ * it.
+ *
+ * KNOWN GAP: that exemption means the Coder branch is still unconstrained —
+ * `coderWorkspace` is not checked against the calling workspace's own
+ * `coderConfig.workspace`, and the path is not checked against its
+ * `repoBasePath`, so a token holder can read history from any Coder workspace
+ * name they can guess. Pre-existing, not introduced here, and it needs the
+ * equivalent root check on the daemon side to close properly.
+ */
+function resolveGitDir(input: z.infer<typeof worktreeInput>): string {
+  const dir = input.worktreePath ?? input.repoDir;
+  if (!input.coderWorkspace) assertWithinAllowedRoots(dir);
+  return dir;
+}
+
 export const diffRouter = router({
   getStatus: publicProcedure.input(worktreeInput).query(async ({ input, ctx }) => {
-    const dir = input.worktreePath ?? input.repoDir;
+    const dir = resolveGitDir(input);
     return dispatchGitStatus(dir, ctx.state, input.coderWorkspace);
   }),
 
   getLog: publicProcedure
     .input(worktreeInput.extend({ maxCount: z.number().min(1).max(200).optional() }))
     .query(async ({ input, ctx }) => {
-      const dir = input.worktreePath ?? input.repoDir;
+      const dir = resolveGitDir(input);
       return dispatchGitLog(dir, ctx.state, input.maxCount, input.coderWorkspace);
     }),
 
   getCommitDiff: publicProcedure
     .input(worktreeInput.extend({ commitHash: z.string().min(1) }))
     .query(async ({ input, ctx }) => {
-      const dir = input.worktreePath ?? input.repoDir;
+      const dir = resolveGitDir(input);
       return dispatchGitShow(dir, input.commitHash, ctx.state, input.coderWorkspace);
     }),
 
@@ -56,7 +83,7 @@ export const diffRouter = router({
       }),
     )
     .query(async ({ input, ctx }) => {
-      const dir = input.worktreePath ?? input.repoDir;
+      const dir = resolveGitDir(input);
       try {
         const { files, mergeBase, head } = await dispatchGitBranchFiles(
           dir,
@@ -109,6 +136,11 @@ export const diffRouter = router({
           : null;
 
       const results: TaggedWorktreeEntry[] = [];
+
+      // Same containment as resolveGitDir — the local branch below runs against
+      // this filesystem. The Coder branch further down builds its path from the
+      // workspace's own coderConfig, not from caller input.
+      assertWithinAllowedRoots(input.repoDir);
 
       let localError: unknown;
       try {

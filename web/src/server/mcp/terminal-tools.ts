@@ -1,5 +1,3 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { getAppState } from '../trpc/context';
@@ -20,6 +18,7 @@ import { workspaces } from '../db/schema';
 import { isAgentTypeId, isAgentActive, listAgentTypes } from '@/lib/agent-types';
 import { eq } from 'drizzle-orm';
 import { mcpResult, mcpError } from './result';
+import { isInsideAnyRepo, listAllWorkspaceRepos } from '../lib/path-security';
 
 // Cross-terminal dispatch tools. These are agent-only (no tRPC counterparts by
 // design — browsers manage the worker set via terminal.connectWorker /
@@ -101,30 +100,6 @@ const MCP_URL_ORIGIN_RE = /(https?:\/\/[^/\s'"]+)\/mcp\//;
 function deriveMcpOrigin(callerCommand: string | undefined): string {
   const match = callerCommand ? MCP_URL_ORIGIN_RE.exec(callerCommand) : null;
   return match ? match[1] : `http://localhost:${process.env.PORT ?? '3000'}`;
-}
-
-function listAllWorkspaceRepos(): string[] {
-  const rows = getDb().select({ repos: workspaces.repos }).from(workspaces).all();
-  return rows.flatMap((row) => (Array.isArray(row.repos) ? row.repos : []));
-}
-
-// Resolve symlinks so a symlinked repo root and its real path compare equal.
-// Falls back to the resolved path when it does not exist on this host (the
-// server may run remotely; the daemon still validates at spawn).
-function safeRealpath(p: string): string {
-  try {
-    return fs.realpathSync(p);
-  } catch {
-    return p;
-  }
-}
-
-function isInsideAnyRepo(cwd: string, repos: string[]): boolean {
-  const resolved = safeRealpath(path.resolve(cwd));
-  return repos.some((repo) => {
-    const root = safeRealpath(path.resolve(repo));
-    return resolved === root || resolved.startsWith(root + path.sep);
-  });
 }
 
 function dispatchSummary(entry: {
@@ -310,6 +285,16 @@ export function registerTerminalTools(mcp: McpServer, callerTerminalSessionId?: 
     terminalDispatchInput,
     async ({ workerSessionId, message, mode, timeoutSeconds }) => {
       const state = getAppState();
+      // Dispatch injects an arbitrary prompt into a live agent holding full tool
+      // permissions, so it needs at least the identity bar that terminal_close
+      // (merely killing a PTY) already enforces. Leaving it anonymous let any
+      // plain-/mcp caller — including an agent that had been prompt-injected —
+      // drive every other agent listed by terminal_list_workers.
+      if (!callerTerminalSessionId || !state.terminalSessionMeta.has(callerTerminalSessionId)) {
+        return mcpError(
+          'terminal_dispatch requires an identified caller, but this MCP connection is anonymous (plain /mcp). Only agent terminals Engy spawned (endpoint /mcp/<session>) can dispatch work.',
+        );
+      }
       if (!state.dispatchWorkers.has(workerSessionId)) {
         return mcpError(
           'Unknown worker session. Call terminal_list_workers for connected workers; the user connects them from the terminal panel.',

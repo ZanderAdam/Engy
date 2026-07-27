@@ -141,26 +141,52 @@ describe('network-config', () => {
     });
 
     it('should allow a missing origin (non-browser client)', () => {
-      expect(isOriginAllowed(undefined)).toBe(true);
+      expect(isOriginAllowed(undefined, 'localhost:3000')).toBe(true);
     });
 
-    it('should allow loopback and the bind host', () => {
-      expect(isOriginAllowed('http://localhost:3000')).toBe(true);
-      expect(isOriginAllowed('http://127.0.0.1:3000')).toBe(true);
-      expect(isOriginAllowed('http://100.64.0.1:3000')).toBe(true);
+    it('should allow an origin that matches the Host it arrived on', () => {
+      expect(isOriginAllowed('http://localhost:3000', 'localhost:3000')).toBe(true);
+      expect(isOriginAllowed('http://127.0.0.1:3000', '127.0.0.1:3000')).toBe(true);
+      expect(isOriginAllowed('http://100.64.0.1:3000', '100.64.0.1:3000')).toBe(true);
+    });
+
+    it('should reject a different port on the same host (cross-origin)', () => {
+      // A page served from another localhost port is a *different* origin. It
+      // used to pass because only the hostname was tested for loopback-ness,
+      // which let any locally-served page drive the terminal socket.
+      expect(isOriginAllowed('http://localhost:5173', 'localhost:3000')).toBe(false);
+      expect(isOriginAllowed('http://127.0.0.1:8080', '127.0.0.1:3000')).toBe(false);
+      // ...including loopback spellings that differ from the Host.
+      expect(isOriginAllowed('http://localhost:3000', '127.0.0.1:3000')).toBe(false);
     });
 
     it('should allow an explicitly configured origin', () => {
-      expect(isOriginAllowed('https://engy.example.com')).toBe(true);
+      expect(isOriginAllowed('https://engy.example.com', 'engy.example.com')).toBe(true);
+      // The allowlist wins even when a proxy rewrote Host to the upstream.
+      expect(isOriginAllowed('https://engy.example.com', '127.0.0.1:3000')).toBe(true);
+    });
+
+    it('should treat an explicit default port in Host as same-origin', () => {
+      // `new URL('https://x:443').host` is 'x' — the URL parser drops a default
+      // port, but a Host header keeps whatever the proxy sent. Some configs use
+      // `proxy_set_header Host $host:$server_port`, so both sides must be
+      // normalised or a genuinely same-origin request gets rejected.
+      // `other.example.com` deliberately is NOT in ENGY_ALLOWED_ORIGINS, so
+      // these exercise the host comparison rather than the allowlist shortcut.
+      expect(isOriginAllowed('https://other.example.com', 'other.example.com:443')).toBe(true);
+      expect(isOriginAllowed('http://other.example.com', 'other.example.com:80')).toBe(true);
+      // A non-default port is still a real difference.
+      expect(isOriginAllowed('https://other.example.com', 'other.example.com:8443')).toBe(false);
+      expect(isOriginAllowed('http://other.example.com', 'other.example.com:443')).toBe(false);
     });
 
     it('should reject a foreign origin', () => {
-      expect(isOriginAllowed('https://evil.com')).toBe(false);
-      expect(isOriginAllowed('not-a-url')).toBe(false);
+      expect(isOriginAllowed('https://evil.com', 'localhost:3000')).toBe(false);
+      expect(isOriginAllowed('not-a-url', 'localhost:3000')).toBe(false);
     });
 
     it('should reject the literal "null" origin (sandboxed iframe)', () => {
-      expect(isOriginAllowed('null')).toBe(false);
+      expect(isOriginAllowed('null', 'localhost:3000')).toBe(false);
     });
   });
 
@@ -170,8 +196,10 @@ describe('network-config', () => {
       process.env.ENGY_AUTH_MODE = 'token';
       process.env.ENGY_AUTH_TOKEN = 't';
       getNetworkConfig();
-      // Any LAN browser origin/host is accepted — the token is the gate.
-      expect(isOriginAllowed('http://192.168.1.5:3000')).toBe(true);
+      // A wildcard bind can't be matched by hostname, so Host gating defers to
+      // the token. Origin is still required to match the Host it arrived on.
+      expect(isOriginAllowed('http://192.168.1.5:3000', '192.168.1.5:3000')).toBe(true);
+      expect(isOriginAllowed('http://192.168.1.5:9999', '192.168.1.5:3000')).toBe(false);
       expect(isHostAllowed('192.168.1.5:3000')).toBe(true);
     });
 
@@ -181,8 +209,8 @@ describe('network-config', () => {
       process.env.ENGY_AUTH_TOKEN = 't';
       process.env.ENGY_ALLOWED_ORIGINS = 'http://192.168.1.5:3000';
       getNetworkConfig();
-      expect(isOriginAllowed('http://192.168.1.5:3000')).toBe(true);
-      expect(isOriginAllowed('http://192.168.1.99:3000')).toBe(false);
+      expect(isOriginAllowed('http://192.168.1.5:3000', '192.168.1.5:3000')).toBe(true);
+      expect(isOriginAllowed('http://192.168.1.99:3000', '192.168.1.5:3000')).toBe(false);
     });
   });
 
@@ -246,7 +274,9 @@ describe('network-config', () => {
     });
 
     it('should authorize a valid token with an allowed origin', () => {
-      const req = fakeReq({ headers: { 'x-engy-token': 'good', origin: 'http://localhost:3000' } });
+      const req = fakeReq({
+        headers: { 'x-engy-token': 'good', origin: 'http://localhost:3000', host: 'localhost:3000' },
+      });
       expect(isRequestAuthorized(req)).toBe(true);
     });
 

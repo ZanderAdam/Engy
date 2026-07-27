@@ -73,8 +73,7 @@ function resolveNetworkConfig(): NetworkConfig {
 
   const token =
     authMode === 'token'
-      ? process.env.ENGY_AUTH_TOKEN?.trim() ||
-        loadOrCreateSecretFile(TOKEN_FILENAME, 'auth token')
+      ? process.env.ENGY_AUTH_TOKEN?.trim() || loadOrCreateSecretFile(TOKEN_FILENAME, 'auth token')
       : null;
 
   const allowedOrigins = (process.env.ENGY_ALLOWED_ORIGINS ?? '')
@@ -126,20 +125,52 @@ export function isTokenValid(provided: string | null | undefined): boolean {
 }
 
 /**
- * Browser Origin allowlist. A missing Origin means a non-browser client
- * (the daemon, curl, an MCP client) — allowed, since the token is the real gate
- * there. Present origins must be loopback, the bind host, or explicitly allowed.
+ * Drop an explicit default port so a Host header can be compared against a
+ * WHATWG-normalised origin host.
+ *
+ * `new URL('https://x:443').host` is `'x'` — the URL parser removes the port
+ * when it is the scheme's default. A Host header does not get that treatment,
+ * and some reverse proxies forward it explicitly (`proxy_set_header Host
+ * $host:$server_port`). Without this, `https://engy.example.com` arriving with
+ * `Host: engy.example.com:443` compares unequal and a genuinely same-origin
+ * request is rejected.
  */
-export function isOriginAllowed(origin: string | undefined): boolean {
+function stripDefaultPort(hostHeader: string | undefined, protocol: string): string | undefined {
+  if (!hostHeader) return hostHeader;
+  if (protocol === 'https:') return hostHeader.replace(/:443$/, '');
+  if (protocol === 'http:') return hostHeader.replace(/:80$/, '');
+  return hostHeader;
+}
+
+/**
+ * Browser Origin check. A missing Origin means a non-browser client (the daemon,
+ * curl, an MCP client) — allowed, since the token is the real gate there. A
+ * present Origin must either be explicitly allowlisted or be genuinely
+ * same-origin with the Host the request arrived on.
+ */
+export function isOriginAllowed(
+  origin: string | undefined,
+  hostHeader: string | undefined,
+): boolean {
   if (!origin) return true;
   const cfg = getNetworkConfig();
   if (cfg.allowedOrigins.includes(origin)) return true;
   try {
-    const { hostname } = new URL(origin);
-    if (isLoopbackHostname(hostname) || hostname === cfg.bindHost) return true;
-    // Wildcard bind can't be matched by hostname; with no allowlist configured,
-    // defer to the token (token-only gating). An allowlist, if set, is enforced.
-    return isWildcardBind(cfg.bindHost) && cfg.allowedOrigins.length === 0;
+    // An origin is *this* server only if its host — hostname AND port — equals
+    // the Host the request actually arrived on.
+    //
+    // Testing the hostname for loopback-ness (the previous rule) trusted every
+    // port on the machine: a page served from http://localhost:5173 counted as
+    // same-origin and could drive the terminal socket. On the default loopback
+    // bind, where authMode is 'none' and the token check always passes, that
+    // Origin test was the *only* control standing between any locally-served
+    // web page and shell access.
+    //
+    // Host itself is not self-certifying — a rebound attacker domain would
+    // match itself here — which is why isHostAllowed() still gates it
+    // separately. The two checks are only sound together.
+    const url = new URL(origin);
+    return url.host === stripDefaultPort(hostHeader, url.protocol);
   } catch {
     return false;
   }
@@ -165,7 +196,10 @@ export function isHostAllowed(hostHeader: string | undefined): boolean {
   return isWildcardBind(cfg.bindHost) && cfg.allowedOrigins.length === 0;
 }
 
-function tokenFromUrl(reqUrl: string | undefined, hostHeader: string | undefined): string | undefined {
+function tokenFromUrl(
+  reqUrl: string | undefined,
+  hostHeader: string | undefined,
+): string | undefined {
   try {
     const url = new URL(reqUrl ?? '/', `http://${hostHeader ?? 'localhost'}`);
     return url.searchParams.get('token') ?? undefined;
@@ -206,16 +240,28 @@ export function extractRequestToken(req: IncomingMessage): string | undefined {
  */
 export function isRequestAuthorized(req: IncomingMessage): boolean {
   return (
-    isOriginAllowed(req.headers.origin) &&
+    isOriginAllowed(req.headers.origin, req.headers.host) &&
     isHostAllowed(req.headers.host) &&
     isTokenValid(extractRequestToken(req))
   );
 }
 
+function hostFromUrl(reqUrl: string): string | undefined {
+  try {
+    return new URL(reqUrl).host || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Authorization decision for a Fetch API Request (tRPC route handler). */
 export function isFetchRequestAuthorized(req: Request): boolean {
   const origin = req.headers.get('origin') ?? undefined;
-  const host = req.headers.get('host') ?? undefined;
+  // A Fetch Request carries its authority in the URL, and some runtimes drop the
+  // Host header when reconstructing one. Falling back to the URL keeps the
+  // same-origin comparison in isOriginAllowed() meaningful instead of failing
+  // every request that has an Origin.
+  const host = req.headers.get('host') ?? hostFromUrl(req.url);
   let token = req.headers.get('x-engy-token') ?? undefined;
   if (!token) {
     try {
@@ -224,5 +270,5 @@ export function isFetchRequestAuthorized(req: Request): boolean {
       token = undefined;
     }
   }
-  return isOriginAllowed(origin) && isHostAllowed(host) && isTokenValid(token);
+  return isOriginAllowed(origin, host) && isHostAllowed(host) && isTokenValid(token);
 }
