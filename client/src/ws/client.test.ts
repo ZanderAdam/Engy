@@ -5,6 +5,9 @@ import { WsClient, computeBackoff, deriveWsUrl, deriveTerminalRelayUrl } from '.
 import type {
   WorkspaceRootsSyncMessage,
   WatchPathsSyncMessage,
+  FileReadRequestMessage,
+  FileWriteRequestMessage,
+  GlobFilesRequestMessage,
   ValidatePathsRequestMessage,
   ExecutionStartRequestMessage,
   ExecutionStopRequestMessage,
@@ -3113,5 +3116,98 @@ describe('[H1] WsClient daemon path containment', () => {
     const resp = JSON.parse(await waitForMessage(ws));
     expect(resp.type).toBe('CREATE_DIR_RESPONSE');
     expect(resp.payload.error).toMatch(/Too many paths/);
+  });
+
+  // The three handlers below are gated by isDaemonPathAllowed in the same way as
+  // DIR_LIST/SEARCH_FILES/CREATE_DIR above, but were previously untested — the
+  // guard could have been dropped from any of them without a failure.
+  it('FILE_READ_REQUEST: rejects a repoDir outside allowed roots', async () => {
+    const connPromise = waitForConnection(server);
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
+    client.connect();
+
+    const ws = await connPromise;
+    await connectAndSync(ws);
+
+    const req: FileReadRequestMessage = {
+      type: 'FILE_READ_REQUEST',
+      payload: { requestId: 'frr-1', repoDir: '/etc', filePath: 'passwd' },
+    };
+    ws.send(JSON.stringify(req));
+
+    const resp = JSON.parse(await waitForMessage(ws));
+    expect(resp.type).toBe('FILE_READ_RESPONSE');
+    expect(resp.payload.requestId).toBe('frr-1');
+    expect(resp.payload.error).toMatch(/outside allowed workspace roots/);
+  });
+
+  it('FILE_WRITE_REQUEST: rejects a repoDir outside allowed roots', async () => {
+    const connPromise = waitForConnection(server);
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
+    client.connect();
+
+    const ws = await connPromise;
+    await connectAndSync(ws);
+
+    const req: FileWriteRequestMessage = {
+      type: 'FILE_WRITE_REQUEST',
+      payload: {
+        requestId: 'fwr-1',
+        repoDir: nodePath.join(os.tmpdir(), 'engy-not-a-workspace'),
+        filePath: 'pwned.txt',
+        content: 'nope',
+      },
+    };
+    ws.send(JSON.stringify(req));
+
+    const resp = JSON.parse(await waitForMessage(ws));
+    expect(resp.type).toBe('FILE_WRITE_RESPONSE');
+    expect(resp.payload.requestId).toBe('fwr-1');
+    expect(resp.payload.error).toMatch(/outside allowed workspace roots/);
+  });
+
+  it('FILE_WRITE_REQUEST: allows a repoDir inside an allowed repo', async () => {
+    const connPromise = waitForConnection(server);
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
+    client.connect();
+
+    const ws = await connPromise;
+    await connectAndSync(ws);
+
+    const req: FileWriteRequestMessage = {
+      type: 'FILE_WRITE_REQUEST',
+      payload: {
+        requestId: 'fwr-ok',
+        repoDir: allowedRepo,
+        filePath: 'written.txt',
+        content: 'allowed',
+      },
+    };
+    ws.send(JSON.stringify(req));
+
+    const resp = JSON.parse(await waitForMessage(ws));
+    expect(resp.type).toBe('FILE_WRITE_RESPONSE');
+    expect(resp.payload.requestId).toBe('fwr-ok');
+    expect(resp.payload.error).toBeUndefined();
+  });
+
+  it('GLOB_FILES_REQUEST: rejects a repoDir outside allowed roots', async () => {
+    const connPromise = waitForConnection(server);
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
+    client.connect();
+
+    const ws = await connPromise;
+    await connectAndSync(ws);
+
+    const req: GlobFilesRequestMessage = {
+      type: 'GLOB_FILES_REQUEST',
+      payload: { requestId: 'gfr-1', repoDir: '/etc', patterns: ['**/*'] },
+    };
+    ws.send(JSON.stringify(req));
+
+    const resp = JSON.parse(await waitForMessage(ws));
+    expect(resp.type).toBe('GLOB_FILES_RESPONSE');
+    expect(resp.payload.requestId).toBe('gfr-1');
+    expect(resp.payload.error).toMatch(/outside allowed workspace roots/);
   });
 });

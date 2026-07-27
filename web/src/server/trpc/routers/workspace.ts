@@ -553,6 +553,11 @@ export const workspaceRouter = router({
       console.warn(`[workspace] Failed to remove directory for ${workspace.slug}:`, err);
     }
 
+    // Revoke the daemon's access to this workspace's repos. Without it the
+    // daemon keeps honouring file operations against a workspace that no longer
+    // exists, until it happens to restart.
+    syncWorkspaceRootsToDaemon(ctx.state);
+
     return { success: true };
   }),
 });
