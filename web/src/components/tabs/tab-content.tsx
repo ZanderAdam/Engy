@@ -3,23 +3,23 @@
 import { memo } from 'react';
 import { parseVirtualPath } from './tab-state';
 
-import HomePage from '@/app/page';
-import OpenPage from '@/app/open/page';
-import WorkspaceLayout from '@/app/w/[workspace]/layout';
-import WorkspacePage from '@/app/w/[workspace]/page';
-import WorkspaceTasksPage from '@/app/w/[workspace]/tasks/page';
-import WorkspaceDocsPage from '@/app/w/[workspace]/docs/page';
-import WorkspaceMemoryPage from '@/app/w/[workspace]/memory/page';
-import WorkspaceSpecsPage from '@/app/w/[workspace]/specs/page';
-import ProjectLayout from '@/app/w/[workspace]/projects/[project]/layout';
-import ProjectPage from '@/app/w/[workspace]/projects/[project]/page';
-import ProjectTasksPage from '@/app/w/[workspace]/projects/[project]/tasks/page';
-import ProjectDocsPage from '@/app/w/[workspace]/projects/[project]/docs/page';
-import ProjectDiffsPage from '@/app/w/[workspace]/projects/[project]/diffs/page';
-import ProjectCodePage from '@/app/w/[workspace]/projects/[project]/code/page';
-import ProjectClaudePlansPage from '@/app/w/[workspace]/projects/[project]/claude-plans/page';
-import ProjectMemoryPage from '@/app/w/[workspace]/projects/[project]/memory/page';
-import ProjectPrsPage from '@/app/w/[workspace]/projects/[project]/prs/page';
+import HomePage from '@/app/(app)/page';
+import OpenPage from '@/app/(app)/open/page';
+import WorkspaceLayout from '@/app/(app)/w/[workspace]/layout';
+import WorkspacePage from '@/app/(app)/w/[workspace]/page';
+import WorkspaceTasksPage from '@/app/(app)/w/[workspace]/tasks/page';
+import WorkspaceDocsPage from '@/app/(app)/w/[workspace]/docs/page';
+import WorkspaceMemoryPage from '@/app/(app)/w/[workspace]/memory/page';
+import WorkspaceSpecsPage from '@/app/(app)/w/[workspace]/specs/page';
+import ProjectLayout from '@/app/(app)/w/[workspace]/projects/[project]/layout';
+import ProjectPage from '@/app/(app)/w/[workspace]/projects/[project]/page';
+import ProjectTasksPage from '@/app/(app)/w/[workspace]/projects/[project]/tasks/page';
+import ProjectDocsPage from '@/app/(app)/w/[workspace]/projects/[project]/docs/page';
+import ProjectDiffsPage from '@/app/(app)/w/[workspace]/projects/[project]/diffs/page';
+import ProjectCodePage from '@/app/(app)/w/[workspace]/projects/[project]/code/page';
+import ProjectClaudePlansPage from '@/app/(app)/w/[workspace]/projects/[project]/claude-plans/page';
+import ProjectMemoryPage from '@/app/(app)/w/[workspace]/projects/[project]/memory/page';
+import ProjectPrsPage from '@/app/(app)/w/[workspace]/projects/[project]/prs/page';
 
 function NotFound({ path }: { path: string }) {
   return (

@@ -4,7 +4,7 @@ import { JetBrains_Mono } from "next/font/google";
 import { Providers } from "@/components/providers";
 import { TabShell } from "@/components/tabs/tab-shell";
 import { Toaster } from "@/components/ui/sonner";
-import "./globals.css";
+import "../globals.css";
 
 const jetbrainsMono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-sans" });
 
