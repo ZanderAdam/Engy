@@ -1,11 +1,23 @@
+import os from 'node:os';
 import path from 'node:path';
 import { TRPCError } from '@trpc/server';
 import { getDb, getEngyDir } from '../db/client';
 import { workspaces } from '../db/schema';
 
 /**
- * Returns the union of all allowed filesystem roots: ENGY_DIR plus every
- * workspace's repos[] and docsDir. All paths are resolved to absolute form.
+ * Plan markdown written by the Claude Code CLI, which the Claude Plans page
+ * reads. Scoped to the `plans` subdirectory on purpose: `~/.claude` itself
+ * holds `.credentials.json`, settings, and full session transcripts, none of
+ * which any Engy surface has a reason to read.
+ */
+function claudePlansRoot(): string {
+  return path.join(os.homedir(), '.claude', 'plans');
+}
+
+/**
+ * Returns the union of all allowed filesystem roots: ENGY_DIR, the Claude plans
+ * directory, plus every workspace's repos[] and docsDir. All paths are resolved
+ * to absolute form.
  *
  * Callers that perform multiple checks in one request should call this once and
  * pass the result to assertWithinAllowedRoots to avoid repeated DB reads.
@@ -18,7 +30,7 @@ export function getAllowedRoots(): string[] {
     .from(workspaces)
     .all();
 
-  const roots: string[] = [engyDir];
+  const roots: string[] = [engyDir, claudePlansRoot()];
   for (const ws of allWorkspaces) {
     for (const repo of ((ws.repos as string[] | null) ?? [])) {
       if (repo) roots.push(path.resolve(repo));
