@@ -26,7 +26,8 @@
 | N14 | MEDIUM | **Fixed** — `BRANCH_RE` anchored to reject a leading `-`. |
 | N15 | MEDIUM | **Fixed** — `FS_DELETE`/`FS_RENAME` validate `rootDir` daemon-side; two regression tests added. |
 | N9b | LOW | **Fixed** — `.dev.env` is gitignored and untracked. |
-| N7, N8, N9, N10, N11, N16, N17 | MEDIUM/LOW | Not addressed — hardening and documentation items. |
+| N9, N10 | LOW | **Won't fix — decided 2026-07-27.** Token stays in `localStorage`; see below. |
+| N7, N8, N11, N16, N17 | MEDIUM/LOW | Not addressed — hardening and documentation items. |
 
 `pnpm blt` passes (9/9 tasks). `pnpm audit --prod`: **45 → 5**, zero critical, zero high.
 
@@ -44,6 +45,10 @@ Also from the review, and applied: a daemon-side `validateRef` backstop for `wor
 ### Two scope decisions worth reviewing
 
 **N1's second half was deliberately not implemented.** The report recommended also confining `workingDir` and dropping `command` on the browser terminal WebSocket. Confining `workingDir` breaks a real feature: `/open?path=…` (linked from the home page) opens a terminal in any directory the operator picks. And it would buy nothing — this endpoint *is* a shell, so anyone entitled to reach it can already run commands anywhere the daemon's user can. Containment there only ever defended against a confused deputy, which the Origin fix now closes at the door. The reasoning is recorded in a comment at the call site.
+
+**N9/N10 — token storage: decided, won't fix.** The token lives in `localStorage` and never rotates. The reason to leave it: an XSS on this origin does not need to steal the token — it is same-origin, so it can call `authFetch()` or open a WebSocket directly, and the daemon runs shell commands. Every alternative store (httpOnly cookie, in-memory, sessionStorage) protects only against *exfiltration*, which is the least convenient path an attacker already holds; an httpOnly cookie would additionally make the credential ambient again and reintroduce the CSWSH exposure the explicit-header design exists to prevent. So the storage choice barely moves the risk, and changing it would add moving parts for near-zero gain.
+
+Revocation, the one thing this leaves without a story, does not need a feature: delete `{ENGY_DIR}/auth-token` and restart — `loadOrCreateSecretFile` mints a fresh one — then re-enrol the browser via `/?token=…`. That belongs in the README, not in code.
 
 **N12 needs your call.** The proper fix is a separate daemon-only secret required for `REGISTER` and for `/ws/terminal-relay` to be accepted as the daemon. It was not implemented because it changes deployment configuration: the daemon can run on a different machine from the server, so it cannot always read `{ENGY_DIR}/daemon-token` and would need a new `ENGY_DAEMON_TOKEN` env var — a breaking change for existing setups. Options:
 1. **New required `ENGY_DAEMON_TOKEN`** — correct and complete; breaks existing deployments until set.

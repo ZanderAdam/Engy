@@ -203,6 +203,7 @@ ENGY_AUTH_MODE=token
 - **Get the token.** A random secret is generated at `{ENGY_DIR}/auth-token` (mode `0600`) on first run — read it from there, or pin your own with `ENGY_AUTH_TOKEN`.
 - **Enroll a browser once.** Open `http://<host>:<port>/?token=<token>`. Engy stores the token in `localStorage` and strips it from the URL; you won't need it again on that device.
 - **How the token travels.** Sent as an `x-engy-token` header for the API and MCP, and in the WebSocket handshake (`Sec-WebSocket-Protocol`) for the terminal and events streams — never left sitting in a URL. Browser requests are also checked against an `Origin`/`Host` allowlist, which blocks cross-site WebSocket hijacking.
+- **Revoking it.** There is no rotation UI. Delete `{ENGY_DIR}/auth-token` and restart — a fresh secret is generated — then re-enroll each browser with `/?token=<new token>`. Do this if the token may have leaked (it is bookmarkable, so it can end up in shared history or a screenshot).
 
 **Safety interlock:** the server **refuses to start** if bound beyond loopback while `ENGY_AUTH_MODE=none`, so you can't accidentally expose it unauthenticated.
 
