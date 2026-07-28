@@ -157,18 +157,10 @@ export function isOriginAllowed(
   if (cfg.allowedOrigins.includes(origin)) return true;
   try {
     // An origin is *this* server only if its host — hostname AND port — equals
-    // the Host the request actually arrived on.
-    //
-    // Testing the hostname for loopback-ness (the previous rule) trusted every
-    // port on the machine: a page served from http://localhost:5173 counted as
-    // same-origin and could drive the terminal socket. On the default loopback
-    // bind, where authMode is 'none' and the token check always passes, that
-    // Origin test was the *only* control standing between any locally-served
-    // web page and shell access.
-    //
-    // Host itself is not self-certifying — a rebound attacker domain would
-    // match itself here — which is why isHostAllowed() still gates it
-    // separately. The two checks are only sound together.
+    // the Host the request actually arrived on. Host itself is not
+    // self-certifying (a rebound attacker domain would match itself here),
+    // which is why isHostAllowed() still gates it separately — the two checks
+    // are only sound together.
     const url = new URL(origin);
     return url.host === stripDefaultPort(hostHeader, url.protocol);
   } catch {

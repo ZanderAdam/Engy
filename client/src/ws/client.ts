@@ -821,8 +821,6 @@ export class WsClient {
   private async handleGitStatusRequest(message: GitStatusRequestMessage): Promise<void> {
     const { requestId, repoDir, coderWorkspace } = message.payload;
     try {
-      // Daemon-side backstop for the server's containment check — the same
-      // pattern FILE_READ/FILE_WRITE/GLOB/DIR_LIST already follow.
       this.assertDaemonRootAllowed(repoDir, coderWorkspace);
       const result = await getStatusDetailed(
         repoDir,
@@ -849,8 +847,6 @@ export class WsClient {
   private async handleGitDiffRequest(message: GitDiffRequestMessage): Promise<void> {
     const { requestId, repoDir, filePath, base, staged, coderWorkspace } = message.payload;
     try {
-      // Daemon-side backstop for the server's containment check — the same
-      // pattern FILE_READ/FILE_WRITE/GLOB/DIR_LIST already follow.
       this.assertDaemonRootAllowed(repoDir, coderWorkspace);
       const diff = await getDiff(
         repoDir,
@@ -874,8 +870,6 @@ export class WsClient {
   private async handleGitLogRequest(message: GitLogRequestMessage): Promise<void> {
     const { requestId, repoDir, maxCount, coderWorkspace } = message.payload;
     try {
-      // Daemon-side backstop for the server's containment check — the same
-      // pattern FILE_READ/FILE_WRITE/GLOB/DIR_LIST already follow.
       this.assertDaemonRootAllowed(repoDir, coderWorkspace);
       const commits = await getLog(repoDir, maxCount, this.gitRunnerFor(coderWorkspace));
       this.send({
@@ -893,8 +887,6 @@ export class WsClient {
   private async handleGitShowRequest(message: GitShowRequestMessage): Promise<void> {
     const { requestId, repoDir, commitHash, coderWorkspace } = message.payload;
     try {
-      // Daemon-side backstop for the server's containment check — the same
-      // pattern FILE_READ/FILE_WRITE/GLOB/DIR_LIST already follow.
       this.assertDaemonRootAllowed(repoDir, coderWorkspace);
       const result = await getShow(repoDir, commitHash, this.gitRunnerFor(coderWorkspace));
       this.send({
@@ -912,8 +904,6 @@ export class WsClient {
   private async handleGitBranchFilesRequest(message: GitBranchFilesRequestMessage): Promise<void> {
     const { requestId, repoDir, base, compareTo, coderWorkspace } = message.payload;
     try {
-      // Daemon-side backstop for the server's containment check — the same
-      // pattern FILE_READ/FILE_WRITE/GLOB/DIR_LIST already follow.
       this.assertDaemonRootAllowed(repoDir, coderWorkspace);
       const { files, mergeBase, head } = await getBranchFiles(
         repoDir,
@@ -969,8 +959,6 @@ export class WsClient {
   ): Promise<void> {
     const { requestId, repoDir, coderWorkspace } = message.payload;
     try {
-      // Daemon-side backstop for the server's containment check — the same
-      // pattern FILE_READ/FILE_WRITE/GLOB/DIR_LIST already follow.
       this.assertDaemonRootAllowed(repoDir, coderWorkspace);
       const worktrees = await listWorktrees(repoDir, this.gitRunnerFor(coderWorkspace));
       this.send({

@@ -42,12 +42,9 @@ const worktreeInput = z.object({
  * remote Coder workspace, not this filesystem, so local roots do not describe
  * it.
  *
- * KNOWN GAP: that exemption means the Coder branch is still unconstrained —
- * `coderWorkspace` is not checked against the calling workspace's own
- * `coderConfig.workspace`, and the path is not checked against its
- * `repoBasePath`, so a token holder can read history from any Coder workspace
- * name they can guess. Pre-existing, not introduced here, and it needs the
- * equivalent root check on the daemon side to close properly.
+ * TODO(security): the Coder branch is consequently unconstrained — neither
+ * `coderWorkspace` nor the path is checked against the workspace's own
+ * `coderConfig`. See "N13" in docs/projects/initial/security-audit-2026-07-26.md.
  */
 function resolveGitDir(input: z.infer<typeof worktreeInput>): string {
   const dir = input.worktreePath ?? input.repoDir;

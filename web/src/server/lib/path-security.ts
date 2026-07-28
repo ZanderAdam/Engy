@@ -1,4 +1,3 @@
-import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { TRPCError } from '@trpc/server';
@@ -6,70 +5,22 @@ import { getDb, getEngyDir } from '../db/client';
 import { workspaces } from '../db/schema';
 
 /**
- * Resolve a path to its real location, following symlinks.
+ * True when `candidate` is equal to, or nested within, `root`.
  *
- * Containment that compares only lexical paths is bypassable: a symlink planted
- * inside an allowed root resolves to a string that still looks contained while
- * pointing anywhere on disk. Comparing real paths on both sides closes that.
- *
- * A path that does not exist yet (creating a new file) can't be realpath'd, so
- * we walk up to the nearest ancestor that does exist, resolve that, and
- * re-append the missing suffix. Resolving only one level up is not enough:
- * with `repo/link` a symlink pointing outside `repo`, a candidate of
- * `repo/link/newdir/newfile` has a non-existent parent too, so a single-level
- * fallback returns the unresolved lexical path — which still looks contained
- * and reintroduces exactly the escape this function exists to prevent.
- *
- * POSIX-only: termination assumes a single filesystem root (`path.dirname`
- * eventually fixpoints at `/`). Engy is POSIX-only anyway — the same commit
- * that added this also chmods 0600.
- *
- * Throws on any error other than "doesn't exist" so a genuine I/O failure
- * (EACCES, EIO, ELOOP) can't be silently reinterpreted as a missing ancestor,
- * which would downgrade containment to a lexical comparison. Callers treat a
- * throw as "not contained".
+ * Deliberately a lexical comparison — it does NOT follow symlinks. Resolving
+ * them would only matter against someone who could plant a symlink inside a
+ * registered repo, and that actor already has a shorter route to the same
+ * result: `workspace.create` accepts any path as a repo, so anything that can
+ * reach tRPC can register a directory and read it legitimately, and an agent
+ * given a PTY by `terminal_spawn` can just `cd` out of the repo. Containment
+ * here is a guard rail against mistakes and stray paths, not a boundary against
+ * an attacker — see the same reasoning already recorded in
+ * `ws/terminal-server.ts` for why the terminal endpoint isn't contained either.
  */
-function realPath(candidate: string): string {
-  const resolved = path.resolve(candidate);
-  const missing: string[] = [];
-  let cursor = resolved;
-  for (;;) {
-    try {
-      return path.join(fs.realpathSync(cursor), ...missing);
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException).code;
-      if (code !== 'ENOENT' && code !== 'ENOTDIR') throw err;
-      const parent = path.dirname(cursor);
-      // Reached the filesystem root without finding anything real — nothing to
-      // resolve against, so the lexical path is all there is.
-      if (parent === cursor) return resolved;
-      missing.unshift(path.basename(cursor));
-      cursor = parent;
-    }
-  }
-}
-
-/**
- * True when `candidate` is equal to, or nested within, `root`. Both are
- * realpath'd. An I/O error resolving either side fails closed (no match) rather
- * than propagating, so one unreadable root can't break every containment check.
- */
-function isWithin(resolvedCandidate: string, root: string): boolean {
-  try {
-    const r = realPath(root);
-    return resolvedCandidate === r || resolvedCandidate.startsWith(r + path.sep);
-  } catch {
-    return false;
-  }
-}
-
-/** Resolve a candidate once for checking against many roots. Fails closed on I/O error. */
-function resolveCandidate(candidate: string): string | null {
-  try {
-    return realPath(candidate);
-  } catch {
-    return null;
-  }
+function isWithin(candidate: string, root: string): boolean {
+  const c = path.resolve(candidate);
+  const r = path.resolve(root);
+  return c === r || c.startsWith(r + path.sep);
 }
 
 /** Every path registered as a workspace repo. */
@@ -86,9 +37,7 @@ export function listAllWorkspaceRepos(): string[] {
  * directory, where only real repos are legitimate targets.
  */
 export function isInsideAnyRepo(dir: string, repos: string[] = listAllWorkspaceRepos()): boolean {
-  const resolved = resolveCandidate(dir);
-  if (resolved === null) return false;
-  return repos.some((repo) => isWithin(resolved, repo));
+  return repos.some((repo) => isWithin(dir, repo));
 }
 
 /**
@@ -135,13 +84,8 @@ export function getAllowedRoots(): string[] {
 export function assertWithinAllowedRoots(candidate: string, roots?: string[]): void {
   const allowedRoots = roots ?? getAllowedRoots();
 
-  // Resolved once, not per root: realPath walks the filesystem, and the
-  // candidate doesn't change as we scan the root list.
-  const resolved = resolveCandidate(candidate);
-  if (resolved !== null) {
-    for (const root of allowedRoots) {
-      if (isWithin(resolved, root)) return;
-    }
+  for (const root of allowedRoots) {
+    if (isWithin(candidate, root)) return;
   }
 
   throw new TRPCError({

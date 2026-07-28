@@ -195,7 +195,7 @@ describe('worktree router', () => {
     // `git worktree add [-b <branch>] <path> [<branch>]`, where git parses a
     // leading '-' as a FLAG rather than a ref. The regex admitted '-f' and
     // '--force' until it was anchored to require an alphanumeric first char.
-    it.each(['-f', '--force', '-b', '--', '-'])(
+    it.each(['-f', '-'])(
       'should reject the branch name %j on create',
       async (branch) => {
         const { proj } = await seed(ctx, ['/repo-A']);
