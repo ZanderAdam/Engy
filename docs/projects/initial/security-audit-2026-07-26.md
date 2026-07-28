@@ -18,7 +18,7 @@
 | N2 | HIGH | **Fixed** — `POST /api/account` requires the token unconditionally; the `isLoopbackBind` short-circuit is gone. |
 | N3 | HIGH | **Fixed** — the kill path uses the id the binding guard validated instead of re-deriving it with the regex. Regression test verified to fail against the old code. |
 | N4 | HIGH | **Fixed** — `terminal_dispatch` requires a live, identified caller, matching `terminal_close`. |
-| N12 | HIGH | **NOT FIXED — needs a decision.** See below. |
+| N12 | ~~HIGH~~ → **MEDIUM** | **Won't fix for now — decided 2026-07-28.** Downgraded; see below. |
 | N13 | HIGH | **Fixed for local paths** — `diff.ts` contains every local path input; three regression tests added. The `coderWorkspace` branch remains unconstrained (see below). |
 | N5 | MEDIUM | **Partly fixed** — containment now resolves symlinks (`realPath`). The self-authorising-roots half is inherent to the product and remains. |
 | N6 | MEDIUM | **Fixed** — `next` → 16.2.12; every override converted from an open `>=` floor to a range closed at the major. `pnpm audit --prod` went from **45 findings (1 critical, 17 high) to 5 (0 critical, 0 high)**. |
@@ -50,7 +50,13 @@ Also from the review, and applied: a daemon-side `validateRef` backstop for `wor
 
 Revocation, the one thing this leaves without a story, does not need a feature: delete `{ENGY_DIR}/auth-token` and restart — `loadOrCreateSecretFile` mints a fresh one — then re-enrol the browser via `/?token=…`. That belongs in the README, not in code.
 
-**N12 needs your call.** The proper fix is a separate daemon-only secret required for `REGISTER` and for `/ws/terminal-relay` to be accepted as the daemon. It was not implemented because it changes deployment configuration: the daemon can run on a different machine from the server, so it cannot always read `{ENGY_DIR}/daemon-token` and would need a new `ENGY_DAEMON_TOKEN` env var — a breaking change for existing setups. Options:
+**N12 — downgraded to MEDIUM, deferred.** The original rating overstated it. Exploiting N12 requires the bearer token, and a token holder **already has a shell**: a non-browser client sends no `Origin`, so `isOriginAllowed` short-circuits to true, and `/ws/terminal` accepts an arbitrary `command` and `workingDir` by design (see the comment at `ws/terminal-server.ts` explaining why that endpoint isn't contained). So the actor who can impersonate the daemon is already root-equivalent within the daemon's user.
+
+Measured against that baseline, N12 grants: keystroke interception across *other* panes (a shell reaches the same end via `.bashrc`, shell history, or the operator's multiplexer — less conveniently); fabricated file/git responses to deceive the UI (a shell would modify the real files, more durably); and fabricated `EXECUTION_COMPLETE_EVENT` / `CREATE_MEMORIES_EVENT` (reachable via MCP with the same token). No capability that isn't already available by a shorter route.
+
+It is still a genuine trust-boundary defect — one credential should not let you *become* a different principal — and it becomes load-bearing the moment the trust model gets more granular: scoped agent credentials, a read-only UI mode, anything where one principal is meant to be weaker than another. Build `ENGY_DAEMON_TOKEN` then, when there is something to protect. The options below are retained for whoever picks it up.
+
+**Original options, for reference.** The proper fix is a separate daemon-only secret required for `REGISTER` and for `/ws/terminal-relay` to be accepted as the daemon. It was not implemented because it changes deployment configuration: the daemon can run on a different machine from the server, so it cannot always read `{ENGY_DIR}/daemon-token` and would need a new `ENGY_DAEMON_TOKEN` env var — a breaking change for existing setups. Options:
 1. **New required `ENGY_DAEMON_TOKEN`** — correct and complete; breaks existing deployments until set.
 2. **Derive it from the existing token** (e.g. HMAC with a fixed label) so no new configuration is needed, and have the daemon compute the same value. Closes impersonation by anyone holding only the browser-facing token — but the browser holds the same base token, so it does not separate browser from daemon. Weaker.
 3. **Refuse to replace a live relay connection** — no config change, but does not stop an attacker who wins the race at startup or after a daemon disconnect.
@@ -85,8 +91,8 @@ The remediation landed real, well-reasoned controls. The bearer-token gate now c
 
 | Severity | Count | Findings |
 |---|---|---|
-| HIGH | 6 | N1 unauthenticated RCE from any localhost origin · N2 first-run account takeover behind a proxy · N3 session-binding bypass on the kill path · N4 anonymous `terminal_dispatch` · N12 one shared token, no daemon-role separation (C4 relay takeover) · N13 `diff.ts` has no path containment |
-| MEDIUM | 7 | N5 containment not a boundary (→ RCE via git hooks) · N6 dependency drift + open-floor overrides · N7 CSP cannot contain XSS · N7b world-readable `engy.db` · N8 login-lockout DoS · N14 worktree-add argument injection · N15 FS_DELETE/FS_RENAME lack a daemon-side backstop |
+| HIGH | 5 | N1 unauthenticated RCE from any localhost origin · N2 first-run account takeover behind a proxy · N3 session-binding bypass on the kill path · N4 anonymous `terminal_dispatch` · N13 `diff.ts` has no path containment |
+| MEDIUM | 8 | N5 containment not a boundary (→ RCE via git hooks) · N6 dependency drift + open-floor overrides · N7 CSP cannot contain XSS · N7b world-readable `engy.db` · N8 login-lockout DoS · N12 no daemon-role separation (C4 relay takeover — downgraded, see §0) · N14 worktree-add argument injection · N15 FS_DELETE/FS_RENAME lack a daemon-side backstop |
 | LOW / INFO | 6 | N9 `?token=` in URL · N9b `.dev.env` tracked · N10 no token rotation · N11 red test-file count · N16 `pm2 save` persists `ENGY_LOGIN_PASSWORD` · N17 mermaid sanitizer config inconsistency |
 
 No CRITICALs: every finding either requires the bearer token, or (N1, N2) requires a specific reachable-but-not-universal precondition — an open page on another localhost port, or a pre-setup window behind a particular proxy configuration. N1 is nonetheless the practical equivalent of one for a default install.
