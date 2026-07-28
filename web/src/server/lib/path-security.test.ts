@@ -118,11 +118,20 @@ describe('path security', () => {
       expect(() => assertWithinAllowedRoots(path.join(root, 'alias', 'file.txt'))).not.toThrow();
     });
 
-    it('should resolve symlinked roots so a real path under them is contained', () => {
-      // macOS /tmp is itself a symlink to /private/tmp — both sides must resolve.
-      expect(() =>
-        assertWithinAllowedRoots(path.join(fs.realpathSync(root), 'f.txt')),
-      ).not.toThrow();
+    it('should resolve a symlinked ROOT, not just the candidate', () => {
+      // The root registered in the DB is itself a symlink, and the candidate is
+      // named through its real path. Only resolving the root side makes these
+      // compare equal — asserting on a candidate under the already-real `root`
+      // would pass even if root-side resolution were deleted.
+      const alias = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'engy-alias-')), 'link');
+      fs.symlinkSync(root, alias);
+      getDb()
+        .insert(workspaces)
+        .values({ name: 'Alias', slug: 'alias', repos: [alias] })
+        .run();
+
+      expect(isInsideAnyRepo(path.join(root, 'f.txt'), [alias])).toBe(true);
+      expect(() => assertWithinAllowedRoots(path.join(root, 'f.txt'))).not.toThrow();
     });
   });
 

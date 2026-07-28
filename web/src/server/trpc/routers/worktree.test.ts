@@ -190,6 +190,48 @@ describe('worktree router', () => {
     });
   });
 
+  describe('branch name validation', () => {
+    // `branch` reaches the daemon as a bare positional in
+    // `git worktree add [-b <branch>] <path> [<branch>]`, where git parses a
+    // leading '-' as a FLAG rather than a ref. The regex admitted '-f' and
+    // '--force' until it was anchored to require an alphanumeric first char.
+    it.each(['-f', '--force', '-b', '--', '-'])(
+      'should reject the branch name %j on create',
+      async (branch) => {
+        const { proj } = await seed(ctx, ['/repo-A']);
+        const { sent } = installFakeDaemon(ctx, { addBehaviors: [{ ok: true }] });
+
+        await expect(
+          caller.worktree.create({ projectId: proj.id, branch, repoPaths: ['/repo-A'] }),
+        ).rejects.toThrow(/Invalid branch name/);
+        // Nothing reached the daemon — the guard runs before any dispatch.
+        expect(sent.filter((m) => m.type === 'WORKTREE_ADD_REQUEST')).toHaveLength(0);
+      },
+    );
+
+    it('should reject a hyphen-leading branch name on sync', async () => {
+      const { proj } = await seed(ctx, ['/repo-A']);
+      installFakeDaemon(ctx, { addBehaviors: [{ ok: true }] });
+
+      await expect(
+        caller.worktree.sync({ projectId: proj.id, branch: '-f', repoPaths: ['/repo-A'] }),
+      ).rejects.toThrow(/Invalid branch name/);
+    });
+
+    it('should still accept ordinary branch names', async () => {
+      const { proj } = await seed(ctx, ['/repo-A']);
+      installFakeDaemon(ctx, { addBehaviors: [{ ok: true }] });
+
+      await expect(
+        caller.worktree.create({
+          projectId: proj.id,
+          branch: 'feat/some-thing_v2.1',
+          repoPaths: ['/repo-A'],
+        }),
+      ).resolves.toBeDefined();
+    });
+  });
+
   describe('create', () => {
     it('[FR-GIT-110] dispatches WORKTREE_ADD per repo (createBranch flag only on first)', async () => {
       const { proj } = await seed(ctx, ['/repo-A', '/repo-B']);
@@ -218,10 +260,7 @@ describe('worktree router', () => {
     it('[FR-GIT-120] rolls back already-added worktrees when a later repo fails', async () => {
       const { proj } = await seed(ctx, ['/repo-A', '/repo-B']);
       const { sent } = installFakeDaemon(ctx, {
-        addBehaviors: [
-          { ok: true },
-          { ok: false, error: 'already exists', code: 'BRANCH_EXISTS' },
-        ],
+        addBehaviors: [{ ok: true }, { ok: false, error: 'already exists', code: 'BRANCH_EXISTS' }],
         // Remove will be called for the rollback of repo-A.
         removeBehaviors: [{ ok: true }],
       });

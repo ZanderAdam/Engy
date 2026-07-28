@@ -376,8 +376,15 @@ export class WsClient {
     return false;
   }
 
-  /** Throwing form, for handlers that report failure through their response envelope. */
-  private assertDaemonRootAllowed(rootDir: string): void {
+  /**
+   * Throwing form, for handlers that report failure through their response
+   * envelope (their catch turns this into an `error` payload).
+   *
+   * A `coderWorkspace` request is exempt: the path names a location on the
+   * remote Coder workspace, so local roots do not describe it.
+   */
+  private assertDaemonRootAllowed(rootDir: string, coderWorkspace?: string): void {
+    if (coderWorkspace) return;
     if (!this.isDaemonPathAllowed(rootDir)) {
       throw new Error(`Path is outside allowed workspace roots: ${rootDir}`);
     }
@@ -814,6 +821,9 @@ export class WsClient {
   private async handleGitStatusRequest(message: GitStatusRequestMessage): Promise<void> {
     const { requestId, repoDir, coderWorkspace } = message.payload;
     try {
+      // Daemon-side backstop for the server's containment check — the same
+      // pattern FILE_READ/FILE_WRITE/GLOB/DIR_LIST already follow.
+      this.assertDaemonRootAllowed(repoDir, coderWorkspace);
       const result = await getStatusDetailed(
         repoDir,
         this.gitRunnerFor(coderWorkspace),
@@ -839,6 +849,9 @@ export class WsClient {
   private async handleGitDiffRequest(message: GitDiffRequestMessage): Promise<void> {
     const { requestId, repoDir, filePath, base, staged, coderWorkspace } = message.payload;
     try {
+      // Daemon-side backstop for the server's containment check — the same
+      // pattern FILE_READ/FILE_WRITE/GLOB/DIR_LIST already follow.
+      this.assertDaemonRootAllowed(repoDir, coderWorkspace);
       const diff = await getDiff(
         repoDir,
         filePath,
@@ -861,6 +874,9 @@ export class WsClient {
   private async handleGitLogRequest(message: GitLogRequestMessage): Promise<void> {
     const { requestId, repoDir, maxCount, coderWorkspace } = message.payload;
     try {
+      // Daemon-side backstop for the server's containment check — the same
+      // pattern FILE_READ/FILE_WRITE/GLOB/DIR_LIST already follow.
+      this.assertDaemonRootAllowed(repoDir, coderWorkspace);
       const commits = await getLog(repoDir, maxCount, this.gitRunnerFor(coderWorkspace));
       this.send({
         type: 'GIT_LOG_RESPONSE',
@@ -877,6 +893,9 @@ export class WsClient {
   private async handleGitShowRequest(message: GitShowRequestMessage): Promise<void> {
     const { requestId, repoDir, commitHash, coderWorkspace } = message.payload;
     try {
+      // Daemon-side backstop for the server's containment check — the same
+      // pattern FILE_READ/FILE_WRITE/GLOB/DIR_LIST already follow.
+      this.assertDaemonRootAllowed(repoDir, coderWorkspace);
       const result = await getShow(repoDir, commitHash, this.gitRunnerFor(coderWorkspace));
       this.send({
         type: 'GIT_SHOW_RESPONSE',
@@ -893,6 +912,9 @@ export class WsClient {
   private async handleGitBranchFilesRequest(message: GitBranchFilesRequestMessage): Promise<void> {
     const { requestId, repoDir, base, compareTo, coderWorkspace } = message.payload;
     try {
+      // Daemon-side backstop for the server's containment check — the same
+      // pattern FILE_READ/FILE_WRITE/GLOB/DIR_LIST already follow.
+      this.assertDaemonRootAllowed(repoDir, coderWorkspace);
       const { files, mergeBase, head } = await getBranchFiles(
         repoDir,
         base,
@@ -947,6 +969,9 @@ export class WsClient {
   ): Promise<void> {
     const { requestId, repoDir, coderWorkspace } = message.payload;
     try {
+      // Daemon-side backstop for the server's containment check — the same
+      // pattern FILE_READ/FILE_WRITE/GLOB/DIR_LIST already follow.
+      this.assertDaemonRootAllowed(repoDir, coderWorkspace);
       const worktrees = await listWorktrees(repoDir, this.gitRunnerFor(coderWorkspace));
       this.send({
         type: 'GIT_WORKTREE_LIST_RESPONSE',

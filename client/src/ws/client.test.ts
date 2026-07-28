@@ -1371,6 +1371,54 @@ describe('WsClient worktree add/remove handlers', () => {
   }
 
   describe('WORKTREE_ADD_REQUEST', () => {
+    it('rejects a branch name that git would parse as a flag', async () => {
+      // Daemon-side backstop for the server's BRANCH_RE. `branch` becomes a bare
+      // positional in `git worktree add ... <branch>`, so a leading '-' is read
+      // as a flag. Every other ref interpolation in the daemon validates
+      // locally; this call site should not rely on the far side of the socket.
+      const repoDir = await createTempRepo();
+      const worktreePath = nodePath.join(tmpDir, 'wt-flag');
+
+      const response = await setupAndSend({
+        type: 'WORKTREE_ADD_REQUEST',
+        payload: {
+          requestId: 'add-flag',
+          repoDir,
+          worktreePath,
+          branch: '--force',
+          createBranch: false,
+        },
+      });
+
+      const parsed = JSON.parse(response);
+      expect(parsed.type).toBe('WORKTREE_ADD_RESULT');
+      expect(parsed.payload.requestId).toBe('add-flag');
+      expect(parsed.payload.error).toMatch(/Invalid git ref|branch/i);
+      // git never ran, so no worktree exists.
+      expect(nodeFs.existsSync(worktreePath)).toBe(false);
+    });
+
+    it('rejects a baseRef that git would parse as a flag', async () => {
+      const repoDir = await createTempRepo();
+      const worktreePath = nodePath.join(tmpDir, 'wt-baseref');
+
+      const response = await setupAndSend({
+        type: 'WORKTREE_ADD_REQUEST',
+        payload: {
+          requestId: 'add-baseref',
+          repoDir,
+          worktreePath,
+          branch: 'feat-ok',
+          createBranch: true,
+          baseRef: '-f',
+        },
+      });
+
+      const parsed = JSON.parse(response);
+      expect(parsed.payload.error).toMatch(/Invalid git ref|baseRef/i);
+      expect(nodeFs.existsSync(worktreePath)).toBe(false);
+    });
+
     it('creates a worktree with -b when createBranch is true', async () => {
       const repoDir = await createTempRepo();
       const worktreePath = nodePath.join(tmpDir, 'wt-feat-x');
@@ -1737,7 +1785,10 @@ describe('WsClient dir list handler', () => {
     const ws = await connPromise;
     await waitForMessage(ws); // consume REGISTER
     ws.send(
-      JSON.stringify({ type: 'WORKSPACE_ROOTS_SYNC', payload: { workspaces: [{ slug: 'test', repos: [tmpDir] }] } }),
+      JSON.stringify({
+        type: 'WORKSPACE_ROOTS_SYNC',
+        payload: { workspaces: [{ slug: 'test', repos: [tmpDir] }] },
+      }),
     );
     await new Promise<void>((resolve) => setTimeout(resolve, 10));
 
@@ -1770,7 +1821,10 @@ describe('WsClient dir list handler', () => {
     const ws = await connPromise;
     await waitForMessage(ws); // consume REGISTER
     ws.send(
-      JSON.stringify({ type: 'WORKSPACE_ROOTS_SYNC', payload: { workspaces: [{ slug: 'test', repos: [tmpDir] }] } }),
+      JSON.stringify({
+        type: 'WORKSPACE_ROOTS_SYNC',
+        payload: { workspaces: [{ slug: 'test', repos: [tmpDir] }] },
+      }),
     );
     await new Promise<void>((resolve) => setTimeout(resolve, 10));
 
@@ -1846,7 +1900,10 @@ describe('WsClient search files handler', () => {
     await waitForMessage(ws); // consume REGISTER
     // Register tmpDir as allowed before the security check runs.
     ws.send(
-      JSON.stringify({ type: 'WORKSPACE_ROOTS_SYNC', payload: { workspaces: [{ slug: 'test', repos: [tmpDir] }] } }),
+      JSON.stringify({
+        type: 'WORKSPACE_ROOTS_SYNC',
+        payload: { workspaces: [{ slug: 'test', repos: [tmpDir] }] },
+      }),
     );
     await new Promise<void>((resolve) => setTimeout(resolve, 10));
 
@@ -1889,7 +1946,10 @@ describe('WsClient search files handler', () => {
     await waitForMessage(ws); // consume REGISTER
     // Register repoRoot as allowed before the security check runs.
     ws.send(
-      JSON.stringify({ type: 'WORKSPACE_ROOTS_SYNC', payload: { workspaces: [{ slug: 'test', repos: [repoRoot] }] } }),
+      JSON.stringify({
+        type: 'WORKSPACE_ROOTS_SYNC',
+        payload: { workspaces: [{ slug: 'test', repos: [repoRoot] }] },
+      }),
     );
     await new Promise<void>((resolve) => setTimeout(resolve, 10));
 
@@ -1949,7 +2009,10 @@ describe('WsClient CREATE_DIR_REQUEST handler', () => {
     // Register tmpDir as an allowed daemon root so paths under it pass the
     // daemon-side containment guard (WORKSPACE_ROOTS_SYNC sends no reply).
     ws.send(
-      JSON.stringify({ type: 'WORKSPACE_ROOTS_SYNC', payload: { workspaces: [{ slug: 'test', repos: [tmpDir] }] } }),
+      JSON.stringify({
+        type: 'WORKSPACE_ROOTS_SYNC',
+        payload: { workspaces: [{ slug: 'test', repos: [tmpDir] }] },
+      }),
     );
     ws.send(JSON.stringify(req));
     return waitForMessage(ws);
@@ -2080,7 +2143,10 @@ describe('WsClient dir list mtime', () => {
     await waitForMessage(ws);
     // Register tmpDir as allowed before the security check runs.
     ws.send(
-      JSON.stringify({ type: 'WORKSPACE_ROOTS_SYNC', payload: { workspaces: [{ slug: 'test', repos: [tmpDir] }] } }),
+      JSON.stringify({
+        type: 'WORKSPACE_ROOTS_SYNC',
+        payload: { workspaces: [{ slug: 'test', repos: [tmpDir] }] },
+      }),
     );
     await new Promise<void>((resolve) => setTimeout(resolve, 10));
 
@@ -2350,9 +2416,9 @@ describe('WsClient FS_RENAME_REQUEST handler', () => {
         type: 'FS_RENAME_RESPONSE',
         payload: { requestId: 'ren-2', success: true },
       });
-      expect(
-        nodeFs.readFileSync(nodePath.join(tmpDir, 'deep', 'nested', 'file.txt'), 'utf8'),
-      ).toBe('content');
+      expect(nodeFs.readFileSync(nodePath.join(tmpDir, 'deep', 'nested', 'file.txt'), 'utf8')).toBe(
+        'content',
+      );
     });
 
     it('should error when target already exists', async () => {
@@ -3016,10 +3082,7 @@ describe('[H1] WsClient daemon path containment', () => {
     rmSync(allowedRepo, { recursive: true, force: true });
   });
 
-  async function connectAndSync(
-    ws: WsWebSocket,
-    repos: string[] = [allowedRepo],
-  ): Promise<void> {
+  async function connectAndSync(ws: WsWebSocket, repos: string[] = [allowedRepo]): Promise<void> {
     await waitForMessage(ws); // consume REGISTER
     const sync: WorkspaceRootsSyncMessage = {
       type: 'WORKSPACE_ROOTS_SYNC',
@@ -3094,6 +3157,67 @@ describe('[H1] WsClient daemon path containment', () => {
     expect(resp.payload.error).toMatch(/outside allowed workspace roots/);
   });
 
+  it('GIT_STATUS_REQUEST: rejects a repoDir outside allowed roots', async () => {
+    const connPromise = waitForConnection(server);
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
+    client.connect();
+
+    const ws = await connPromise;
+    await connectAndSync(ws);
+
+    ws.send(
+      JSON.stringify({
+        type: 'GIT_STATUS_REQUEST',
+        payload: { requestId: 'gs-1', repoDir: '/etc' },
+      }),
+    );
+
+    const resp = JSON.parse(await waitForMessage(ws));
+    expect(resp.type).toBe('GIT_STATUS_RESPONSE');
+    expect(resp.payload.error).toMatch(/outside allowed workspace roots/);
+  });
+
+  it('GIT_LOG_REQUEST: rejects a repoDir outside allowed roots', async () => {
+    const connPromise = waitForConnection(server);
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
+    client.connect();
+
+    const ws = await connPromise;
+    await connectAndSync(ws);
+
+    ws.send(
+      JSON.stringify({
+        type: 'GIT_LOG_REQUEST',
+        payload: { requestId: 'gl-1', repoDir: '/etc' },
+      }),
+    );
+
+    const resp = JSON.parse(await waitForMessage(ws));
+    expect(resp.type).toBe('GIT_LOG_RESPONSE');
+    expect(resp.payload.error).toMatch(/outside allowed workspace roots/);
+  });
+
+  it('GIT_STATUS_REQUEST: allows a repoDir inside an allowed repo', async () => {
+    const connPromise = waitForConnection(server);
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
+    client.connect();
+
+    const ws = await connPromise;
+    await connectAndSync(ws);
+
+    ws.send(
+      JSON.stringify({
+        type: 'GIT_STATUS_REQUEST',
+        payload: { requestId: 'gs-ok', repoDir: allowedRepo },
+      }),
+    );
+
+    const resp = JSON.parse(await waitForMessage(ws));
+    expect(resp.type).toBe('GIT_STATUS_RESPONSE');
+    // Not a git repo, so git itself errors — but NOT with the containment message.
+    expect(resp.payload.error ?? '').not.toMatch(/outside allowed workspace roots/);
+  });
+
   it('FS_RENAME_REQUEST: rejects a rootDir outside allowed roots', async () => {
     const connPromise = waitForConnection(server);
     client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
@@ -3166,9 +3290,7 @@ describe('[H1] WsClient daemon path containment', () => {
     const ws = await connPromise;
     await connectAndSync(ws);
 
-    const paths = Array.from({ length: 101 }, (_, i) =>
-      nodePath.join(allowedRepo, `dir-${i}`),
-    );
+    const paths = Array.from({ length: 101 }, (_, i) => nodePath.join(allowedRepo, `dir-${i}`));
     const req: CreateDirRequestMessage = {
       type: 'CREATE_DIR_REQUEST',
       payload: { requestId: 'cdr-cap', paths },
