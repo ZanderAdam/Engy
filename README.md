@@ -218,7 +218,9 @@ ENGY_LOGIN_MODE=password
 - **Create the account on first visit.** Engy shows a "create account" screen instead of a sign-in screen until one exists. Pick any username and password — a password manager stores them like any other login.
 - **Where the credential lives.** In the database, as a scrypt hash — not in your `.env`. Change it any time; delete the row (or the whole database) to return to first-run setup.
 - **Setup can't be hijacked.** Account creation is accepted only from a loopback bind, or from a request already carrying the auth token (`?token=…` once). Enabling login on an already-exposed instance therefore can't let a stranger claim the account first.
-- **Forgot it?** Set `ENGY_LOGIN_PASSWORD` (min 8 chars) and restart — it resets the account, logs a warning, and you can unset it again once you're back in.
+- **Forgot it?** Set `ENGY_LOGIN_PASSWORD` (min 8 chars) and restart — it resets the account, logs a warning, and you can unset it again once you're back in. The reset also invalidates any existing session, so a stale browser can't stay signed in.
+- **Repeated failures lock sign-in.** Ten consecutive wrong passwords lock it for a minute, and the lockout doubles each time it repeats (capped at an hour) until a successful sign-in resets it. Only sign-in is affected — an established session and the token-gated surfaces keep working. If you find yourself locked out, wait it out or use the recovery hatch above.
+- **Sessions are signed with `AUTH_SECRET`**, auto-generated into `{ENGY_DIR}/session-secret`. Wiping the data directory (or setting a new value) signs every device out; pin `AUTH_SECRET` explicitly if you want sessions to survive that.
 
 The login session is a cookie, and it authorises exactly one thing: handing your browser the auth token. Every other surface — tRPC, WebSockets, MCP — still requires the token itself, which keeps Engy free of cookie-based auth and the CSRF/WebSocket-hijacking problems that come with it.
 
@@ -230,9 +232,11 @@ Bind to your Tailscale interface/IP (`ENGY_BIND_HOST=100.x.y.z`). Traffic is Wir
 
 Raw LAN / `0.0.0.0` is **plaintext HTTP** — keystrokes and terminal output are sniffable on the segment. If you must use it, terminate **TLS** in front (a reverse proxy, or a local CA such as `mkcert`) and set `ENGY_ALLOWED_ORIGINS` to your access URL.
 
-### Connecting Claude Code in token mode
+### Connecting an agent CLI in token mode
 
-Terminals that Engy spawns get the token injected automatically. For a **hand-configured** MCP client, send the token as a header — e.g. in `.mcp.json`:
+Terminals that Engy spawns get the token injected automatically. Hand-configured MCP clients need it themselves — always as a **header**, never in the URL, so it stays out of access and proxy logs.
+
+**Claude Code** — in `.mcp.json`:
 
 ```json
 {
@@ -245,6 +249,22 @@ Terminals that Engy spawns get the token injected automatically. For a **hand-co
   }
 }
 ```
+
+**Codex** — in `~/.codex/config.toml`, or as `-c` overrides on the command line:
+
+```toml
+[mcp_servers.Engy]
+url = "http://<host>:<port>/mcp"
+http_headers = { "x-engy-token" = "<token>" }
+```
+
+Codex applies MCP configuration fresh on every launch, including `codex resume` — it is not restored from the session's history.
+
+### What the daemon is allowed to touch
+
+File and git operations run in the client daemon, and both it and the server refuse paths outside a fixed set of roots: `{ENGY_DIR}`, each workspace's configured repository paths and docs directory, and `~/.claude/plans` (the plan files the Claude Code CLI writes, which the Claude Plans tab reads). Symlinks are resolved before the check, so a link inside a repo cannot point out of it.
+
+If a surface reports **"Path is outside allowed workspace roots"**, the fix is to add that directory to the workspace's repository paths rather than to loosen the guard. The roots are pushed to the daemon when it connects and whenever a workspace is created, updated, or deleted — deleting a workspace revokes access to its repos immediately.
 
 ## Usage
 
