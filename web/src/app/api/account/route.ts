@@ -94,8 +94,8 @@ export async function POST(req: Request): Promise<Response> {
     return Response.json(
       {
         error:
-          'Account setup must be done from this machine. Open Engy on localhost, or append ' +
-          '?token=<your auth token> to the URL.',
+          'Account setup requires the auth token. Append ?token=<your auth token> to the URL ' +
+          '(the token is in {ENGY_DIR}/auth-token).',
       },
       { status: 403 },
     );

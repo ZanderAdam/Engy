@@ -202,7 +202,7 @@ ENGY_AUTH_MODE=token
 
 - **Get the token.** A random secret is generated at `{ENGY_DIR}/auth-token` (mode `0600`) on first run — read it from there, or pin your own with `ENGY_AUTH_TOKEN`.
 - **Enroll a browser once.** Open `http://<host>:<port>/?token=<token>`. Engy stores the token in `localStorage` and strips it from the URL; you won't need it again on that device.
-- **How the token travels.** Sent as an `x-engy-token` header for the API and MCP, and in the WebSocket handshake (`Sec-WebSocket-Protocol`) for the terminal and events streams — never left sitting in a URL. Browser requests are also checked against an `Origin`/`Host` allowlist, which blocks cross-site WebSocket hijacking.
+- **Keep it out of URLs.** After enrolment the browser sends the token as a header; the only place you ever type it in a URL is that one-time `?token=` link, which Engy strips. Configure MCP clients with a header too (see below) so it stays out of access and proxy logs.
 - **Revoking it.** There is no rotation UI. Delete `{ENGY_DIR}/auth-token` and restart — a fresh secret is generated — then re-enroll each browser with `/?token=<new token>`. Do this if the token may have leaked (it is bookmarkable, so it can end up in shared history or a screenshot).
 
 **Safety interlock:** the server **refuses to start** if bound beyond loopback while `ENGY_AUTH_MODE=none`, so you can't accidentally expose it unauthenticated.
@@ -216,16 +216,15 @@ ENGY_AUTH_MODE=token       # required — see the interlock below
 ENGY_LOGIN_MODE=password
 ```
 
-- **Create the account on first visit.** Engy shows a "create account" screen instead of a sign-in screen until one exists. Pick any username and password — a password manager stores them like any other login.
-- **Where the credential lives.** In the database, as a scrypt hash — not in your `.env`. Change it any time; delete the row (or the whole database) to return to first-run setup.
-- **Setup can't be hijacked.** Account creation is accepted only from a loopback bind, or from a request already carrying the auth token (`?token=…` once). Enabling login on an already-exposed instance therefore can't let a stranger claim the account first.
+- **Create the account on first visit — with the token.** Open `http://<host>:<port>/login?token=<token>`; until an account exists Engy shows "create account" instead of sign-in. Pick any username and password (min 8 chars). Setup is refused without the token, so turning login on for an instance others can already reach can't let a stranger claim the account before you do.
+- **Where the credential lives.** In the database, as a hash — not in your `.env`. Change it any time; delete the row (or the whole database) to return to first-run setup.
 - **Forgot it?** Set `ENGY_LOGIN_PASSWORD` (min 8 chars) and restart — it resets the account, logs a warning, and you can unset it again once you're back in. The reset also invalidates any existing session, so a stale browser can't stay signed in.
 - **Repeated failures lock sign-in.** Ten consecutive wrong passwords lock it for a minute, and the lockout doubles each time it repeats (capped at an hour) until a successful sign-in resets it. Only sign-in is affected — an established session and the token-gated surfaces keep working. If you find yourself locked out, wait it out or use the recovery hatch above.
 - **Sessions are signed with `AUTH_SECRET`**, auto-generated into `{ENGY_DIR}/session-secret`. Wiping the data directory (or setting a new value) signs every device out; pin `AUTH_SECRET` explicitly if you want sessions to survive that.
 
-The login session is a cookie, and it authorises exactly one thing: handing your browser the auth token. Every other surface — tRPC, WebSockets, MCP — still requires the token itself, which keeps Engy free of cookie-based auth and the CSRF/WebSocket-hijacking problems that come with it.
+**Second interlock:** the server **refuses to start** with `ENGY_LOGIN_MODE=password` while `ENGY_AUTH_MODE=none`. The login screen only gates the UI — it does nothing for the API, so on its own it would hide the app while leaving everything else open.
 
-**Second interlock:** the server **refuses to start** with `ENGY_LOGIN_MODE=password` while `ENGY_AUTH_MODE` is `none`. A login screen in front of ungated machine surfaces isn't a security posture — it hides the UI while leaving tRPC, the WebSockets and MCP open to anyone who skips the login page. This matters most **behind a reverse proxy** (`tailscale serve`, Caddy, cloudflared): the bind stays `127.0.0.1`, so auth would default to `none`, but every peer reaching the proxy is remote. Set `ENGY_AUTH_MODE=token` for any proxied deployment.
+This bites hardest **behind a reverse proxy** (`tailscale serve`, Caddy, cloudflared), where the bind stays `127.0.0.1` and auth would otherwise default to `none` even though every caller is remote. **Set `ENGY_AUTH_MODE=token` for any proxied deployment.**
 
 ### Recommended: Tailscale
 

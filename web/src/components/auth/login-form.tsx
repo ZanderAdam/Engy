@@ -95,8 +95,9 @@ export function LoginForm() {
         <CardHeader>
           <CardTitle>Setup unavailable</CardTitle>
           <CardDescription>
-            Engy has no account yet, and it can only be created from this machine. Open Engy on
-            localhost, or append <code>?token=</code> and your auth token to this URL.
+            Engy has no account yet. Creating one requires your auth token — append{' '}
+            <code>?token=</code> and the token to this URL. You&apos;ll find it in{' '}
+            <code>{'{ENGY_DIR}'}/auth-token</code>.
           </CardDescription>
         </CardHeader>
       </Card>
