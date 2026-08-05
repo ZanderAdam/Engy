@@ -19,7 +19,7 @@
 | N3 | HIGH | **Fixed** — the kill path uses the id the binding guard validated instead of re-deriving it with the regex. Regression test verified to fail against the old code. |
 | N4 | HIGH | **Fixed** — `terminal_dispatch` requires a live, identified caller, matching `terminal_close`. |
 | N12 | ~~HIGH~~ → **MEDIUM** | **Won't fix for now — decided 2026-07-28.** Downgraded; see below. |
-| N13 | HIGH | **Fixed for local paths** — `diff.ts` contains every local path input; three regression tests added. The `coderWorkspace` branch remains unconstrained (see below). |
+| N13 | HIGH | **Fixed for local paths** — `diff.ts` contains every local path input; five regression tests added. The `coderWorkspace` branch remains unconstrained (see below). Re-closed 2026-08-01: rebasing onto main brought in two newer endpoints (`fetchBase`, `getDefaultBase`, and their daemon handlers) that postdated the original fix and arrived unguarded — the finding's "six git handlers" prescription is now eight. |
 | N5 | MEDIUM | **Partly fixed** — containment now resolves symlinks (`realPath`). The self-authorising-roots half is inherent to the product and remains. |
 | N6 | MEDIUM | **Fixed** — `next` → 16.2.12; every override converted from an open `>=` floor to a range closed at the major. `pnpm audit --prod` went from **45 findings (1 critical, 17 high) to 5 (0 critical, 0 high)**. |
 | N7b | MEDIUM | **Fixed** — `engy.db` and its WAL sidecars are chmod'd 0600 on every open; `ENGY_DIR` is created 0700; `secret-file.ts` re-chmods pre-existing files. |

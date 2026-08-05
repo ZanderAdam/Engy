@@ -926,6 +926,7 @@ export class WsClient {
   private async handleGitFetchRequest(message: GitFetchRequestMessage): Promise<void> {
     const { requestId, repoDir, base, coderWorkspace } = message.payload;
     try {
+      this.assertDaemonRootAllowed(repoDir, coderWorkspace);
       const runner = this.gitRunnerFor(coderWorkspace);
       const target = await remoteForBase(repoDir, base, runner);
       if (target) await fetchRemote(repoDir, target.remote, target.branch, runner);
@@ -941,6 +942,7 @@ export class WsClient {
   private async handleGitDefaultBaseRequest(message: GitDefaultBaseRequestMessage): Promise<void> {
     const { requestId, repoDir, coderWorkspace } = message.payload;
     try {
+      this.assertDaemonRootAllowed(repoDir, coderWorkspace);
       const base = await resolveDefaultBase(repoDir, this.gitRunnerFor(coderWorkspace));
       this.send({
         type: 'GIT_DEFAULT_BASE_RESPONSE',

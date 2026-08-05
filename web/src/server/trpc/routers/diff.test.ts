@@ -87,6 +87,7 @@ describe('diff router', () => {
     it('[FR-GIT-020] throws when no daemon is connected', async () => {
       ctx = setupTestDb();
       const caller = appRouter.createCaller({ state: ctx.state });
+      registerRepos();
 
       await expect(
         caller.diff.fetchBase({ repoDir: '/tmp/repo', base: 'origin/main' }),
@@ -96,6 +97,7 @@ describe('diff router', () => {
     it('[FR-GIT-010] accepts a worktreePath as the effective dir', async () => {
       ctx = setupTestDb();
       const caller = appRouter.createCaller({ state: ctx.state });
+      registerRepos();
 
       await expect(
         caller.diff.fetchBase({
@@ -111,6 +113,7 @@ describe('diff router', () => {
     it('[FR-GIT-020] throws when no daemon is connected', async () => {
       ctx = setupTestDb();
       const caller = appRouter.createCaller({ state: ctx.state });
+      registerRepos();
 
       await expect(caller.diff.getDefaultBase({ repoDir: '/tmp/repo' })).rejects.toThrow(
         'No daemon connected',
@@ -120,6 +123,7 @@ describe('diff router', () => {
     it('[FR-GIT-010] accepts a worktreePath as the effective dir', async () => {
       ctx = setupTestDb();
       const caller = appRouter.createCaller({ state: ctx.state });
+      registerRepos();
 
       await expect(
         caller.diff.getDefaultBase({ repoDir: '/tmp/repo', worktreePath: '/tmp/worktree' }),
@@ -157,6 +161,26 @@ describe('diff router', () => {
       await expect(
         caller.diff.getWorktrees({ workspaceSlug: 'ws', repoDir: '/tmp/elsewhere' }),
       ).rejects.toThrow('Path is outside allowed workspace roots');
+    });
+
+    it('should refuse an unregistered repoDir on fetchBase', async () => {
+      ctx = setupTestDb();
+      const caller = appRouter.createCaller({ state: ctx.state });
+      registerRepos(['/tmp/repo']);
+
+      await expect(
+        caller.diff.fetchBase({ repoDir: '/tmp/elsewhere', base: 'origin/main' }),
+      ).rejects.toThrow('Path is outside allowed workspace roots');
+    });
+
+    it('should refuse an unregistered repoDir on getDefaultBase', async () => {
+      ctx = setupTestDb();
+      const caller = appRouter.createCaller({ state: ctx.state });
+      registerRepos(['/tmp/repo']);
+
+      await expect(caller.diff.getDefaultBase({ repoDir: '/tmp/elsewhere' })).rejects.toThrow(
+        'Path is outside allowed workspace roots',
+      );
     });
   });
 

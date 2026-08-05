@@ -3197,6 +3197,46 @@ describe('[H1] WsClient daemon path containment', () => {
     expect(resp.payload.error).toMatch(/outside allowed workspace roots/);
   });
 
+  it('GIT_FETCH_REQUEST: rejects a repoDir outside allowed roots', async () => {
+    const connPromise = waitForConnection(server);
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
+    client.connect();
+
+    const ws = await connPromise;
+    await connectAndSync(ws);
+
+    ws.send(
+      JSON.stringify({
+        type: 'GIT_FETCH_REQUEST',
+        payload: { requestId: 'gf-1', repoDir: '/etc', base: 'origin/main' },
+      }),
+    );
+
+    const resp = JSON.parse(await waitForMessage(ws));
+    expect(resp.type).toBe('GIT_FETCH_RESPONSE');
+    expect(resp.payload.error).toMatch(/outside allowed workspace roots/);
+  });
+
+  it('GIT_DEFAULT_BASE_REQUEST: rejects a repoDir outside allowed roots', async () => {
+    const connPromise = waitForConnection(server);
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
+    client.connect();
+
+    const ws = await connPromise;
+    await connectAndSync(ws);
+
+    ws.send(
+      JSON.stringify({
+        type: 'GIT_DEFAULT_BASE_REQUEST',
+        payload: { requestId: 'gdb-1', repoDir: '/etc' },
+      }),
+    );
+
+    const resp = JSON.parse(await waitForMessage(ws));
+    expect(resp.type).toBe('GIT_DEFAULT_BASE_RESPONSE');
+    expect(resp.payload.error).toMatch(/outside allowed workspace roots/);
+  });
+
   it('GIT_STATUS_REQUEST: allows a repoDir inside an allowed repo', async () => {
     const connPromise = waitForConnection(server);
     client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });

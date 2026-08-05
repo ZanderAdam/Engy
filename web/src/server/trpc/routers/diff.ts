@@ -101,12 +101,12 @@ export const diffRouter = router({
   fetchBase: publicProcedure
     .input(worktreeInput.extend({ base: z.string().min(1) }))
     .mutation(async ({ input, ctx }) => {
-      const dir = input.worktreePath ?? input.repoDir;
+      const dir = resolveGitDir(input);
       return dispatchGitFetch(dir, input.base, ctx.state, input.coderWorkspace);
     }),
 
   getDefaultBase: publicProcedure.input(worktreeInput).query(async ({ input, ctx }) => {
-    const dir = input.worktreePath ?? input.repoDir;
+    const dir = resolveGitDir(input);
     return dispatchGitDefaultBase(dir, ctx.state, input.coderWorkspace);
   }),
 
