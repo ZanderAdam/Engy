@@ -13,7 +13,12 @@ import { loadPersistedTerminalSessions } from './src/server/ws/terminal-session-
 import { attachMCP, isMcpPath } from './src/server/mcp/index';
 import { runMigrations, runPostMigrationBackfills } from './src/server/db/migrate';
 import { startPrPoller, stopPrPoller } from './src/server/pr/poller';
-import { getNetworkConfig, isRequestAuthorized } from './src/server/lib/network-config';
+import {
+  getNetworkConfig,
+  isRequestAuthorized,
+  isDaemonPeerAllowed,
+  hasBrowserOrigin,
+} from './src/server/lib/network-config';
 import {
   assertLoginPostureCoherent,
   getLoginMode,
@@ -23,6 +28,15 @@ import { applyEnvPasswordOverride } from './src/server/lib/user-account';
 
 const dev = process.env.NODE_ENV !== 'production';
 const port = parseInt(process.env.PORT || '3000', 10);
+
+// Each endpoint accepts only one type of client. Add every new WS path here:
+// a path that is absent gets the token gate only.
+const WS_CLIENT_TYPE: Record<string, 'daemon' | 'browser'> = {
+  '/ws': 'daemon',
+  '/ws/terminal-relay': 'daemon',
+  '/ws/terminal': 'browser',
+  '/ws/events': 'browser',
+};
 
 // Resolve the auth posture up front — getNetworkConfig() throws (refuses to
 // start) when the server is bound beyond loopback with authentication disabled,
@@ -181,6 +195,18 @@ app.prepare().then(async () => {
     // cross-site WebSocket hijacking. Next.js HMR sockets pass through untouched.
     if (isEngyWsPath && !isRequestAuthorized(req)) {
       socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+
+    // The token does not identify the type of client. Each endpoint accepts
+    // only one type. Thus each type gets a different additional check.
+    const clientType = WS_CLIENT_TYPE[pathname];
+    const failsPeerCheck =
+      clientType === 'daemon' && !isDaemonPeerAllowed(req.socket.remoteAddress);
+    const failsOriginCheck = clientType === 'browser' && !hasBrowserOrigin(req);
+    if (failsPeerCheck || failsOriginCheck) {
+      socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
       socket.destroy();
       return;
     }

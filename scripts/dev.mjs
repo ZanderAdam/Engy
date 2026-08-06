@@ -1,12 +1,15 @@
 import { spawn } from 'node:child_process';
 import getPort from 'get-port';
+import daemonHostModule from './daemon-host.cjs';
 
 // .dev.env is already loaded by dotenv-cli (see the root `dev` script).
 // Always pick a free port (honouring PORT only when it is explicitly set),
 // then hand the same port to both web (PORT) and client (ENGY_SERVER_URL).
 const port = await getPort(process.env.PORT ? { port: parseInt(process.env.PORT, 10) } : undefined);
 
-console.log(`[dev] web + client running on http://localhost:${port}`);
+const host = daemonHostModule.daemonHost(process.env.ENGY_BIND_HOST);
+
+console.log(`[dev] web + client running on http://${host}:${port}`);
 
 // shell:true so Windows resolves the `turbo.cmd` shim — a bare spawn('turbo')
 // can't exec a .cmd by name and throws ENOENT on Windows. The command is passed
@@ -18,7 +21,7 @@ const child = spawn('turbo run dev', {
   env: {
     ...process.env,
     PORT: String(port),
-    ENGY_SERVER_URL: `http://localhost:${port}`,
+    ENGY_SERVER_URL: `http://${host}:${port}`,
   },
 });
 

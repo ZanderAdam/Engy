@@ -28,6 +28,8 @@ interface NetworkConfig {
   /** Extra browser origins allowed beyond loopback + the bind host. */
   allowedOrigins: string[];
   isLoopbackBind: boolean;
+  /** Accept the daemon channels from a different machine. */
+  allowRemoteDaemon: boolean;
 }
 
 const CONFIG_KEY = '__engy_network_config__' as const;
@@ -92,7 +94,14 @@ function resolveNetworkConfig(): NetworkConfig {
     );
   }
 
-  return { bindHost, authMode, token, allowedOrigins, isLoopbackBind };
+  return {
+    bindHost,
+    authMode,
+    token,
+    allowedOrigins,
+    isLoopbackBind,
+    allowRemoteDaemon: process.env.ENGY_DAEMON_REMOTE?.trim() === '1',
+  };
 }
 
 /** Resolved once and cached on globalThis so Next.js HMR re-imports reuse it. */
@@ -236,6 +245,47 @@ export function isRequestAuthorized(req: IncomingMessage): boolean {
     isHostAllowed(req.headers.host) &&
     isTokenValid(extractRequestToken(req))
   );
+}
+
+/** Remove an IPv6 bracket pair and an IPv6-mapped IPv4 prefix. */
+function normalizeAddress(address: string): string {
+  return address.replace(/^\[(.+)\]$/, '$1').replace(/^::ffff:/, '');
+}
+
+/**
+ * Peer check for the daemon-only endpoints.
+ *
+ * All clients share one token, thus the token does not identify the daemon.
+ * Without this check, a token holder on the tailnet can register as the daemon.
+ * That client then becomes the terminal relay and reads all keystrokes.
+ *
+ * A same-machine peer uses the loopback address or the bind address. When the
+ * bind address is not loopback, the local daemon connects to the bind address.
+ *
+ * This check applies only to a direct bind. A reverse proxy such as
+ * `tailscale serve` connects from loopback, thus every proxied client looks
+ * local and this check accepts it.
+ *
+ * Set ENGY_DAEMON_REMOTE=1 when the server and the daemon are on different
+ * machines.
+ */
+export function isDaemonPeerAllowed(remoteAddress: string | undefined): boolean {
+  const cfg = getNetworkConfig();
+  if (cfg.allowRemoteDaemon) return true;
+  if (!remoteAddress) return false;
+  const peer = normalizeAddress(remoteAddress);
+  return isLoopbackHostname(peer) || peer === normalizeAddress(cfg.bindHost);
+}
+
+/**
+ * The browser-only endpoints also require the Origin header. A browser always
+ * sends it in a WebSocket handshake, thus this refuses only clients that send
+ * none. isOriginAllowed must keep that path open for the daemon, curl and MCP
+ * clients, which send no Origin header. isRequestAuthorized supplies the rest
+ * of the check, and it runs first for every endpoint.
+ */
+export function hasBrowserOrigin(req: IncomingMessage): boolean {
+  return Boolean(req.headers.origin);
 }
 
 function hostFromUrl(reqUrl: string): string | undefined {

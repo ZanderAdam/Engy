@@ -12,6 +12,8 @@ import {
   extractRequestToken,
   isRequestAuthorized,
   isFetchRequestAuthorized,
+  isDaemonPeerAllowed,
+  hasBrowserOrigin,
 } from './network-config';
 import { resetDb } from '../db/client';
 
@@ -21,6 +23,7 @@ const ENV_KEYS = [
   'ENGY_AUTH_TOKEN',
   'ENGY_ALLOWED_ORIGINS',
   'ENGY_DIR',
+  'ENGY_DAEMON_REMOTE',
 ] as const;
 
 function fakeReq(opts: {
@@ -307,6 +310,64 @@ describe('network-config', () => {
       getNetworkConfig();
       const req = fakeReq({ headers: { origin: 'https://evil.com' } });
       expect(isRequestAuthorized(req)).toBe(false);
+    });
+  });
+
+  describe('isDaemonPeerAllowed', () => {
+    it('[FR-WS-210] should accept a loopback peer', () => {
+      getNetworkConfig();
+      expect(isDaemonPeerAllowed('127.0.0.1')).toBe(true);
+      expect(isDaemonPeerAllowed('::1')).toBe(true);
+      expect(isDaemonPeerAllowed('::ffff:127.0.0.1')).toBe(true);
+    });
+
+    it('[FR-WS-210] should accept the local daemon on a non-loopback bind', () => {
+      process.env.ENGY_BIND_HOST = '100.103.53.34';
+      process.env.ENGY_AUTH_MODE = 'token';
+      getNetworkConfig();
+      expect(isDaemonPeerAllowed('100.103.53.34')).toBe(true);
+    });
+
+    it('[FR-WS-210] should reject another machine on the same tailnet', () => {
+      process.env.ENGY_BIND_HOST = '100.103.53.34';
+      process.env.ENGY_AUTH_MODE = 'token';
+      getNetworkConfig();
+      expect(isDaemonPeerAllowed('100.103.53.99')).toBe(false);
+    });
+
+    it('[FR-WS-210] should reject an unknown peer address', () => {
+      getNetworkConfig();
+      expect(isDaemonPeerAllowed(undefined)).toBe(false);
+    });
+
+    it('[FR-WS-210] should accept any peer when ENGY_DAEMON_REMOTE=1', () => {
+      process.env.ENGY_BIND_HOST = '100.103.53.34';
+      process.env.ENGY_AUTH_MODE = 'token';
+      process.env.ENGY_DAEMON_REMOTE = '1';
+      getNetworkConfig();
+      expect(isDaemonPeerAllowed('203.0.113.7')).toBe(true);
+    });
+  });
+
+  describe('hasBrowserOrigin', () => {
+    beforeEach(() => {
+      process.env.ENGY_AUTH_MODE = 'token';
+      process.env.ENGY_AUTH_TOKEN = 'good';
+      getNetworkConfig();
+    });
+
+    it('[FR-WS-220] should reject a handshake that sends no Origin', () => {
+      const req = fakeReq({ headers: { 'x-engy-token': 'good', host: 'localhost:3000' } });
+      // The token gate accepts it, because the daemon and MCP send no Origin.
+      expect(isRequestAuthorized(req)).toBe(true);
+      expect(hasBrowserOrigin(req)).toBe(false);
+    });
+
+    it('[FR-WS-220] should accept a browser handshake that sends Origin', () => {
+      const req = fakeReq({
+        headers: { 'x-engy-token': 'good', origin: 'http://localhost:3000', host: 'localhost:3000' },
+      });
+      expect(hasBrowserOrigin(req)).toBe(true);
     });
   });
 

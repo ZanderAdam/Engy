@@ -92,6 +92,8 @@ Broadcasts are fire-and-forget and must not be awaited.
 | FR-WS-180 | WHEN the daemon receives `GH_PR_REVIEW_COMMENTS_REQUEST` with `repoDir`, `prNumber`, and optional `coderWorkspace`, the system SHALL fetch review comments via `gh api` with `--paginate --slurp` and respond with `GH_PR_REVIEW_COMMENTS_RESPONSE` containing `{ requestId, comments: GhReviewComment[] }` on success or `{ requestId, error }` on failure. |
 | FR-WS-190 | WHEN a `WATCH_SUBSCRIBE` message arrives on `/ws/events`, the system SHALL replace that socket's stored subscription snapshot with the message's full path set, silently dropping paths that are not absolute, contain a `..` segment, lie outside the workspace's docs dir, or reference an unknown workspace slug. |
 | FR-WS-200 | WHEN the per-workspace union of watch subscriptions changes (message received or socket closed), the system SHALL send the daemon a `WATCH_PATHS_SYNC` with the new union, debounced 300 ms and skipped when identical to the last sent payload; a force send (daemon `REGISTER`) SHALL bypass the dedup. |
+| FR-WS-210 | WHEN a WebSocket upgrade for `/ws` or `/ws/terminal-relay` arrives, the system SHALL accept it only IF the peer address is loopback or the configured bind address. IF `ENGY_DAEMON_REMOTE=1` is set, the system SHALL accept any peer address. In all other conditions the system SHALL reject the upgrade with `403` before it creates a socket. |
+| FR-WS-220 | WHEN a WebSocket upgrade for `/ws/terminal` or `/ws/events` arrives without an `Origin` header, the system SHALL reject the upgrade with `403` before creating a socket. |
 
 ## Sources
 
