@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { trpc, getTrpcClientOptions } from "@/lib/trpc";
+import { trpc, getTrpcClient } from "@/lib/trpc";
 import { useTokenBootstrap } from "@/hooks/use-token-bootstrap";
 import { LoginEnabledProvider } from "@/contexts/login-context";
 import { adoptSessionToken, hasClientToken } from "@/lib/client-auth";
@@ -37,7 +37,7 @@ export function Providers({
         },
       }),
   );
-  const [trpcClient] = useState(() => trpc.createClient(getTrpcClientOptions()));
+  const [trpcClient] = useState(getTrpcClient);
 
   return (
     <ThemeProvider>

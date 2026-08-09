@@ -6,16 +6,12 @@ vi.mock('sonner', () => ({
   toast: { error: vi.fn() },
 }));
 
-// Mock tRPC client creation — we'll inject a stub instead
-vi.mock('@trpc/client', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@trpc/client')>();
-  return {
-    ...actual,
-    createTRPCClient: vi.fn(),
-  };
-});
+// Mock the shared client accessor — we'll inject a stub instead
+vi.mock('@/lib/trpc', () => ({
+  getTrpcClient: vi.fn(),
+}));
 
-import { createTRPCClient } from '@trpc/client';
+import { getTrpcClient } from '@/lib/trpc';
 import { EngyThreadStore } from './thread-store';
 
 function makeMutate(impl: () => Promise<void>) {
@@ -45,7 +41,7 @@ async function buildStore(
   clientOverrides: Partial<Record<string, () => Promise<void>>> = {},
 ): Promise<EngyThreadStore> {
   const stub = makeStubClient(clientOverrides);
-  (createTRPCClient as ReturnType<typeof vi.fn>).mockReturnValue(stub);
+  (getTrpcClient as ReturnType<typeof vi.fn>).mockReturnValue(stub);
   const store = new EngyThreadStore(undefined, 'test/doc.md');
   await store.ready; // wait for loadFromDb to complete before running tests
   return store;

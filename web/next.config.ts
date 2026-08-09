@@ -32,8 +32,21 @@ const csp = [
   "form-action 'self'",
 ].join('; ');
 
+// The dev server answers only a localhost Origin. Trust the bound interface and
+// any configured origin too, so another device can reach it. A wildcard bind
+// names no interface, thus it is dropped. Production ignores this.
+const WILDCARD_BINDS = ['0.0.0.0', '::'];
+
+const devOrigins = [
+  ...(process.env.ENGY_ALLOWED_ORIGINS ?? '').split(','),
+  process.env.ENGY_BIND_HOST ?? '',
+]
+  .map((origin) => origin.trim())
+  .filter((origin) => origin && !WILDCARD_BINDS.includes(origin));
+
 const nextConfig: NextConfig = {
   serverExternalPackages: ['better-sqlite3', '@tobilu/qmd', 'node-llama-cpp'],
+  ...(devOrigins.length > 0 ? { allowedDevOrigins: devOrigins } : {}),
   async headers() {
     return [
       {

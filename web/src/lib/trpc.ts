@@ -1,4 +1,5 @@
-import { createTRPCReact, httpBatchLink } from "@trpc/react-query";
+import { createTRPCReact } from "@trpc/react-query";
+import { createTRPCClient, httpBatchLink, type TRPCClient } from "@trpc/client";
 import type { inferRouterOutputs } from "@trpc/server";
 import superjson from "superjson";
 import type { AppRouter } from "@/server/trpc/root";
@@ -8,8 +9,11 @@ export const trpc = createTRPCReact<AppRouter>();
 
 export type RouterOutputs = inferRouterOutputs<AppRouter>;
 
-export function getTrpcClientOptions() {
-  return {
+let client: TRPCClient<AppRouter> | undefined;
+
+/** The one tRPC client. Built on first call, not at import. */
+export function getTrpcClient(): TRPCClient<AppRouter> {
+  client ??= createTRPCClient<AppRouter>({
     links: [
       httpBatchLink({
         url: "/api/trpc",
@@ -17,5 +21,6 @@ export function getTrpcClientOptions() {
         headers: () => authHeaders(),
       }),
     ],
-  };
+  });
+  return client;
 }

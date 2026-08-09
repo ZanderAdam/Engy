@@ -6,10 +6,8 @@ import {
   type CommentData,
   type CommentBody,
 } from '@blocknote/core/comments';
-import { createTRPCClient, httpBatchLink } from '@trpc/client';
-import superjson from 'superjson';
 import { toast } from 'sonner';
-import type { AppRouter } from '@/server/trpc/root';
+import { getTrpcClient } from '@/lib/trpc';
 import { randomId } from '@/lib/random-id';
 
 export { DefaultThreadStoreAuth };
@@ -224,7 +222,7 @@ function toThreadData(db: Record<string, unknown>): ThreadData {
   };
 }
 
-type TrpcClient = ReturnType<typeof createTRPCClient<AppRouter>>;
+type TrpcClient = ReturnType<typeof getTrpcClient>;
 
 // The tRPC client is a callable proxy. Keeping it as an instance field makes it
 // reachable by React's dev render-logging, which deep-walks component props and
@@ -244,12 +242,7 @@ export class EngyThreadStore extends ThreadStore implements CommentStore {
     super(new DefaultThreadStoreAuth(USER_ID, 'editor'));
     this.workspaceSlug = workspaceSlug;
     this.documentPath = documentPath;
-    trpcClients.set(
-      this,
-      createTRPCClient<AppRouter>({
-        links: [httpBatchLink({ url: '/api/trpc', transformer: superjson })],
-      }),
-    );
+    trpcClients.set(this, getTrpcClient());
     this.ready = this.loadFromDb();
   }
 
