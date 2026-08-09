@@ -141,7 +141,8 @@ const OUTBOX_MAX = 100;
 
 interface WsClientOptions {
   serverUrl: string;
-  authToken?: string;
+  /** Called per connection attempt. The token file can be absent at daemon start. */
+  resolveAuthToken?: () => string | undefined;
   onWatchPathsSync?: (message: WatchPathsSyncMessage) => void;
   terminalManager?: TerminalManager;
   runner?: Runner;
@@ -326,7 +327,7 @@ export class WsClient {
   private readonly wsUrl: string;
   private readonly terminalRelayUrl: string;
   private readonly serverPort: number;
-  private readonly authToken?: string;
+  private readonly resolveAuthToken?: () => string | undefined;
   private readonly onWatchPathsSync?: (message: WatchPathsSyncMessage) => void;
   private readonly terminalManager?: TerminalManager;
   private readonly runner: Runner;
@@ -337,7 +338,7 @@ export class WsClient {
     this.serverPort = new URL(options.serverUrl).port
       ? parseInt(new URL(options.serverUrl).port, 10)
       : 3000;
-    this.authToken = options.authToken;
+    this.resolveAuthToken = options.resolveAuthToken;
     this.onWatchPathsSync = options.onWatchPathsSync;
     this.terminalManager = options.terminalManager;
     const spawner = new AgentSpawner(this.containerManager, this.coderManager);
@@ -398,7 +399,8 @@ export class WsClient {
 
   /** WS client options carrying the auth token header, or undefined in none mode. */
   private authHeaders(): { headers: Record<string, string> } | undefined {
-    return this.authToken ? { headers: { 'x-engy-token': this.authToken } } : undefined;
+    const token = this.resolveAuthToken?.();
+    return token ? { headers: { 'x-engy-token': token } } : undefined;
   }
 
   send(message: ClientToServerMessage): void {

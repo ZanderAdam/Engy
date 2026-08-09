@@ -108,7 +108,7 @@ function main(): void {
 
   const wsClient = new WsClient({
     serverUrl: SERVER_URL,
-    authToken: resolveAuthToken(),
+    resolveAuthToken,
     onWatchPathsSync: (msg) => {
       specWatcher.sync(msg.payload.workspaces);
     },

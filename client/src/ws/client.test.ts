@@ -146,6 +146,14 @@ describe('WsClient', () => {
     });
   }
 
+  function waitForUpgrade(wss: WebSocketServer): Promise<{ ws: WsWebSocket; token?: string }> {
+    return new Promise((resolve) => {
+      wss.once('connection', (ws, req) =>
+        resolve({ ws, token: req.headers['x-engy-token'] as string | undefined }),
+      );
+    });
+  }
+
   beforeEach(async () => {
     server = testWsServer();
     await new Promise<void>((resolve) => {
@@ -257,6 +265,28 @@ describe('WsClient', () => {
     const ws2 = await connPromise;
     const msg = await waitForMessage(ws2);
     expect(JSON.parse(msg)).toEqual({ type: 'REGISTER', payload: { homeDir: os.homedir() } });
+  });
+
+  it('[FR-WS-230] reads the auth token again on every connection attempt', async () => {
+    let storedToken: string | undefined = undefined;
+    let upgrade = waitForUpgrade(server);
+
+    client = new WsClient({
+      serverUrl: `http://127.0.0.1:${port}`,
+      resolveAuthToken: () => storedToken,
+      onWatchPathsSync: vi.fn(),
+    });
+    client.connect();
+
+    const first = await upgrade;
+    expect(first.token).toBeUndefined();
+
+    // The server writes {ENGY_DIR}/auth-token after the daemon has started.
+    storedToken = 'token-written-late';
+    upgrade = waitForUpgrade(server);
+    first.ws.close();
+
+    expect((await upgrade).token).toBe('token-written-late');
   });
 
   it('[FR-WS-130] does not reconnect after intentional close', async () => {

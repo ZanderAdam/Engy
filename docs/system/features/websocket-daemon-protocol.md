@@ -68,6 +68,8 @@ Broadcasts are fire-and-forget and must not be awaited.
 
 **Reconnect with exponential backoff.** `computeBackoff(attempt)` computes `min(1000 × 2^attempt, 30_000)` with ±20 % jitter (`JITTER_FACTOR = 0.2`). `scheduleReconnect()` calls it, increments `this.attempt`, and schedules `createConnection()`. `close()` sets `intentionallyClosed = true` so no reconnect is scheduled. On reconnect the `open` handler resets `this.attempt` to 0, resends `REGISTER`, and calls `flushOutbox()`.
 
+**Auth token per attempt.** `authHeaders()` calls the `resolveAuthToken` callback each time it builds a connection, so both sockets read the token at the moment they dial. `client/src/index.ts` supplies `resolveAuthToken()`, which prefers `ENGY_AUTH_TOKEN` and falls back to `{ENGY_DIR}/auth-token`. The daemon and the server start together, thus the token file can still be absent when the daemon builds its client; a value captured once would stay `undefined` and every reconnect would get a `401`. Resolving per attempt also picks up a rotated token without a daemon restart.
+
 **Ping/pong keepalive.** `startPing(which)` schedules an `setInterval` every `PING_INTERVAL_MS = 30_000 ms`. Each interval checks whether `Date.now() - this.lastPong[which]` exceeds `PING_INTERVAL_MS × PONG_DEADLINE_INTERVALS` (= 60 s). If the deadline is exceeded the socket is `terminate()`d to break half-open connections; otherwise `ws.ping()` is sent. `lastPong` is seeded to `Date.now()` on `startPing` so the first interval never false-positives.
 
 ## Requirements
@@ -94,6 +96,7 @@ Broadcasts are fire-and-forget and must not be awaited.
 | FR-WS-200 | WHEN the per-workspace union of watch subscriptions changes (message received or socket closed), the system SHALL send the daemon a `WATCH_PATHS_SYNC` with the new union, debounced 300 ms and skipped when identical to the last sent payload; a force send (daemon `REGISTER`) SHALL bypass the dedup. |
 | FR-WS-210 | WHEN a WebSocket upgrade for `/ws` or `/ws/terminal-relay` arrives, the system SHALL accept it only IF the peer address is loopback or the configured bind address. IF `ENGY_DAEMON_REMOTE=1` is set, the system SHALL accept any peer address. In all other conditions the system SHALL reject the upgrade with `403` before it creates a socket. |
 | FR-WS-220 | WHEN a WebSocket upgrade for `/ws/terminal` or `/ws/events` arrives without an `Origin` header, the system SHALL reject the upgrade with `403` before creating a socket. |
+| FR-WS-230 | WHEN the daemon opens `/ws` or `/ws/terminal-relay`, the system SHALL resolve the auth token again for that attempt and send it as the `x-engy-token` header, or send no header IF no token is resolved. |
 
 ## Sources
 
