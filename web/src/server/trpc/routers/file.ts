@@ -45,10 +45,12 @@ function resolveContainedDirPath(rootDir: string, relPath: string): string {
 }
 
 export const fileRouter = router({
+  // Not contained: this runs before a workspace exists, so there is no root to
+  // check against. The cap stops one call sweeping the whole filesystem.
   validatePaths: publicProcedure
     .input(
       z.object({
-        paths: z.array(z.string().min(1)).min(1),
+        paths: z.array(z.string().min(1)).min(1).max(64),
       }),
     )
     .query(async ({ input, ctx }) => {

@@ -31,6 +31,29 @@ describe('file router', () => {
       );
     });
 
+    it('[FR-FILES-240] should reject more paths than the cap allows', async () => {
+      const caller = appRouter.createCaller({ state: ctx.state });
+      // A connected daemon, so the only reason the call can fail is the cap.
+      const answered: string[] = [];
+      ctx.state.daemon = {
+        readyState: WebSocket.OPEN,
+        OPEN: WebSocket.OPEN,
+        send: (data: string) => {
+          const msg = JSON.parse(data);
+          answered.push(msg.type);
+          ctx.state.pendingValidations.get(msg.payload.requestId)?.resolve([]);
+        },
+      } as unknown as WebSocket;
+
+      const paths = Array.from({ length: 65 }, (_, i) => `/tmp/path-${i}`);
+      await expect(caller.file.validatePaths({ paths })).rejects.toThrow(/64|too_big|too big/i);
+      expect(answered).toEqual([]);
+
+      await expect(caller.file.validatePaths({ paths: paths.slice(0, 64) })).resolves.toEqual({
+        results: [],
+      });
+    });
+
     it('[FR-FILES-040] should pass paths through to daemon and return results', async () => {
       const caller = appRouter.createCaller({ state: ctx.state });
 

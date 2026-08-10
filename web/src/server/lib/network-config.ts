@@ -46,6 +46,25 @@ function isWildcardBind(host: string): boolean {
   return host === '0.0.0.0' || host === '::';
 }
 
+// Shortest token accepted from the environment. The generated file holds 256
+// bits; an operator-supplied value gets no such guarantee, and every gated
+// surface answers guesses without a rate limit.
+const MIN_TOKEN_LENGTH = 16;
+
+function resolveToken(): string {
+  const fromEnv = process.env.ENGY_AUTH_TOKEN?.trim();
+  if (!fromEnv) return loadOrCreateSecretFile(TOKEN_FILENAME, 'auth token');
+  if (fromEnv.length < MIN_TOKEN_LENGTH) {
+    throw new Error(
+      `Refusing to start: ENGY_AUTH_TOKEN is ${fromEnv.length} characters. Use at least ` +
+        `${MIN_TOKEN_LENGTH}. This token is the only gate on the tRPC, WebSocket and MCP ` +
+        `surfaces, which run shell commands, and those surfaces do not rate-limit guesses. ` +
+        `Unset it to get a generated token in {ENGY_DIR}/${TOKEN_FILENAME}.`,
+    );
+  }
+  return fromEnv;
+}
+
 function resolveNetworkConfig(): NetworkConfig {
   const bindHost = process.env.ENGY_BIND_HOST?.trim() || '127.0.0.1';
   const isLoopbackBind = isLoopbackHostname(bindHost);
@@ -73,10 +92,7 @@ function resolveNetworkConfig(): NetworkConfig {
     );
   }
 
-  const token =
-    authMode === 'token'
-      ? process.env.ENGY_AUTH_TOKEN?.trim() || loadOrCreateSecretFile(TOKEN_FILENAME, 'auth token')
-      : null;
+  const token = authMode === 'token' ? resolveToken() : null;
 
   const allowedOrigins = (process.env.ENGY_ALLOWED_ORIGINS ?? '')
     .split(',')

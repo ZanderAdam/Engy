@@ -110,9 +110,21 @@ describe('network-config', () => {
 
     it('should prefer ENGY_AUTH_TOKEN over the file', () => {
       process.env.ENGY_AUTH_MODE = 'token';
-      process.env.ENGY_AUTH_TOKEN = 'env-token';
-      expect(getNetworkConfig().token).toBe('env-token');
+      process.env.ENGY_AUTH_TOKEN = 'env-token-long-enough';
+      expect(getNetworkConfig().token).toBe('env-token-long-enough');
       expect(fs.existsSync(path.join(tmpDir, 'auth-token'))).toBe(false);
+    });
+
+    it('[FR-WS-240] should refuse to start on a short ENGY_AUTH_TOKEN', () => {
+      process.env.ENGY_AUTH_MODE = 'token';
+      process.env.ENGY_AUTH_TOKEN = 'short';
+      expect(() => getNetworkConfig()).toThrow(/Refusing to start: ENGY_AUTH_TOKEN/);
+    });
+
+    it('[FR-WS-240] should accept an ENGY_AUTH_TOKEN at the length floor', () => {
+      process.env.ENGY_AUTH_MODE = 'token';
+      process.env.ENGY_AUTH_TOKEN = 'a'.repeat(16);
+      expect(getNetworkConfig().token).toBe('a'.repeat(16));
     });
   });
 
@@ -125,10 +137,12 @@ describe('network-config', () => {
 
     it('should accept only the exact token in token mode', () => {
       process.env.ENGY_AUTH_MODE = 'token';
-      process.env.ENGY_AUTH_TOKEN = 'secret-value';
+      process.env.ENGY_AUTH_TOKEN = 'secret-value-0123456789';
       getNetworkConfig();
-      expect(isTokenValid('secret-value')).toBe(true);
-      expect(isTokenValid('secret-valuX')).toBe(false);
+      expect(isTokenValid('secret-value-0123456789')).toBe(true);
+      // Same length as the real token, so this exercises the byte comparison
+      // rather than the length fast-path.
+      expect(isTokenValid('secret-value-0123456780')).toBe(false);
       expect(isTokenValid('short')).toBe(false);
       expect(isTokenValid(undefined)).toBe(false);
     });
@@ -138,7 +152,7 @@ describe('network-config', () => {
     beforeEach(() => {
       process.env.ENGY_BIND_HOST = '100.64.0.1';
       process.env.ENGY_AUTH_MODE = 'token';
-      process.env.ENGY_AUTH_TOKEN = 't';
+      process.env.ENGY_AUTH_TOKEN = 'token-0123456789';
       process.env.ENGY_ALLOWED_ORIGINS = 'https://engy.example.com';
       getNetworkConfig();
     });
@@ -197,7 +211,7 @@ describe('network-config', () => {
     it('should fall back to token-only Origin/Host gating when no allowlist is set', () => {
       process.env.ENGY_BIND_HOST = '0.0.0.0';
       process.env.ENGY_AUTH_MODE = 'token';
-      process.env.ENGY_AUTH_TOKEN = 't';
+      process.env.ENGY_AUTH_TOKEN = 'token-0123456789';
       getNetworkConfig();
       // A wildcard bind can't be matched by hostname, so Host gating defers to
       // the token. Origin is still required to match the Host it arrived on.
@@ -209,7 +223,7 @@ describe('network-config', () => {
     it('should enforce the allowlist when one is configured under a wildcard bind', () => {
       process.env.ENGY_BIND_HOST = '0.0.0.0';
       process.env.ENGY_AUTH_MODE = 'token';
-      process.env.ENGY_AUTH_TOKEN = 't';
+      process.env.ENGY_AUTH_TOKEN = 'token-0123456789';
       process.env.ENGY_ALLOWED_ORIGINS = 'http://192.168.1.5:3000';
       getNetworkConfig();
       expect(isOriginAllowed('http://192.168.1.5:3000', '192.168.1.5:3000')).toBe(true);
@@ -221,7 +235,7 @@ describe('network-config', () => {
     beforeEach(() => {
       process.env.ENGY_BIND_HOST = '100.64.0.1';
       process.env.ENGY_AUTH_MODE = 'token';
-      process.env.ENGY_AUTH_TOKEN = 't';
+      process.env.ENGY_AUTH_TOKEN = 'token-0123456789';
       getNetworkConfig();
     });
 
@@ -272,19 +286,19 @@ describe('network-config', () => {
   describe('isRequestAuthorized', () => {
     beforeEach(() => {
       process.env.ENGY_AUTH_MODE = 'token';
-      process.env.ENGY_AUTH_TOKEN = 'good';
+      process.env.ENGY_AUTH_TOKEN = 'good-token-0123456789';
       getNetworkConfig();
     });
 
     it('should authorize a valid token with an allowed origin', () => {
       const req = fakeReq({
-        headers: { 'x-engy-token': 'good', origin: 'http://localhost:3000', host: 'localhost:3000' },
+        headers: { 'x-engy-token': 'good-token-0123456789', origin: 'http://localhost:3000', host: 'localhost:3000' },
       });
       expect(isRequestAuthorized(req)).toBe(true);
     });
 
     it('should reject a valid token from a foreign origin (CSWSH)', () => {
-      const req = fakeReq({ headers: { 'x-engy-token': 'good', origin: 'https://evil.com' } });
+      const req = fakeReq({ headers: { 'x-engy-token': 'good-token-0123456789', origin: 'https://evil.com' } });
       expect(isRequestAuthorized(req)).toBe(false);
     });
 
@@ -294,7 +308,7 @@ describe('network-config', () => {
     });
 
     it('should authorize a no-origin request carrying the token (the daemon)', () => {
-      const req = fakeReq({ headers: { 'x-engy-token': 'good' } });
+      const req = fakeReq({ headers: { 'x-engy-token': 'good-token-0123456789' } });
       expect(isRequestAuthorized(req)).toBe(true);
     });
   });
@@ -352,12 +366,12 @@ describe('network-config', () => {
   describe('hasBrowserOrigin', () => {
     beforeEach(() => {
       process.env.ENGY_AUTH_MODE = 'token';
-      process.env.ENGY_AUTH_TOKEN = 'good';
+      process.env.ENGY_AUTH_TOKEN = 'good-token-0123456789';
       getNetworkConfig();
     });
 
     it('[FR-WS-220] should reject a handshake that sends no Origin', () => {
-      const req = fakeReq({ headers: { 'x-engy-token': 'good', host: 'localhost:3000' } });
+      const req = fakeReq({ headers: { 'x-engy-token': 'good-token-0123456789', host: 'localhost:3000' } });
       // The token gate accepts it, because the daemon and MCP send no Origin.
       expect(isRequestAuthorized(req)).toBe(true);
       expect(hasBrowserOrigin(req)).toBe(false);
@@ -365,7 +379,7 @@ describe('network-config', () => {
 
     it('[FR-WS-220] should accept a browser handshake that sends Origin', () => {
       const req = fakeReq({
-        headers: { 'x-engy-token': 'good', origin: 'http://localhost:3000', host: 'localhost:3000' },
+        headers: { 'x-engy-token': 'good-token-0123456789', origin: 'http://localhost:3000', host: 'localhost:3000' },
       });
       expect(hasBrowserOrigin(req)).toBe(true);
     });
@@ -374,13 +388,13 @@ describe('network-config', () => {
   describe('isFetchRequestAuthorized', () => {
     beforeEach(() => {
       process.env.ENGY_AUTH_MODE = 'token';
-      process.env.ENGY_AUTH_TOKEN = 'good';
+      process.env.ENGY_AUTH_TOKEN = 'good-token-0123456789';
       getNetworkConfig();
     });
 
     it('should authorize a Fetch request with a valid token header', () => {
       const req = new Request('http://localhost:3000/api/trpc/x', {
-        headers: { 'x-engy-token': 'good', origin: 'http://localhost:3000' },
+        headers: { 'x-engy-token': 'good-token-0123456789', origin: 'http://localhost:3000' },
       });
       expect(isFetchRequestAuthorized(req)).toBe(true);
     });
@@ -393,7 +407,7 @@ describe('network-config', () => {
     });
 
     it('should accept the token from the ?token= query param when no header is set', () => {
-      const req = new Request('http://localhost:3000/api/trpc/x?token=good', {
+      const req = new Request('http://localhost:3000/api/trpc/x?token=good-token-0123456789', {
         headers: { origin: 'http://localhost:3000' },
       });
       expect(isFetchRequestAuthorized(req)).toBe(true);

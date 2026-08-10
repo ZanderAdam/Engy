@@ -1174,6 +1174,18 @@ describe('WsClient worktree merge handler', () => {
   let port: number;
   let client: WsClient;
 
+  // The handler checks repoDir against the synced workspace roots, so a test
+  // must register the fixture repo the way the server does.
+  async function syncMergeRoots(ws: WsWebSocket): Promise<void> {
+    ws.send(
+      JSON.stringify({
+        type: 'WORKSPACE_ROOTS_SYNC',
+        payload: { workspaces: [{ slug: 'test', repos: ['/home/user/main-repo'] }] },
+      }),
+    );
+    await new Promise<void>((resolve) => setTimeout(resolve, 10));
+  }
+
   function waitForConnection(wss: WebSocketServer): Promise<WsWebSocket> {
     return new Promise((resolve) => {
       wss.once('connection', resolve);
@@ -1229,6 +1241,7 @@ describe('WsClient worktree merge handler', () => {
 
     const ws = await connPromise;
     await waitForMessage(ws); // consume REGISTER
+    await syncMergeRoots(ws);
 
     const request: WorktreeMergeRequestMessage = {
       type: 'WORKTREE_MERGE_REQUEST',
@@ -1269,6 +1282,7 @@ describe('WsClient worktree merge handler', () => {
 
     const ws = await connPromise;
     await waitForMessage(ws); // consume REGISTER
+    await syncMergeRoots(ws);
 
     const request: WorktreeMergeRequestMessage = {
       type: 'WORKTREE_MERGE_REQUEST',
@@ -1315,6 +1329,7 @@ describe('WsClient worktree merge handler', () => {
 
     const ws = await connPromise;
     await waitForMessage(ws); // consume REGISTER
+    await syncMergeRoots(ws);
 
     const request: WorktreeMergeRequestMessage = {
       type: 'WORKTREE_MERGE_REQUEST',
@@ -1387,6 +1402,18 @@ describe('WsClient worktree add/remove handlers', () => {
     return repoDir;
   }
 
+  // The handlers check repoDir against the synced workspace roots, so a test
+  // must register its temp repo the way the server does.
+  async function syncRoots(ws: WsWebSocket, repo: string): Promise<void> {
+    ws.send(
+      JSON.stringify({
+        type: 'WORKSPACE_ROOTS_SYNC',
+        payload: { workspaces: [{ slug: 'test', repos: [repo] }] },
+      }),
+    );
+    await new Promise<void>((resolve) => setTimeout(resolve, 10));
+  }
+
   async function setupAndSend(req: object): Promise<string> {
     const connPromise = waitForConnection(server);
     client = new WsClient({
@@ -1396,6 +1423,7 @@ describe('WsClient worktree add/remove handlers', () => {
     client.connect();
     const ws = await connPromise;
     await waitForMessage(ws); // consume REGISTER
+    await syncRoots(ws, (req as { payload: { repoDir: string } }).payload.repoDir);
     ws.send(JSON.stringify(req));
     return waitForMessage(ws);
   }
@@ -3204,6 +3232,113 @@ describe('[H1] WsClient daemon path containment', () => {
 
     const resp = JSON.parse(await waitForMessage(ws));
     expect(resp.type).toBe('GIT_STATUS_RESPONSE');
+    expect(resp.payload.error).toMatch(/outside allowed workspace roots/);
+  });
+
+  it('FILE_READ_IMAGE_REQUEST: rejects a repoDir outside allowed roots', async () => {
+    const connPromise = waitForConnection(server);
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
+    client.connect();
+
+    const ws = await connPromise;
+    await connectAndSync(ws);
+
+    ws.send(
+      JSON.stringify({
+        type: 'FILE_READ_IMAGE_REQUEST',
+        payload: { requestId: 'fri-1', repoDir: '/etc', filePath: 'hosts' },
+      }),
+    );
+
+    const resp = JSON.parse(await waitForMessage(ws));
+    expect(resp.type).toBe('FILE_READ_IMAGE_RESPONSE');
+    expect(resp.payload.error).toMatch(/outside allowed workspace roots/);
+  });
+
+  it('FILE_READ_IMAGE_REQUEST: allows a repoDir inside an allowed repo', async () => {
+    const connPromise = waitForConnection(server);
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
+    client.connect();
+
+    const ws = await connPromise;
+    await connectAndSync(ws);
+
+    ws.send(
+      JSON.stringify({
+        type: 'FILE_READ_IMAGE_REQUEST',
+        payload: { requestId: 'fri-ok', repoDir: allowedRepo, filePath: 'missing.png' },
+      }),
+    );
+
+    const resp = JSON.parse(await waitForMessage(ws));
+    expect(resp.type).toBe('FILE_READ_IMAGE_RESPONSE');
+    // The file does not exist, so the read itself fails — but NOT on containment.
+    expect(resp.payload.error ?? '').not.toMatch(/outside allowed workspace roots/);
+  });
+
+  it('WORKTREE_ADD_REQUEST: rejects a repoDir outside allowed roots', async () => {
+    const connPromise = waitForConnection(server);
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
+    client.connect();
+
+    const ws = await connPromise;
+    await connectAndSync(ws);
+
+    ws.send(
+      JSON.stringify({
+        type: 'WORKTREE_ADD_REQUEST',
+        payload: {
+          requestId: 'wa-1',
+          repoDir: '/etc',
+          worktreePath: '/tmp/wt',
+          branch: 'feature',
+          createBranch: true,
+        },
+      }),
+    );
+
+    const resp = JSON.parse(await waitForMessage(ws));
+    expect(resp.type).toBe('WORKTREE_ADD_RESULT');
+    expect(resp.payload.error).toMatch(/outside allowed workspace roots/);
+  });
+
+  it('WORKTREE_REMOVE_REQUEST: rejects a repoDir outside allowed roots', async () => {
+    const connPromise = waitForConnection(server);
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
+    client.connect();
+
+    const ws = await connPromise;
+    await connectAndSync(ws);
+
+    ws.send(
+      JSON.stringify({
+        type: 'WORKTREE_REMOVE_REQUEST',
+        payload: { requestId: 'wr-1', repoDir: '/etc', worktreePath: '/tmp/wt', force: true },
+      }),
+    );
+
+    const resp = JSON.parse(await waitForMessage(ws));
+    expect(resp.type).toBe('WORKTREE_REMOVE_RESULT');
+    expect(resp.payload.error).toMatch(/outside allowed workspace roots/);
+  });
+
+  it('WORKTREE_MERGE_REQUEST: rejects a repoDir outside allowed roots', async () => {
+    const connPromise = waitForConnection(server);
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
+    client.connect();
+
+    const ws = await connPromise;
+    await connectAndSync(ws);
+
+    ws.send(
+      JSON.stringify({
+        type: 'WORKTREE_MERGE_REQUEST',
+        payload: { requestId: 'wm-1', repoDir: '/etc', worktreePath: '/tmp/wt' },
+      }),
+    );
+
+    const resp = JSON.parse(await waitForMessage(ws));
+    expect(resp.type).toBe('WORKTREE_MERGE_RESULT');
     expect(resp.payload.error).toMatch(/outside allowed workspace roots/);
   });
 

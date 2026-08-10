@@ -1169,6 +1169,7 @@ export class WsClient {
   private async handleFileReadImageRequest(message: FileReadImageRequestMessage): Promise<void> {
     const { requestId, repoDir, filePath, ref, coderWorkspace } = message.payload;
     try {
+      this.assertDaemonRootAllowed(repoDir, coderWorkspace);
       let base64: string;
       if (coderWorkspace) {
         base64 = await this.readCoderImageBase64(coderWorkspace, repoDir, filePath, ref);
@@ -1394,6 +1395,7 @@ export class WsClient {
     const runGit = this.gitRunnerFor(coderWorkspace);
 
     try {
+      this.assertDaemonRootAllowed(repoDir, coderWorkspace);
       // Match by basename: worktree paths are `<repo>/.claude/worktrees/engy-session-<id>`
       // with a unique session id, so the basename uniquely identifies the entry.
       // This sidesteps tilde-vs-absolute differences when the stored path uses `~`
@@ -1430,6 +1432,7 @@ export class WsClient {
     const runGit = this.gitRunnerFor(coderWorkspace);
 
     try {
+      this.assertDaemonRootAllowed(repoDir, coderWorkspace);
       // `branch` and `baseRef` land as bare positionals, where a leading '-' is
       // parsed by git as a flag rather than a ref. The server's BRANCH_RE also
       // rejects that, but every other ref interpolation in the daemon validates
@@ -1467,6 +1470,10 @@ export class WsClient {
     args.push(worktreePath);
 
     try {
+      // repoDir only: git refuses to remove a path that is not one of its own
+      // worktrees, and worktreePath can sit outside the daemon's roots when the
+      // server owns a different ENGY_DIR.
+      this.assertDaemonRootAllowed(repoDir, coderWorkspace);
       await runGit(args);
       this.send({
         type: 'WORKTREE_REMOVE_RESULT',

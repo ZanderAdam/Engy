@@ -97,6 +97,7 @@ Broadcasts are fire-and-forget and must not be awaited.
 | FR-WS-210 | WHEN a WebSocket upgrade for `/ws` or `/ws/terminal-relay` arrives, the system SHALL accept it only IF the peer address is loopback or the configured bind address. IF `ENGY_DAEMON_REMOTE=1` is set, the system SHALL accept any peer address. In all other conditions the system SHALL reject the upgrade with `403` before it creates a socket. |
 | FR-WS-220 | WHEN a WebSocket upgrade for `/ws/terminal` or `/ws/events` arrives without an `Origin` header, the system SHALL reject the upgrade with `403` before creating a socket. |
 | FR-WS-230 | WHEN the daemon opens `/ws` or `/ws/terminal-relay`, the system SHALL resolve the auth token again for that attempt and send it as the `x-engy-token` header, or send no header IF no token is resolved. |
+| FR-WS-240 | IF `ENGY_AUTH_TOKEN` is set to fewer than 16 characters in token mode, THEN the system SHALL refuse to start. |
 
 ## Sources
 
