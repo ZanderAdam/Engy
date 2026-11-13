@@ -46,6 +46,7 @@ import { copyToClipboard } from "@/lib/clipboard";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { stripFrontmatter } from "./frontmatter";
 import { normalizeMarkdown } from "./remark-normalize";
+import { isPlainPrimaryClick } from "./is-plain-click";
 import { useOnServerEvent } from "@/contexts/events-context";
 import { mermaidBlockSpec } from "./mermaid/block";
 import { insertMermaidItem } from "./mermaid/slash-menu";
@@ -268,6 +269,7 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorPro
     if (timerRef.current) {
       clearTimeout(timerRef.current);
       timerRef.current = null;
+      setSaveStatus('idle');
     }
 
     async function loadContent() {
@@ -324,6 +326,7 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorPro
           timerRef.current = null;
         }
         if (!readyRef.current) {
+          setSaveStatus('idle');
           return frontmatterRef.current;
         }
         if (comments) {
@@ -472,6 +475,7 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorPro
           className="relative flex-1 min-w-[280px] overflow-hidden"
           onClickCapture={(event) => {
             if (!onLinkClick || !(event.target instanceof Element)) return;
+            if (!isPlainPrimaryClick(event)) return;
             const href = event.target.closest('a')?.getAttribute('href');
             if (href && onLinkClick(href)) {
               event.preventDefault();
