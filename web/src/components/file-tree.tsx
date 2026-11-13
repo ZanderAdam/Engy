@@ -188,7 +188,6 @@ function ItemActions({
             const openDialog = pendingDialogRef.current;
             if (!openDialog) return;
             pendingDialogRef.current = null;
-            e.preventDefault();
             openDialog();
           }}
         >
