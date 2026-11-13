@@ -153,8 +153,14 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorPro
   const [commentsCollapsed, setCommentsCollapsed] = useState(isMobile);
   const [copied, setCopied] = useState(false);
   const [copiedMarkdown, setCopiedMarkdown] = useState(false);
-  const [showSaved, setShowSaved] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'unsaved' | 'saved'>('idle');
   const savedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const markSaved = useCallback(() => {
+    if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
+    setSaveStatus('saved');
+    savedTimerRef.current = setTimeout(() => setSaveStatus('idle'), 2000);
+  }, []);
   const onSaveRef = useRef(onSave);
   useEffect(() => { onSaveRef.current = onSave; }, [onSave]);
   const onOutlineChangeRef = useRef(onOutlineChange);
@@ -284,6 +290,8 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorPro
     if (!readyRef.current) return;
     emitOutline();
     if (timerRef.current) clearTimeout(timerRef.current);
+    if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
+    setSaveStatus('unsaved');
 
     timerRef.current = setTimeout(async () => {
       if (comments) {
@@ -295,15 +303,16 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorPro
       const markdown = normalizeMarkdown(raw);
 
       const contentHash = simpleHash(markdown);
-      if (contentHash === lastContentHashRef.current) return;
+      if (contentHash === lastContentHashRef.current) {
+        setSaveStatus('idle');
+        return;
+      }
       lastContentHashRef.current = contentHash;
       lastLoadedHashRef.current = contentHash;
       onSaveRef.current(frontmatterRef.current + markdown);
-      if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
-      setShowSaved(true);
-      savedTimerRef.current = setTimeout(() => setShowSaved(false), 2000);
+      markSaved();
     }, AUTOSAVE_DELAY_MS);
-  }, [editor, comments, threadStore, emitOutline]);
+  }, [editor, comments, threadStore, emitOutline, markSaved]);
 
   useImperativeHandle(
     handleRef,
@@ -330,6 +339,9 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorPro
           lastContentHashRef.current = contentHash;
           lastLoadedHashRef.current = contentHash;
           onSaveRef.current(full);
+          markSaved();
+        } else {
+          setSaveStatus('idle');
         }
         return full;
       },
@@ -340,7 +352,7 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorPro
         el?.scrollIntoView({ block: 'start', behavior: 'smooth' });
       },
     }),
-    [editor, comments, threadStore],
+    [editor, comments, threadStore, markSaved],
   );
 
   const getCurrentMarkdown = useCallback(() => {
@@ -470,9 +482,12 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorPro
           <div className="h-full overflow-y-auto">
             <BlockNoteViewEditor />
           </div>
-          {showSaved && (
-            <span className="absolute bottom-3 right-3 text-xs text-muted-foreground/70 animate-in fade-in duration-200">
-              Saved
+          {saveStatus !== 'idle' && (
+            <span
+              role="status"
+              className="absolute bottom-3 right-3 text-xs text-muted-foreground/70 animate-in fade-in duration-200"
+            >
+              {saveStatus === 'unsaved' ? 'Unsaved changes' : 'Saved'}
             </span>
           )}
           <TooltipProvider delayDuration={300}>
