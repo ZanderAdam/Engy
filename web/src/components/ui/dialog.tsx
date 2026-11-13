@@ -8,29 +8,32 @@ import { Button } from "@/components/ui/button"
 import { RiCloseLine } from "@remixicon/react"
 
 interface OpenerContextValue {
-  openerRef: React.RefObject<HTMLElement | null>
+  opener: HTMLElement | null
   modal: boolean
 }
 
 const OpenerContext = React.createContext<OpenerContextValue | null>(null)
 
+function activeElementOrNull(): HTMLElement | null {
+  if (typeof document === "undefined") return null
+  return document.activeElement instanceof HTMLElement ? document.activeElement : null
+}
+
 function Dialog({
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Root>) {
-  const openerRef = React.useRef<HTMLElement | null>(null)
-  const wasOpenRef = React.useRef(false)
+  const isOpen = !!props.open
+  const [wasOpen, setWasOpen] = React.useState(false)
+  const [opener, setOpener] = React.useState<HTMLElement | null>(null)
 
   // Read during render: autofocus inside the content moves focus before any effect runs
-  if (props.open && !wasOpenRef.current) {
-    openerRef.current =
-      typeof document !== "undefined" && document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null
+  if (isOpen !== wasOpen) {
+    setWasOpen(isOpen)
+    if (isOpen) setOpener(activeElementOrNull())
   }
-  wasOpenRef.current = !!props.open
 
   return (
-    <OpenerContext.Provider value={{ openerRef, modal: props.modal !== false }}>
+    <OpenerContext.Provider value={{ opener, modal: props.modal !== false }}>
       <DialogPrimitive.Root data-slot="dialog" {...props} />
     </OpenerContext.Provider>
   )
@@ -79,7 +82,7 @@ function DialogContent({
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
 }) {
-  const opener = React.useContext(OpenerContext)
+  const openerContext = React.useContext(OpenerContext)
 
   return (
     <DialogPortal>
@@ -92,9 +95,8 @@ function DialogContent({
         )}
         onCloseAutoFocus={(event) => {
           onCloseAutoFocus?.(event)
-          const target = opener?.openerRef.current
-          if (opener) opener.openerRef.current = null
-          if (!opener?.modal) return
+          const target = openerContext?.opener
+          if (!openerContext?.modal) return
           if (event.defaultPrevented || !target?.isConnected || target === document.body) return
           event.preventDefault()
           target.focus()
