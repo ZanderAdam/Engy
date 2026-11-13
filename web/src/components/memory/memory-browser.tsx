@@ -284,6 +284,7 @@ function ReviewCandidatesList({
           fleeting={promoteTarget}
           workspaceSlug={workspaceSlug}
           repos={repos}
+          onPromoted={(id) => onSelect({ id, kind: 'permanent' })}
         />
       )}
     </>

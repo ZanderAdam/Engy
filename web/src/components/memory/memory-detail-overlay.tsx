@@ -11,6 +11,7 @@ interface MemoryDetailOverlayProps {
   workspaceSlug: string;
   repos: string[];
   onClose: () => void;
+  onPromoted: (permanentId: number) => void;
 }
 
 // Docked to the center pane's right edge over the graph; PermanentDetail /
@@ -21,6 +22,7 @@ export function MemoryDetailOverlay({
   workspaceSlug,
   repos,
   onClose,
+  onPromoted,
 }: MemoryDetailOverlayProps) {
   return (
     <TooltipProvider>
@@ -46,6 +48,7 @@ export function MemoryDetailOverlay({
             workspaceSlug={workspaceSlug}
             repos={repos}
             onDeleted={onClose}
+            onPromoted={onPromoted}
           />
         </div>
       </div>

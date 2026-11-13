@@ -68,6 +68,7 @@ export function PromoteDialog({
     onSuccess: async (result) => {
       await utils.memory.list.invalidate();
       await utils.memory.reviewCandidates.invalidate();
+      toast.success('Promoted to permanent memory');
       onPromoted?.(result.id);
       onOpenChange(false);
       resetState();

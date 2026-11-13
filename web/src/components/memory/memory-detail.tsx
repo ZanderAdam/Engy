@@ -38,6 +38,7 @@ interface MemoryDetailProps {
   workspaceSlug: string;
   repos?: string[];
   onDeleted?: () => void;
+  onPromoted?: (permanentId: number) => void;
 }
 
 function MetaChip({ label, value }: { label: string; value: string }) {
@@ -315,11 +316,13 @@ function FleetingDetail({
   workspaceSlug,
   repos,
   onLeftView,
+  onPromoted,
 }: {
   fleeting: FleetingRecord;
   workspaceSlug: string;
   repos: string[];
   onLeftView?: () => void;
+  onPromoted?: (permanentId: number) => void;
 }) {
   const utils = trpc.useUtils();
   const [promoteOpen, setPromoteOpen] = useState(false);
@@ -458,6 +461,7 @@ function FleetingDetail({
           <PromoteDialog
             open={promoteOpen}
             onOpenChange={setPromoteOpen}
+            onPromoted={onPromoted}
             fleeting={fleeting}
             workspaceSlug={workspaceSlug}
             repos={repos}
@@ -500,11 +504,13 @@ function FleetingDetailById({
   workspaceSlug,
   repos,
   onLeftView,
+  onPromoted,
 }: {
   id: number;
   workspaceSlug: string;
   repos: string[];
   onLeftView?: () => void;
+  onPromoted?: (permanentId: number) => void;
 }) {
   const pendingQuery = trpc.memory.reviewCandidates.useQuery({
     workspaceSlug,
@@ -527,6 +533,7 @@ function FleetingDetailById({
         workspaceSlug={workspaceSlug}
         repos={repos}
         onLeftView={onLeftView}
+        onPromoted={onPromoted}
       />
     );
   }
@@ -552,6 +559,7 @@ export function MemoryDetail({
   workspaceSlug,
   repos = [],
   onDeleted,
+  onPromoted,
 }: MemoryDetailProps) {
   if (selection.kind === 'permanent') {
     return (
@@ -566,6 +574,7 @@ export function MemoryDetail({
         workspaceSlug={workspaceSlug}
         repos={repos}
         onLeftView={onDeleted}
+        onPromoted={onPromoted}
       />
     );
   }
@@ -576,6 +585,7 @@ export function MemoryDetail({
       workspaceSlug={workspaceSlug}
       repos={repos}
       onLeftView={onDeleted}
+      onPromoted={onPromoted}
     />
   );
 }

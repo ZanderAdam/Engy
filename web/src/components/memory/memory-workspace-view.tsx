@@ -116,6 +116,7 @@ export function MemoryWorkspaceView({
                 workspaceSlug={workspaceSlug}
                 repos={repos}
                 onClose={() => setSelected(null)}
+                onPromoted={(id) => setSelected({ id, kind: 'permanent' })}
               />
             )}
           </div>
