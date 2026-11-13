@@ -9,6 +9,11 @@ import {
 import { trpc } from "@/lib/trpc";
 import { useWatchPaths } from "@/contexts/events-context";
 import { ViewToggle, type TaskView } from "@/components/projects/task-views/view-toggle";
+import {
+  resolveTaskView,
+  setStoredTaskView,
+  useStoredTaskView,
+} from "@/components/projects/task-views/use-task-view";
 import { DependencyGraph } from "@/components/projects/task-views/dependency-graph";
 import { KanbanBoard } from "@/components/projects/task-views/kanban-board";
 import { EisenhowerMatrix } from "@/components/projects/task-views/eisenhower-matrix";
@@ -38,8 +43,8 @@ export default function ProjectTasksPage() {
   const nav = useVirtualNavigate();
   const searchParams = useVirtualSearchParams();
 
-  const viewParam = searchParams.get("view") as TaskView | null;
-  const currentView = viewParam ?? "kanban";
+  const storedView = useStoredTaskView();
+  const currentView = resolveTaskView(searchParams.get("view"), storedView);
 
   const { data: workspace } = trpc.workspace.get.useQuery({ slug: params.workspace });
   const { data: project } = trpc.project.getBySlug.useQuery(
@@ -123,6 +128,7 @@ export default function ProjectTasksPage() {
   }
 
   function handleViewChange(view: TaskView) {
+    setStoredTaskView(view);
     replaceParams((p) => p.set("view", view));
   }
 
