@@ -10,10 +10,11 @@ import { fileKind } from '@/lib/file-types';
 import { useOnFileChange, useWatchPaths } from '@/contexts/events-context';
 import { useDocDock } from './doc-dock-context';
 import { usePanelOutline } from './use-panel-outline';
+import { resolveDocLink } from './resolve-doc-link';
 import type { DocPanelParams } from './types';
 
 export function WorkspaceDocDockPanel({ params, api }: IDockviewPanelProps<DocPanelParams>) {
-  const { scope, repos } = useDocDock();
+  const { scope, repos, openDoc } = useDocDock();
   const { editorRef, onOutlineChange } = usePanelOutline(api);
   const { workspaceSlug, rootDir } = scope;
   const filePath = params.tab.filePath;
@@ -83,6 +84,16 @@ export function WorkspaceDocDockPanel({ params, api }: IDockviewPanelProps<DocPa
     utils.dir.read.invalidate({ dirPath: rootDir, filePath });
   }, [utils, rootDir, filePath]);
 
+  const handleLinkClick = useCallback(
+    (href: string) => {
+      const target = resolveDocLink(filePath, href);
+      if (!target) return false;
+      openDoc(target);
+      return true;
+    },
+    [filePath, openDoc],
+  );
+
   const fileName = filePath.split('/').pop() ?? filePath;
 
   return (
@@ -106,6 +117,7 @@ export function WorkspaceDocDockPanel({ params, api }: IDockviewPanelProps<DocPa
         mentionDirs={repos.length > 0 ? repos : undefined}
         onOutlineChange={onOutlineChange}
         onRefresh={handleRefresh}
+        onLinkClick={handleLinkClick}
       />
     </FileContentPreview>
   );

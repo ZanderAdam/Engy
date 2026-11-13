@@ -113,6 +113,8 @@ interface DocumentEditorProps {
   onOutlineChange?: (headings: OutlineHeading[]) => void;
   /** Reload the document from its source (e.g. re-read the file from disk). */
   onRefresh?: () => void;
+  /** Called with a clicked link's raw href. Return true when handled to skip the browser default. */
+  onLinkClick?: (href: string) => boolean;
 }
 
 /** Imperative handle for DocumentEditor. Callers hold a ref to flush pending saves. */
@@ -139,6 +141,7 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorPro
   mentionDirs,
   onOutlineChange,
   onRefresh,
+  onLinkClick,
 }, handleRef) {
   const { resolvedTheme } = useTheme();
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -453,7 +456,17 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorPro
         }}
       />
       <div className="relative flex w-full h-full overflow-hidden">
-        <div className="relative flex-1 min-w-[280px] overflow-hidden">
+        <div
+          className="relative flex-1 min-w-[280px] overflow-hidden"
+          onClickCapture={(event) => {
+            if (!onLinkClick || !(event.target instanceof Element)) return;
+            const href = event.target.closest('a')?.getAttribute('href');
+            if (href && onLinkClick(href)) {
+              event.preventDefault();
+              event.stopPropagation();
+            }
+          }}
+        >
           <div className="h-full overflow-y-auto">
             <BlockNoteViewEditor />
           </div>
