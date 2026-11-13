@@ -114,6 +114,11 @@ function ItemActions({
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const [renameName, setRenameName] = useState('');
+  const pendingDialogRef = useRef<(() => void) | null>(null);
+
+  function openAfterMenuCloses(open: () => void) {
+    pendingDialogRef.current = open;
+  }
 
   const hasCreateActions = type === 'dir' && (!!onCreateFile || !!onCreateDir);
 
@@ -132,14 +137,18 @@ function ItemActions({
   }
 
   function openCreate(m: 'file' | 'folder') {
-    setCreateMode(m);
-    setCreateName('');
-    setCreateOpen(true);
+    openAfterMenuCloses(() => {
+      setCreateMode(m);
+      setCreateName('');
+      setCreateOpen(true);
+    });
   }
 
   function openRename() {
-    setRenameName(itemName);
-    setRenameOpen(true);
+    openAfterMenuCloses(() => {
+      setRenameName(itemName);
+      setRenameOpen(true);
+    });
   }
 
   function handleRenameSubmit() {
@@ -172,7 +181,17 @@ function ItemActions({
             )}
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
+        <DropdownMenuContent
+          align="end"
+          onClick={(e) => e.stopPropagation()}
+          onCloseAutoFocus={(e) => {
+            const openDialog = pendingDialogRef.current;
+            if (!openDialog) return;
+            pendingDialogRef.current = null;
+            e.preventDefault();
+            openDialog();
+          }}
+        >
           {type === 'dir' && onCreateFile && (
             <DropdownMenuItem onClick={() => openCreate('file')}>
               <RiFileAddLine className="size-4" />
@@ -285,6 +304,7 @@ function ItemActions({
               <Input
                 autoFocus
                 value={renameName}
+                onFocus={(e) => e.target.select()}
                 onChange={(e) => setRenameName(e.target.value)}
                 placeholder={itemName}
                 className="h-8 text-sm"
