@@ -252,7 +252,7 @@ function ActiveTaskSelectionBar({
 
 interface TaskPageDialogsProps {
   controller: TaskPageController;
-  milestones: Array<{ ref: string; title: string }>;
+  milestones: Array<{ ref: string; title: string; num: number }>;
   /** Project the create-task dialog targets. */
   createProjectId: number;
 }

@@ -94,6 +94,9 @@ export function MilestoneForm({
           </div>
 
           <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
             <Button type="submit" disabled={!title.trim() || createMilestone.isPending}>
               Create
             </Button>
