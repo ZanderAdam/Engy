@@ -93,6 +93,11 @@ function assertDefaultAgentActive(
   }
 }
 
+function describeCreateFailure(result: { path: string; error?: string }): string {
+  if (result.error?.includes('EACCES')) return `No permission to create ${result.path}`;
+  return `Failed to create ${result.path} (${result.error})`;
+}
+
 async function validatePathsOrCreateMissing(
   paths: string[],
   createMissingDirs: boolean | undefined,
@@ -116,7 +121,7 @@ async function validatePathsOrCreateMissing(
       if (failed.length > 0) {
         throw new TRPCError({
           code: 'BAD_REQUEST',
-          message: `Failed to create: ${failed.map((r) => `${r.path} (${r.error})`).join(', ')}`,
+          message: failed.map(describeCreateFailure).join('; '),
         });
       }
     }

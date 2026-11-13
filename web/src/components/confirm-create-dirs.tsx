@@ -100,7 +100,7 @@ export function ConfirmCreateDirsDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Create missing directories?</AlertDialogTitle>
           <AlertDialogDescription>
-            The following directories don&apos;t exist and will be created:
+            These paths don&apos;t exist yet. They will be created as empty folders (not git repositories):
           </AlertDialogDescription>
         </AlertDialogHeader>
         <ul className="flex flex-col gap-1">

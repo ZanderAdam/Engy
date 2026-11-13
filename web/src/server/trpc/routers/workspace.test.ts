@@ -982,6 +982,36 @@ describe('workspace router', () => {
         });
       });
 
+      it('should report a friendly message when directory creation is denied', async () => {
+        const daemon = attachMockDaemon();
+        const createPromise = caller.workspace.create({
+          name: 'Denied Dirs WS',
+          repos: ['/nonexistent/path'],
+          createMissingDirs: true,
+        });
+        const rejection = expect(createPromise).rejects.toThrow(
+          'No permission to create /nonexistent/path',
+        );
+
+        await vi.waitFor(() =>
+          expect(findRequestOfType(daemon, 'VALIDATE_PATHS_REQUEST')).toBeDefined(),
+        );
+        resolveValidationRequest(daemon, [{ path: '/nonexistent/path', exists: false }]);
+
+        await vi.waitFor(() =>
+          expect(findRequestOfType(daemon, 'CREATE_DIR_REQUEST')).toBeDefined(),
+        );
+        resolveCreateDirRequest(daemon, [
+          {
+            path: '/nonexistent/path',
+            success: false,
+            error: "EACCES: permission denied, mkdir '/nonexistent'",
+          },
+        ]);
+
+        await rejection;
+      });
+
       it('[FR-WORKSPACE-024] should deduplicate missing paths before creating', async () => {
         const daemon = attachMockDaemon();
         const createPromise = caller.workspace.create({
@@ -1075,7 +1105,7 @@ describe('workspace router', () => {
           expect(findRequestOfType(daemon, 'CREATE_DIR_REQUEST')).toBeDefined(),
         );
         resolveCreateDirRequest(daemon, [
-          { path: '/unwritable/path', success: false, error: 'EACCES' },
+          { path: '/unwritable/path', success: false, error: 'ENOSPC' },
         ]);
 
         await expect(updatePromise).rejects.toThrow('Failed to create');

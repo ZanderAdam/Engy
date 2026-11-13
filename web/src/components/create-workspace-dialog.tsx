@@ -115,14 +115,23 @@ export function CreateWorkspaceDialog() {
                 id="workspace-docs-dir"
                 variant="dropdown"
                 value={docsDir}
-                onChange={setDocsDir}
+                onChange={(value) => {
+                  setDocsDir(value);
+                  setError(null);
+                }}
                 placeholder="/path/to/docs"
               />
               <p className="text-xs text-muted-foreground">
                 Custom path for workspace files. Defaults to Engy data directory.
               </p>
             </div>
-            <RepoPathsField repos={repos} onChange={setRepos} />
+            <RepoPathsField
+              repos={repos}
+              onChange={(value) => {
+                setRepos(value);
+                setError(null);
+              }}
+            />
             {error && <p className="text-xs text-destructive">{error}</p>}
           </div>
           <DialogFooter>

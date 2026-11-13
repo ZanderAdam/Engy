@@ -173,7 +173,7 @@ export function DirPathInput({
         </div>
       )}
       {isNotFound && (
-        <p className="px-3 py-3 text-xs text-destructive">Directory not found</p>
+        <p className="px-3 py-3 text-xs text-destructive">Directory does not exist yet</p>
       )}
       {!isLoading && !isError && filteredDirs.length === 0 && (
         <p className="px-3 py-3 text-xs text-muted-foreground">No matches</p>
