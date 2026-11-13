@@ -24,6 +24,7 @@ import {
   collapseToFreshTab,
   computeInitialTabs,
   deriveDefaultTitle,
+  deriveDocumentTitle,
   deriveTabTitle,
   findReusableProjectTab,
   loadPersisted,
@@ -113,7 +114,7 @@ function TabShellClient({ initialUrlPath }: TabShellClientProps) {
     if (typeof window === 'undefined') return;
 
     const target = activeTab.virtualPath;
-    document.title = `engy:${deriveDefaultTitle(target)}`;
+    document.title = deriveDocumentTitle(target);
 
     const key = `${activeTab.id}::${target}`;
     if (lastWrittenRef.current === key) return;

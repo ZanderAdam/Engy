@@ -6,6 +6,7 @@ import {
   computeInitialTabs,
   dedupeProjectTabs,
   deriveDefaultTitle,
+  deriveDocumentTitle,
   findReusableProjectTab,
   navigateOrReuseTab,
   projectTabKey,
@@ -378,6 +379,34 @@ describe('tab-state dedup', () => {
   describe('deriveDefaultTitle', () => {
     it('should capitalise the inbox tab title', () => {
       expect(deriveDefaultTitle('/inbox')).toBe('Inbox');
+    });
+  });
+
+  describe('deriveDocumentTitle', () => {
+    it('should return the app name for home', () => {
+      expect(deriveDocumentTitle('/')).toBe('Engy');
+    });
+
+    it('should capitalise the inbox', () => {
+      expect(deriveDocumentTitle('/inbox')).toBe('Inbox · Engy');
+    });
+
+    it('should put the section first on workspace routes', () => {
+      expect(deriveDocumentTitle('/w/calc/tasks')).toBe('Tasks · calc · Engy');
+    });
+
+    it('should show the workspace alone on the overview', () => {
+      expect(deriveDocumentTitle('/w/calc')).toBe('calc · Engy');
+    });
+
+    it('should include project and worktree on project routes', () => {
+      expect(deriveDocumentTitle('/w/calc/projects/api/docs?wt=feat')).toBe(
+        'Docs · api (feat) · calc · Engy',
+      );
+    });
+
+    it('should name the directory on the open route', () => {
+      expect(deriveDocumentTitle('/open?path=%2Fhome%2Fme%2Frepo')).toBe('repo · Open · Engy');
     });
   });
 });

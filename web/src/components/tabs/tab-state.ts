@@ -104,6 +104,26 @@ export function deriveDefaultTitle(virtualPath: string): string {
   return worktree ? `${base} (${worktree})` : base;
 }
 
+export function deriveDocumentTitle(virtualPath: string): string {
+  const { workspace, project, section } = parseVirtualPath(virtualPath);
+  if (!workspace) {
+    if (section === 'open') {
+      const [dirName] = deriveTitleSegments(virtualPath).slice(1);
+      return dirName ? `${dirName} · Open · Engy` : 'Open · Engy';
+    }
+    if (section === 'inbox') return 'Inbox · Engy';
+    return 'Engy';
+  }
+  const parts: string[] = [];
+  if (section) parts.push(section.charAt(0).toUpperCase() + section.slice(1));
+  if (project) {
+    const wt = searchParam(virtualPath, 'wt');
+    parts.push(wt ? `${project} (${wt})` : project);
+  }
+  parts.push(workspace, 'Engy');
+  return parts.join(' · ');
+}
+
 function searchParam(virtualPath: string, name: string): string | null {
   const idx = virtualPath.indexOf('?');
   if (idx < 0) return null;
