@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react';
 import { RiDeleteBinLine } from '@remixicon/react';
 import { trpc } from '@/lib/trpc';
+import { useScrollIntoView } from '@/hooks/use-scroll-into-view';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -125,6 +126,7 @@ export function EditWorkspaceDialog({
     coerceAgentTypeId(workspace.defaultAgentType),
   );
   const [error, setError] = useState<string | null>(null);
+  const errorRef = useScrollIntoView<HTMLParagraphElement>(error);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const containerDataRef = useRef<ContainerSettingsData>({
     containerEnabled: workspace.containerEnabled ?? false,
@@ -480,7 +482,11 @@ export function EditWorkspaceDialog({
             </TabsContent>
           </Tabs>
 
-          {error && <p className="text-xs text-destructive">{error}</p>}
+          {error && (
+            <p ref={errorRef} role="alert" className="text-xs text-destructive">
+              {error}
+            </p>
+          )}
           <div className="flex items-center justify-between pt-4">
             <Button
               type="button"
