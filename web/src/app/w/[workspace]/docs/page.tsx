@@ -86,6 +86,7 @@ export default function WorkspaceDocsPage() {
           outline={outline}
           renderFiles={(headerExtra) => (
             <DocsSectionTree
+              workspaceSlug={params.workspace}
               rootDir={resolvedDir}
               selectedFile={activeFile}
               onSelectFile={onSelectFile}

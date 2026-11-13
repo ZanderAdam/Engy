@@ -26,6 +26,8 @@ import {
   RiImageLine,
 } from '@remixicon/react';
 import { fileKind } from '@/lib/file-types';
+import { useOnFileChange, useWatchPaths } from '@/contexts/events-context';
+import { isPathInside, withMarkdownExtension } from '@/components/docs/new-doc-name';
 
 type FileEntry = { path: string; mtime: number };
 
@@ -86,12 +88,18 @@ function trieToTreeItems(
   return [...dirItems, ...fileItems];
 }
 
-function useDocsSectionQuery(sectionDir: string, sectionPrefix: string) {
+function useDocsSectionQuery(workspaceSlug: string, sectionDir: string, sectionPrefix: string) {
   const utils = trpc.useUtils();
   const { data, isLoading, error } = trpc.dir.listFiles.useQuery(
     { dirPath: sectionDir },
     { retry: false },
   );
+
+  useWatchPaths(workspaceSlug, [sectionDir]);
+  useOnFileChange((changedPath, eventType) => {
+    if (eventType === 'change' || !isPathInside(sectionDir, changedPath)) return;
+    utils.dir.listFiles.invalidate({ dirPath: sectionDir });
+  });
   const writeMutation = trpc.dir.write.useMutation({
     onSuccess: () => utils.dir.listFiles.invalidate({ dirPath: sectionDir }),
   });
@@ -125,8 +133,7 @@ function NewDocButton({
   function handleSubmit() {
     const trimmed = name.trim();
     if (!trimmed) return;
-    const finalName = trimmed.endsWith('.md') ? trimmed : `${trimmed}.md`;
-    onCreateFile(finalName);
+    onCreateFile(withMarkdownExtension(trimmed));
     setOpen(false);
     setName('');
   }
@@ -160,9 +167,13 @@ function NewDocButton({
               autoFocus
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="filename.md"
+              placeholder="folder/name"
               className="h-8 text-sm"
             />
+            <p className="mt-1.5 text-xs text-muted-foreground">
+              Saved as {name.trim() ? withMarkdownExtension(name.trim()) : 'name.md'}. Use / to
+              create it in a folder.
+            </p>
             <DialogFooter className="mt-3">
               <Button type="button" variant="outline" size="sm" onClick={() => setOpen(false)}>
                 Cancel
@@ -179,6 +190,7 @@ function NewDocButton({
 }
 
 function DocsSectionPanel({
+  workspaceSlug,
   rootDir,
   section,
   label,
@@ -186,6 +198,7 @@ function DocsSectionPanel({
   onSelectFile,
   defaultOpen,
 }: {
+  workspaceSlug: string;
   rootDir: string;
   section: 'system' | 'docs';
   label: string;
@@ -195,7 +208,11 @@ function DocsSectionPanel({
 }) {
   const [open, setOpen] = useState(defaultOpen ?? true);
   const sectionDir = `${rootDir}/${section}`;
-  const { data, isLoading, error, createFile } = useDocsSectionQuery(sectionDir, section);
+  const { data, isLoading, error, createFile } = useDocsSectionQuery(
+    workspaceSlug,
+    sectionDir,
+    section,
+  );
 
   const treeData: TreeDataItem[] = useMemo(() => {
     if (!data) return [];
@@ -264,11 +281,13 @@ function DocsSectionPanel({
 }
 
 export function DocsSectionTree({
+  workspaceSlug,
   rootDir,
   selectedFile,
   onSelectFile,
   headerExtra,
 }: {
+  workspaceSlug: string;
   rootDir: string;
   selectedFile: string | null;
   onSelectFile: (relPath: string) => void;
@@ -284,6 +303,7 @@ export function DocsSectionTree({
       </div>
       <ScrollArea className="flex-1 min-h-0 [&>[data-slot=scroll-area-viewport]>div]:!block">
         <DocsSectionPanel
+          workspaceSlug={workspaceSlug}
           rootDir={rootDir}
           section="system"
           label="System Docs"
@@ -292,6 +312,7 @@ export function DocsSectionTree({
           defaultOpen
         />
         <DocsSectionPanel
+          workspaceSlug={workspaceSlug}
           rootDir={rootDir}
           section="docs"
           label="Shared Docs"
