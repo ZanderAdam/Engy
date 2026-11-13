@@ -5,6 +5,10 @@ export interface LoadedDir {
   files: { name: string; mtime: number }[];
 }
 
+export function hideGitDir(listing: LoadedDir): LoadedDir {
+  return { ...listing, dirs: listing.dirs.filter((dir) => dir !== '.git') };
+}
+
 export function joinRel(relDir: string, name: string): string {
   return relDir ? `${relDir}/${name}` : name;
 }

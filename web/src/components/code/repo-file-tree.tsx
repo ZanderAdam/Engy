@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { FileTree } from '@/components/file-tree';
 import {
   flattenLoadedDirs,
+  hideGitDir,
   joinRel,
   parentRelDir,
   pruneLoadedDirs,
@@ -47,7 +48,7 @@ export function RepoFileTree({
       const result = await trpcUtils.file.listDir.fetch({
         dirPath: relDir ? `${rootDir}/${relDir}` : rootDir,
       });
-      setLoaded((prev) => new Map(prev).set(relDir, result));
+      setLoaded((prev) => new Map(prev).set(relDir, hideGitDir(result)));
     },
     [trpcUtils, rootDir],
   );

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   flattenLoadedDirs,
+  hideGitDir,
   joinRel,
   parentRelDir,
   pruneLoadedDirs,
@@ -82,6 +83,21 @@ describe('repo file tree helpers', () => {
     it('should leave the map unchanged when the path is not loaded', () => {
       const loaded = new Map<string, LoadedDir>([['', { dirs: [], files: [] }]]);
       expect([...pruneLoadedDirs(loaded, 'missing').keys()]).toEqual(['']);
+    });
+  });
+
+  describe('hideGitDir', () => {
+    it('should remove the .git directory from a listing', () => {
+      const listing: LoadedDir = { dirs: ['.claude', '.git', 'src'], files: [] };
+      expect(hideGitDir(listing).dirs).toEqual(['.claude', 'src']);
+    });
+
+    it('should keep files and other dirs untouched', () => {
+      const listing: LoadedDir = {
+        dirs: ['src'],
+        files: [{ name: '.gitignore', mtime: 1 }],
+      };
+      expect(hideGitDir(listing)).toEqual(listing);
     });
   });
 });
