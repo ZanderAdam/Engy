@@ -388,7 +388,7 @@ const TreeNode = ({
                             {triggerContent}
                         </AccordionPrimitive.Trigger>
                         <div
-                            className="shrink-0 hidden group-hover:block has-[[data-state=open]]:block"
+                            className="shrink-0 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto has-[[data-state=open]]:opacity-100 has-[[data-state=open]]:pointer-events-auto"
                             onClick={(e) => e.stopPropagation()}
                         >
                             {item.actions}
@@ -610,8 +610,8 @@ const TreeActions = ({
     return (
         <div
             className={cn(
-                isSelected ? 'block' : 'hidden',
-                'absolute right-3 group-hover:block has-[[data-state=open]]:block'
+                isSelected ? 'opacity-100' : 'opacity-0 pointer-events-none',
+                'absolute right-3 group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto has-[[data-state=open]]:opacity-100 has-[[data-state=open]]:pointer-events-auto'
             )}
         >
             {children}
