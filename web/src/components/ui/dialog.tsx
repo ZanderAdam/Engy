@@ -7,7 +7,12 @@ import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { RiCloseLine } from "@remixicon/react"
 
-const OpenerContext = React.createContext<React.RefObject<HTMLElement | null> | null>(null)
+interface OpenerContextValue {
+  openerRef: React.RefObject<HTMLElement | null>
+  modal: boolean
+}
+
+const OpenerContext = React.createContext<OpenerContextValue | null>(null)
 
 function Dialog({
   ...props
@@ -25,7 +30,7 @@ function Dialog({
   wasOpenRef.current = !!props.open
 
   return (
-    <OpenerContext.Provider value={openerRef}>
+    <OpenerContext.Provider value={{ openerRef, modal: props.modal !== false }}>
       <DialogPrimitive.Root data-slot="dialog" {...props} />
     </OpenerContext.Provider>
   )
@@ -74,7 +79,7 @@ function DialogContent({
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
 }) {
-  const openerRef = React.useContext(OpenerContext)
+  const opener = React.useContext(OpenerContext)
 
   return (
     <DialogPortal>
@@ -87,11 +92,12 @@ function DialogContent({
         )}
         onCloseAutoFocus={(event) => {
           onCloseAutoFocus?.(event)
-          const opener = openerRef?.current
-          if (openerRef) openerRef.current = null
-          if (event.defaultPrevented || !opener?.isConnected || opener === document.body) return
+          const target = opener?.openerRef.current
+          if (opener) opener.openerRef.current = null
+          if (!opener?.modal) return
+          if (event.defaultPrevented || !target?.isConnected || target === document.body) return
           event.preventDefault()
-          opener.focus()
+          target.focus()
         }}
         {...props}
       >
