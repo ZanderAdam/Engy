@@ -50,9 +50,7 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
   }
 
   if (!workspace || !project) {
-    return (
-      <PageSkeleton label="Loading project" />
-    );
+    return <PageSkeleton label="Loading project" />;
   }
 
   const basePath = `/w/${params.workspace}/projects/${params.project}`;

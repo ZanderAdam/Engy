@@ -15,7 +15,7 @@ export function resolveTaskView(urlView: string | null, storedView: TaskView): T
 }
 
 const storedTaskView = createPersistentValue<TaskView>('engy:task-view:v1', 'kanban', {
-  parse: (raw) => parseTaskView(raw),
+  parse: parseTaskView,
   serialize: (view) => view,
 });
 

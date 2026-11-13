@@ -562,9 +562,7 @@ export default function WorkspaceLayout({ children }: { children: React.ReactNod
   }, [extraDropdownGroups, resumeGroup, worktreeGroup]);
 
   if (isLoading) {
-    return (
-      <PageSkeleton label="Loading workspace" />
-    );
+    return <PageSkeleton label="Loading workspace" />;
   }
 
   if (error || !workspace) {
