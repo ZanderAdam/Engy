@@ -4,7 +4,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { useVirtualNavigate } from '@/components/tabs/tab-context';
 import { trpc } from '@/lib/trpc';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { DirPathInput } from '@/components/dir-path-input';
 
@@ -57,6 +63,10 @@ export function OpenDirDialog({ open, onOpenChange }: OpenDirDialogProps) {
       <DialogContent className="flex flex-col gap-3 p-4 sm:max-w-sm">
         <DialogHeader>
           <DialogTitle>Open Directory</DialogTitle>
+          <DialogDescription>
+            Open any local folder in a tab to browse its files and diffs, or run a terminal there.
+            No workspace is created.
+          </DialogDescription>
         </DialogHeader>
 
         <DirPathInput

@@ -9,7 +9,7 @@ import { TerminalManager } from '@/components/terminal/terminal-manager';
 import type { TerminalScope } from '@/components/terminal/types';
 import { DirFileTree, DirFileEditor, DirEmptyState } from '@/components/dir-browser';
 import { DirDiffPanel } from '@/components/diff/dir-diff-panel';
-import { RiFolderOpenLine } from '@remixicon/react';
+import { NoDirectoryState } from '@/components/open-dir/no-directory-state';
 import { trpc } from '@/lib/trpc';
 import { cn } from '@/lib/utils';
 
@@ -40,15 +40,7 @@ function OpenPageOuter() {
   const dirPath = searchParams.get('path') ?? '';
 
   if (!dirPath) {
-    return (
-      <div className="flex flex-1 min-h-0 flex-col items-center justify-center gap-3">
-        <RiFolderOpenLine className="size-10 text-muted-foreground/50" />
-        <p className="text-sm text-muted-foreground">No directory selected.</p>
-        <p className="text-xs text-muted-foreground">
-          Go back to the home page and open a directory.
-        </p>
-      </div>
-    );
+    return <NoDirectoryState />;
   }
 
   return <OpenPageInner key={dirPath} dirPath={dirPath} />;
