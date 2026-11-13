@@ -1,4 +1,4 @@
-export type DepRow = { taskId: number; blockerTaskId: number };
+type DepRow = { taskId: number; blockerTaskId: number };
 
 export function buildAdjMap(deps: DepRow[]): Map<number, number[]> {
   const map = new Map<number, number[]>();
