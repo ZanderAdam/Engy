@@ -7,10 +7,28 @@ import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { RiCloseLine } from "@remixicon/react"
 
+const OpenerContext = React.createContext<React.RefObject<HTMLElement | null> | null>(null)
+
 function Dialog({
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Root>) {
-  return <DialogPrimitive.Root data-slot="dialog" {...props} />
+  const openerRef = React.useRef<HTMLElement | null>(null)
+  const wasOpenRef = React.useRef(false)
+
+  // Read during render: autofocus inside the content moves focus before any effect runs
+  if (props.open && !wasOpenRef.current) {
+    openerRef.current =
+      typeof document !== "undefined" && document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null
+  }
+  wasOpenRef.current = !!props.open
+
+  return (
+    <OpenerContext.Provider value={openerRef}>
+      <DialogPrimitive.Root data-slot="dialog" {...props} />
+    </OpenerContext.Provider>
+  )
 }
 
 function DialogTrigger({
@@ -51,10 +69,13 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  onCloseAutoFocus,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
 }) {
+  const openerRef = React.useContext(OpenerContext)
+
   return (
     <DialogPortal>
       <DialogOverlay />
@@ -64,6 +85,14 @@ function DialogContent({
           "bg-background data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 data-closed:zoom-out-95 data-open:zoom-in-95 ring-foreground/10 fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-none p-4 text-xs/relaxed ring-1 duration-100 outline-none sm:max-w-sm",
           className
         )}
+        onCloseAutoFocus={(event) => {
+          onCloseAutoFocus?.(event)
+          const opener = openerRef?.current
+          if (openerRef) openerRef.current = null
+          if (event.defaultPrevented || !opener?.isConnected || opener === document.body) return
+          event.preventDefault()
+          opener.focus()
+        }}
         {...props}
       >
         {children}
