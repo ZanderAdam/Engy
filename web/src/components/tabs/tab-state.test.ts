@@ -8,6 +8,7 @@ import {
   deriveDefaultTitle,
   deriveDocumentTitle,
   findReusableProjectTab,
+  isUnknownRoute,
   navigateOrReuseTab,
   projectTabKey,
   redirectTab,
@@ -407,6 +408,19 @@ describe('tab-state dedup', () => {
 
     it('should name the directory on the open route', () => {
       expect(deriveDocumentTitle('/open?path=%2Fhome%2Fme%2Frepo')).toBe('repo · Open · Engy');
+    });
+  });
+
+  describe('isUnknownRoute', () => {
+    it.each(['/', '/inbox', '/open?path=%2Ftmp', '/t/abc', '/w/calc', '/w/calc/tasks'])(
+      'should accept %s',
+      (path) => {
+        expect(isUnknownRoute(path)).toBe(false);
+      },
+    );
+
+    it.each(['/nothing-here', '/w', '/w/'])('should reject %s', (path) => {
+      expect(isUnknownRoute(path)).toBe(true);
     });
   });
 });

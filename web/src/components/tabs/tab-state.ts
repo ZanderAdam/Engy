@@ -104,6 +104,15 @@ export function deriveDefaultTitle(virtualPath: string): string {
   return worktree ? `${base} (${worktree})` : base;
 }
 
+const ROOT_SECTIONS = new Set(['open', 'inbox', 't']);
+
+export function isUnknownRoute(virtualPath: string): boolean {
+  const { workspace, section } = parseVirtualPath(virtualPath);
+  if (workspace) return false;
+  if (section === undefined) return virtualPath.split('?')[0].split('/').filter(Boolean).length > 0;
+  return !ROOT_SECTIONS.has(section);
+}
+
 export function deriveDocumentTitle(virtualPath: string): string {
   const { workspace, project, section } = parseVirtualPath(virtualPath);
   if (!workspace) {

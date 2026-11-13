@@ -1,7 +1,7 @@
 'use client';
 
 import { memo } from 'react';
-import { parseVirtualPath } from './tab-state';
+import { isUnknownRoute, parseVirtualPath } from './tab-state';
 
 import HomePage from '@/app/page';
 import OpenPage from '@/app/open/page';
@@ -92,7 +92,7 @@ export const TabContent = memo(function TabContent({ virtualPath }: { virtualPat
   }
 
   const { workspace, project, section } = parseVirtualPath(virtualPath);
-  if (!workspace) return <HomePage />;
+  if (!workspace || isUnknownRoute(virtualPath)) return <NotFound path={path} />;
 
   if (project) {
     return (
