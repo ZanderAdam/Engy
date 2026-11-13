@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { PageSkeleton } from "@/components/layout/page-skeleton";
 import { useVirtualParams, useVirtualPathname, useVirtualSearchParams } from "@/components/tabs/tab-context";
 import { VLink } from "@/components/tabs/virtual-link";
 import { trpc } from "@/lib/trpc";
@@ -50,9 +51,7 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
 
   if (!workspace || !project) {
     return (
-      <div className="flex items-center justify-center py-20">
-        <p className="text-sm text-muted-foreground">Loading project...</p>
-      </div>
+      <PageSkeleton label="Loading project" />
     );
   }
 

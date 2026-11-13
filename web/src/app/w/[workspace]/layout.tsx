@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useCallback, useEffect, useMemo } from 'react';
+import { PageSkeleton } from '@/components/layout/page-skeleton';
 import {
   RiGitRepositoryLine,
   RiGitRepositoryFill,
@@ -562,9 +563,7 @@ export default function WorkspaceLayout({ children }: { children: React.ReactNod
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center py-20">
-        <p className="text-sm text-muted-foreground">Loading workspace...</p>
-      </div>
+      <PageSkeleton label="Loading workspace" />
     );
   }
 
