@@ -94,7 +94,9 @@ function assertDefaultAgentActive(
 }
 
 function describeCreateFailure(result: { path: string; error?: string }): string {
-  if (result.error?.includes('EACCES')) return `No permission to create ${result.path}`;
+  if (result.error?.includes('EACCES')) {
+    return `No permission to create ${result.path} — check folder permissions or choose a writable path (${result.error})`;
+  }
   return `Failed to create ${result.path} (${result.error})`;
 }
 

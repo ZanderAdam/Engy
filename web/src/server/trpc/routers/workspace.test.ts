@@ -982,7 +982,7 @@ describe('workspace router', () => {
         });
       });
 
-      it('should report a friendly message when directory creation is denied', async () => {
+      it('[FR-WORKSPACE-024] should report a friendly message with a fix hint and the raw reason when directory creation is denied', async () => {
         const daemon = attachMockDaemon();
         const createPromise = caller.workspace.create({
           name: 'Denied Dirs WS',
@@ -990,7 +990,7 @@ describe('workspace router', () => {
           createMissingDirs: true,
         });
         const rejection = expect(createPromise).rejects.toThrow(
-          'No permission to create /nonexistent/path',
+          /No permission to create \/nonexistent\/path.*check folder permissions or choose a writable path.*EACCES: permission denied, mkdir '\/nonexistent'/s,
         );
 
         await vi.waitFor(() =>
@@ -1109,6 +1109,38 @@ describe('workspace router', () => {
         ]);
 
         await expect(updatePromise).rejects.toThrow('Failed to create');
+      });
+
+      it('[FR-WORKSPACE-024] should report a friendly message with a fix hint when directory creation is denied', async () => {
+        const ws = await caller.workspace.create({ name: 'Update Denied Dirs' });
+        const daemon = attachMockDaemon();
+
+        const updatePromise = caller.workspace.update({
+          id: ws.id,
+          repos: ['/unwritable/path'],
+          createMissingDirs: true,
+        });
+        const rejection = expect(updatePromise).rejects.toThrow(
+          /No permission to create \/unwritable\/path.*check folder permissions or choose a writable path.*EACCES/s,
+        );
+
+        await vi.waitFor(() =>
+          expect(findRequestOfType(daemon, 'VALIDATE_PATHS_REQUEST')).toBeDefined(),
+        );
+        resolveValidationRequest(daemon, [{ path: '/unwritable/path', exists: false }]);
+
+        await vi.waitFor(() =>
+          expect(findRequestOfType(daemon, 'CREATE_DIR_REQUEST')).toBeDefined(),
+        );
+        resolveCreateDirRequest(daemon, [
+          {
+            path: '/unwritable/path',
+            success: false,
+            error: "EACCES: permission denied, mkdir '/unwritable'",
+          },
+        ]);
+
+        await rejection;
       });
     });
   });
