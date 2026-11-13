@@ -289,6 +289,13 @@ export class EngyThreadStore extends ThreadStore implements CommentStore {
     this.subscribers.forEach((cb) => cb(new Map(this.threads)));
   }
 
+  private patchThread(threadId: string, patch: (thread: ThreadData) => Partial<ThreadData>): void {
+    const thread = this.threads.get(threadId);
+    if (!thread) return;
+    this.threads.set(threadId, { ...thread, ...patch(thread) });
+    this.notify();
+  }
+
   addThreadToDocument = undefined;
 
   async createThread(options: {
@@ -355,12 +362,10 @@ export class EngyThreadStore extends ThreadStore implements CommentStore {
       metadata: options.comment.metadata ?? {},
     };
 
-    const thread = this.threads.get(options.threadId);
-    if (thread) {
-      thread.comments.push(commentData);
-      thread.updatedAt = now;
-      this.notify();
-    }
+    this.patchThread(options.threadId, (thread) => ({
+      comments: [...thread.comments, commentData],
+      updatedAt: now,
+    }));
 
     this.client.comment.addComment
       .mutate({
@@ -371,11 +376,9 @@ export class EngyThreadStore extends ThreadStore implements CommentStore {
         metadata: options.comment.metadata,
       })
       .catch((err: unknown) => {
-        const t = this.threads.get(options.threadId);
-        if (t) {
-          t.comments = t.comments.filter((c) => c.id !== commentId);
-          this.notify();
-        }
+        this.patchThread(options.threadId, (t) => ({
+          comments: t.comments.filter((c) => c.id !== commentId),
+        }));
         toast.error('Failed to save comment', { description: err instanceof Error ? err.message : undefined });
       });
 
@@ -476,13 +479,11 @@ export class EngyThreadStore extends ThreadStore implements CommentStore {
   }
 
   async resolveThread(options: { threadId: string }): Promise<void> {
-    const thread = this.threads.get(options.threadId);
-    if (thread) {
-      thread.resolved = true;
-      thread.resolvedBy = USER_ID;
-      thread.resolvedUpdatedAt = new Date();
-      this.notify();
-    }
+    this.patchThread(options.threadId, () => ({
+      resolved: true,
+      resolvedBy: USER_ID,
+      resolvedUpdatedAt: new Date(),
+    }));
 
     this.client.comment.resolveThread
       .mutate({
@@ -490,13 +491,11 @@ export class EngyThreadStore extends ThreadStore implements CommentStore {
         threadId: options.threadId,
       })
       .catch((err: unknown) => {
-        const t = this.threads.get(options.threadId);
-        if (t) {
-          t.resolved = false;
-          t.resolvedBy = undefined;
-          t.resolvedUpdatedAt = undefined;
-          this.notify();
-        }
+        this.patchThread(options.threadId, () => ({
+          resolved: false,
+          resolvedBy: undefined,
+          resolvedUpdatedAt: undefined,
+        }));
         toast.error('Failed to resolve thread', { description: err instanceof Error ? err.message : undefined });
       });
   }
@@ -505,12 +504,11 @@ export class EngyThreadStore extends ThreadStore implements CommentStore {
     const thread = this.threads.get(options.threadId);
     const prevResolvedBy = thread?.resolvedBy;
     const prevResolvedUpdatedAt = thread?.resolvedUpdatedAt;
-    if (thread) {
-      thread.resolved = false;
-      thread.resolvedBy = undefined;
-      thread.resolvedUpdatedAt = undefined;
-      this.notify();
-    }
+    this.patchThread(options.threadId, () => ({
+      resolved: false,
+      resolvedBy: undefined,
+      resolvedUpdatedAt: undefined,
+    }));
 
     this.client.comment.unresolveThread
       .mutate({
@@ -518,13 +516,11 @@ export class EngyThreadStore extends ThreadStore implements CommentStore {
         threadId: options.threadId,
       })
       .catch((err: unknown) => {
-        const t = this.threads.get(options.threadId);
-        if (t) {
-          t.resolved = true;
-          t.resolvedBy = prevResolvedBy;
-          t.resolvedUpdatedAt = prevResolvedUpdatedAt;
-          this.notify();
-        }
+        this.patchThread(options.threadId, () => ({
+          resolved: true,
+          resolvedBy: prevResolvedBy,
+          resolvedUpdatedAt: prevResolvedUpdatedAt,
+        }));
         toast.error('Failed to unresolve thread', { description: err instanceof Error ? err.message : undefined });
       });
   }

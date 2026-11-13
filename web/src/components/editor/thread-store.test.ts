@@ -115,6 +115,44 @@ describe('[FR-EDITOR-080] EngyThreadStore', () => {
     });
   });
 
+  describe('[FR-EDITOR-080] thread identity on change', () => {
+    it('[FR-EDITOR-080] should publish a new thread object when a reply is added', async () => {
+      const store = await buildStore();
+      const created = await store.createThread({
+        initialComment: { body: { type: 'doc', content: [] } as any },
+      });
+      const before = store.getThreads().get(created.id)!;
+
+      await store.addComment({
+        threadId: created.id,
+        comment: { body: { type: 'doc', content: [] } as any },
+      });
+
+      const after = store.getThreads().get(created.id)!;
+      expect(after).not.toBe(before);
+      expect(after.comments).toHaveLength(2);
+      expect(before.comments).toHaveLength(1);
+    });
+
+    it('[FR-EDITOR-080] should publish a new thread object when a thread is resolved and reopened', async () => {
+      const store = await buildStore();
+      const created = await store.createThread({
+        initialComment: { body: { type: 'doc', content: [] } as any },
+      });
+      const open = store.getThreads().get(created.id)!;
+
+      await store.resolveThread({ threadId: created.id });
+      const resolved = store.getThreads().get(created.id)!;
+      expect(resolved).not.toBe(open);
+      expect(resolved.resolved).toBe(true);
+
+      await store.unresolveThread({ threadId: created.id });
+      const reopened = store.getThreads().get(created.id)!;
+      expect(reopened).not.toBe(resolved);
+      expect(reopened.resolved).toBe(false);
+    });
+  });
+
   describe('[FR-EDITOR-080] deleteThread', () => {
     it('[FR-EDITOR-080] should roll back thread on mutation failure', async () => {
       const error = new Error('Delete failed');
