@@ -1,37 +1,7 @@
 import { inArray } from 'drizzle-orm';
 import { getDb } from '../db/client';
 import { tasks, taskDependencies } from '../db/schema';
-
-type DepRow = { taskId: number; blockerTaskId: number };
-
-function buildAdjMap(deps: DepRow[]): Map<number, number[]> {
-  const map = new Map<number, number[]>();
-  for (const dep of deps) {
-    const arr = map.get(dep.taskId) ?? [];
-    arr.push(dep.blockerTaskId);
-    map.set(dep.taskId, arr);
-  }
-  return map;
-}
-
-function detectCycle(
-  taskId: number,
-  deps: number[],
-  adjMap: Map<number, number[]>,
-): boolean {
-  const visited = new Set<number>();
-  const stack = [...deps];
-
-  while (stack.length > 0) {
-    const current = stack.pop()!;
-    if (current === taskId) return true;
-    if (visited.has(current)) continue;
-    visited.add(current);
-    stack.push(...(adjMap.get(current) ?? []));
-  }
-
-  return false;
-}
+import { buildAdjMap, detectCycle } from '../../lib/task-dependency-graph';
 
 export function validateDependencies(taskId: number | null, blockedBy: number[]): number[] {
   const unique = [...new Set(blockedBy)];

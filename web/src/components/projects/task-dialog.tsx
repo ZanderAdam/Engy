@@ -54,6 +54,7 @@ import { RiAddLine, RiCloseLine, RiDeleteBinLine, RiQuestionLine } from '@remixi
 import { toast } from 'sonner';
 import { useExecutionStatus } from '@/hooks/use-execution-status';
 import { useTaskHasPlan } from '@/hooks/use-task-has-plan';
+import { tasksThatWouldCreateCycle } from '@/lib/task-dependency-graph';
 import { ExecutionTab } from './execution-tab';
 import { TaskSessionsTab } from './task-sessions-tab';
 import { TaskPlacementFields } from './task-placement-fields';
@@ -515,10 +516,13 @@ function EditTask({ open, onOpenChange, taskId, initialTab }: EditProps) {
     setDirty(true);
   }, []);
 
-  const availableTasks = useMemo(
-    () => projectTasks?.filter((t) => t.id !== taskId && !blockedBy.includes(t.id)) ?? [],
-    [projectTasks, taskId, blockedBy],
-  );
+  const availableTasks = useMemo(() => {
+    if (!projectTasks) return [];
+    const cyclic = tasksThatWouldCreateCycle(taskId, projectTasks);
+    return projectTasks.filter(
+      (t) => t.id !== taskId && !blockedBy.includes(t.id) && !cyclic.has(t.id),
+    );
+  }, [projectTasks, taskId, blockedBy]);
 
   useEffect(() => {
     descriptionRef.current = initialDescription;
