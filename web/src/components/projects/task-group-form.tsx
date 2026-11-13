@@ -19,8 +19,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { milestoneLabel } from "./milestone-label";
 
-type Milestone = { ref: string; title: string };
+type Milestone = { ref: string; title: string; num: number };
 
 const NO_MILESTONE = '__none__';
 
@@ -88,7 +89,7 @@ export function TaskGroupForm({
                   <SelectItem value={NO_MILESTONE}>No milestone</SelectItem>
                   {milestones.map((ms) => (
                     <SelectItem key={ms.ref} value={ms.ref}>
-                      {ms.title}
+                      {milestoneLabel(ms)}
                     </SelectItem>
                   ))}
                 </SelectContent>

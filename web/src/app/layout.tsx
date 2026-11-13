@@ -12,7 +12,6 @@ import "./globals.css";
 const jetbrainsMono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-sans" });
 
 export const metadata: Metadata = {
-  title: "Engy",
   description: "Engineering workspace manager",
 };
 
