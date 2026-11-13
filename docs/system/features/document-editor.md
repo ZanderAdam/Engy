@@ -100,6 +100,7 @@ The visual flowchart editor uses a pragmatic line-based parser (`parseFlowchart`
 | FR-EDITOR-280 | WHEN the user clicks a relative link in a workspace document, the system SHALL resolve it against the directory of the open file and open the target in the docs dock instead of navigating the browser; absolute, anchor, and external links SHALL keep the browser default. |
 | FR-EDITOR-290 | WHEN a file is added to or removed from the System Docs or Shared Docs directory on disk, the system SHALL refresh that section of the docs sidebar without a page reload; the New Document dialog SHALL show the final file name, including the `.md` extension it adds, and accept a `folder/name` path. |
 | FR-EDITOR-300 | WHEN the user edits a document, the system SHALL show "Unsaved changes" in the editor until the autosave runs, and SHALL then show "Saved" for two seconds. |
+| FR-EDITOR-310 | WHILE a document has any comment thread, the system SHALL keep the comments panel available and SHALL let the user switch between open and resolved threads, each with its count, so a resolved thread can be reopened. |
 
 ## Sources
 

@@ -36,6 +36,7 @@ import { InMemoryThreadStore, DefaultThreadStoreAuth } from "./thread-store";
 import type { CommentStore } from "./thread-store";
 import { snapshotAnchors } from "./comments/snapshot";
 import { reconcileAnchors } from "./comments/reconcile";
+import { countThreads, type ThreadCounts } from "./comments/thread-counts";
 import { formatCommentsForExport } from "@/lib/doc-feedback";
 import { SendToTerminalButton } from "../terminal/send-to-terminal-button";
 import { LiveCommentsToggle } from "../terminal/live-comments-toggle";
@@ -148,7 +149,9 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorPro
   const lastLoadedHashRef = useRef<number | null>(null);
   const lastContentHashRef = useRef<number | null>(null);
   const frontmatterRef = useRef('');
-  const [hasOpenThreads, setHasOpenThreads] = useState(false);
+  const [threadCounts, setThreadCounts] = useState<ThreadCounts>({ open: 0, resolved: 0 });
+  const [commentFilter, setCommentFilter] = useState<'open' | 'resolved'>('open');
+  const hasThreads = threadCounts.open + threadCounts.resolved > 0;
   const isMobile = useIsMobile();
   const [commentsCollapsed, setCommentsCollapsed] = useState(isMobile);
   const [copied, setCopied] = useState(false);
@@ -174,12 +177,9 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorPro
   const threadStore: CommentStore = externalThreadStore ?? internalStore;
 
   useEffect(() => {
-    const checkOpen = () =>
-      Array.from(threadStore.getThreads().values()).some((t) => !t.resolved && !t.deletedAt);
-    setHasOpenThreads(checkOpen());
-    return threadStore.subscribe(() => {
-      setHasOpenThreads(checkOpen());
-    });
+    const recount = () => setThreadCounts(countThreads(threadStore.getThreads().values()));
+    recount();
+    return threadStore.subscribe(recount);
   }, [threadStore]);
 
   // An agent replying over MCP writes straight to the DB, behind this store's
@@ -492,7 +492,7 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorPro
           )}
           <TooltipProvider delayDuration={300}>
             <div className="absolute top-2 right-2 z-10 flex items-center gap-1 rounded-sm border border-border bg-background/80 backdrop-blur px-1 py-0.5">
-              {comments && hasOpenThreads && commentsCollapsed && (
+              {comments && hasThreads && commentsCollapsed && (
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <Button
@@ -563,10 +563,23 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorPro
             </div>
           </TooltipProvider>
         </div>
-        {comments && hasOpenThreads && !commentsCollapsed && (
+        {comments && hasThreads && !commentsCollapsed && (
           <div className="overflow-y-auto max-md:absolute max-md:inset-0 max-md:z-[60] max-md:bg-background md:w-80 md:border-l md:border-border md:shrink-0">
-            <div className="p-3 border-b border-border flex items-center justify-between">
-              <span className="text-xs text-muted-foreground">Comments</span>
+            <div className="p-3 border-b border-border flex flex-wrap items-center justify-between gap-y-1">
+              <div className="flex items-center gap-1">
+                {(['open', 'resolved'] as const).map((filter) => (
+                  <Button
+                    key={filter}
+                    variant={commentFilter === filter ? 'secondary' : 'ghost'}
+                    size="sm"
+                    aria-pressed={commentFilter === filter}
+                    onClick={() => setCommentFilter(filter)}
+                    className="h-6 px-2 text-xs capitalize"
+                  >
+                    {filter} ({threadCounts[filter]})
+                  </Button>
+                ))}
+              </div>
               <div className="flex items-center gap-1">
                 <Button
                   variant="ghost"
@@ -621,7 +634,7 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorPro
               </div>
             </div>
             <div className="p-3">
-              <ThreadsSidebar filter="open" sort="position" />
+              <ThreadsSidebar filter={commentFilter} sort="position" />
             </div>
           </div>
         )}
