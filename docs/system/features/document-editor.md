@@ -96,6 +96,7 @@ The visual flowchart editor uses a pragmatic line-based parser (`parseFlowchart`
 | FR-EDITOR-240 | WHILE a comment scope is live, WHEN the user creates a thread or a reply in that scope, the system SHALL send the unsent comments of every thread in the scope that has an unsent user comment to the pinned terminal at once if it is idle with nothing queued, and otherwise SHALL send them on a later idle transition after any queued dispatch, pasting for at most one live scope per idle transition. Threads with no unsent user comment (agent findings, synced GitHub comments) SHALL wait for a manual send. |
 | FR-EDITOR-250 | WHEN the terminal session pinned to a live scope exits or is killed, the system SHALL turn live mode off for that scope and SHALL broadcast `COMMENT_LIVE_CHANGE` with reason `session-ended`. |
 | FR-EDITOR-260 | WHEN live mode is turned on for a scope, the system SHALL refuse a session that is not running, SHALL broadcast the pinned session, and SHALL send the scope's waiting user comments under the FR-EDITOR-240 rules; WHEN live mode is turned off, the system SHALL stop sending. |
+| FR-EDITOR-270 | WHEN the Docs page loads with a `file` query parameter, the system SHALL make that document the active tab, opening it if it is not among the restored tabs, regardless of which document was last open. |
 
 ## Sources
 

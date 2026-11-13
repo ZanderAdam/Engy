@@ -11,6 +11,7 @@ import { DocDockTab } from './doc-dock-tab';
 import { DocDockWatermark } from './doc-dock-watermark';
 import type { DocOutlineState } from './doc-outline';
 import type { DocPanelParams, DocScope, DocTab } from './types';
+import { activateOrAddPanel } from './doc-dock-open';
 import { clearLayout, loadLayout, saveLayout } from './doc-dock-storage';
 
 const ENGY_THEME = {
@@ -100,12 +101,7 @@ export const DocDockManager = forwardRef<DocDockHandle, DocDockManagerProps>(fun
     (filePath: string) => {
       const api = dockviewApiRef.current;
       if (!api || !filePath) return;
-      const existing = api.getPanel(filePath);
-      if (existing) {
-        existing.api.setActive();
-        return;
-      }
-      addPanel(api, filePath);
+      activateOrAddPanel(api, filePath, addPanel);
     },
     [addPanel],
   );
@@ -247,8 +243,8 @@ export const DocDockManager = forwardRef<DocDockHandle, DocDockManagerProps>(fun
         }
       }
 
-      if (!restored && initialFileRef.current) {
-        addPanel(api, initialFileRef.current);
+      if (initialFileRef.current) {
+        activateOrAddPanel(api, initialFileRef.current, addPanel);
       }
     },
     [scheduleLayoutSave, addPanel],
