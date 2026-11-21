@@ -1,4 +1,4 @@
-export interface DebouncedSave {
+interface DebouncedSave {
   schedule: () => void;
   cancel: () => void;
   flushPending: () => void;
