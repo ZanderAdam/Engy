@@ -138,6 +138,57 @@ describe('qmd-search', () => {
       expect(hits.some((h) => h.displayPath === 'docs/session-resume.md')).toBe(true);
     });
 
+    it('[FR-SEARCH-017] should drop query words that match no document before relaxing', async () => {
+      writeFixture(
+        'docs/mobile-input.md',
+        [
+          '---',
+          'title: Mobile Input',
+          '---',
+          '',
+          'Gboard composition events duplicate characters in the xterm terminal.',
+          '',
+        ].join('\n'),
+      );
+      await update(workspaceSlug, 'docs');
+
+      const hits = await runQmdSearch(
+        workspace,
+        'terminal autocomplete duplicate text xterm',
+        'docs',
+        10,
+        'lex',
+        undefined,
+      );
+
+      expect(hits.some((h) => h.displayPath === 'docs/mobile-input.md')).toBe(true);
+    });
+
+    it('[FR-SEARCH-017] should drop an unmatched word from a two-word query', async () => {
+      writeFixture('docs/plain.md', `---\ntitle: Plain\n---\n\nJust a plain doc about widgets.\n`);
+      await update(workspaceSlug, 'docs');
+
+      const hits = await runQmdSearch(workspace, 'gadgets widgets', 'docs', 10, 'lex', undefined);
+
+      expect(hits.some((h) => h.displayPath === 'docs/plain.md')).toBe(true);
+    });
+
+    it('[FR-SEARCH-017] should return nothing when no query word matches any document', async () => {
+      writeFixture('docs/plain.md', `---\ntitle: Plain\n---\n\nJust a plain doc about widgets.\n`);
+      await update(workspaceSlug, 'docs');
+
+      const hits = await runQmdSearch(
+        workspace,
+        'zebra quokka narwhal',
+        'docs',
+        10,
+        'lex',
+        undefined,
+      );
+
+      expect(hits).toHaveLength(0);
+    });
+
     it('[FR-SEARCH-017] should not relax a query that already returns results', async () => {
       writeFixture('docs/plain.md', `---\ntitle: Plain\n---\n\nJust a plain doc about widgets.\n`);
       await update(workspaceSlug, 'docs');

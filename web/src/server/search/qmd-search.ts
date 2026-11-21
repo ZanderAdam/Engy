@@ -116,6 +116,9 @@ const LEX_STOP_WORDS = new Set([
 
 // Below this many tokens, relaxation stops — a 1-token query is already maximally broad.
 const MIN_TOKENS_AFTER_RELAX = 2;
+// qmd scans limit × 10 FTS rows before its collection filter, so a limit-1 probe
+// can miss a common word whose best rows sit in other collections.
+const TOKEN_PROBE_LIMIT = 10;
 // Below this many tokens, there's nothing worth relaxing.
 const MIN_TOKENS_TO_RELAX = 3;
 
@@ -209,6 +212,10 @@ function tokenizeQuery(query: string): string[] {
   return query.match(/"[^"]*"|\S+/g) ?? [];
 }
 
+function isPinnedToken(token: string): boolean {
+  return token.startsWith('"') || token.startsWith('-');
+}
+
 /**
  * Drop common English stop words from a lex query (quoted phrases and
  * negations, `-term`, are kept as-is since they're deliberate). No-op below
@@ -218,10 +225,26 @@ function stripStopWords(query: string): string {
   const tokens = tokenizeQuery(query);
   if (tokens.length < MIN_TOKENS_TO_RELAX) return query;
 
-  const kept = tokens.filter(
-    (t) => t.startsWith('"') || t.startsWith('-') || !LEX_STOP_WORDS.has(t.toLowerCase()),
-  );
+  const kept = tokens.filter((t) => isPinnedToken(t) || !LEX_STOP_WORDS.has(t.toLowerCase()));
   return kept.length > 0 ? kept.join(' ') : query;
+}
+
+// qmd ANDs every token, so one absent word (a synonym or typo) empties the whole
+// query, and shortest-first relaxation never drops it when it is long.
+async function dropUnmatchedTokens(
+  store: QMDStore,
+  query: string,
+  collection: string | undefined,
+): Promise<string> {
+  const tokens = [...new Set(tokenizeQuery(query))];
+  const matches = await Promise.all(
+    tokens.map(
+      async (t) =>
+        isPinnedToken(t) ||
+        (await store.searchLex(t, { collection, limit: TOKEN_PROBE_LIMIT })).length > 0,
+    ),
+  );
+  return tokens.filter((_, i) => matches[i]).join(' ');
 }
 
 /**
@@ -234,7 +257,7 @@ function* relaxedQueries(query: string): Generator<string> {
   if (tokens.length < MIN_TOKENS_TO_RELAX) return;
 
   const droppable = [...new Set(tokens)]
-    .filter((t) => !t.startsWith('"') && !t.startsWith('-'))
+    .filter((t) => !isPinnedToken(t))
     .sort((a, b) => a.length - b.length);
 
   let current = tokens;
@@ -246,8 +269,8 @@ function* relaxedQueries(query: string): Generator<string> {
 }
 
 /**
- * Run a lex search, stripping stop words first. If that still returns nothing
- * and the query has enough tokens left, progressively relax by dropping the
+ * Run a lex search, stripping stop words first. If that still returns nothing,
+ * drop tokens that match no document, then progressively relax by dropping the
  * shortest remaining tokens until a search returns hits or relaxation is exhausted.
  */
 async function searchLexWithRelaxation(
@@ -260,7 +283,14 @@ async function searchLexWithRelaxation(
   const results = await store.searchLex(stripped, { collection, limit });
   if (results.length > 0) return results;
 
-  for (const relaxed of relaxedQueries(stripped)) {
+  const matchable = await dropUnmatchedTokens(store, stripped, collection);
+  if (!matchable) return results;
+  if (matchable !== stripped) {
+    const retry = await store.searchLex(matchable, { collection, limit });
+    if (retry.length > 0) return retry;
+  }
+
+  for (const relaxed of relaxedQueries(matchable)) {
     const retry = await store.searchLex(relaxed, { collection, limit });
     if (retry.length > 0) return retry;
   }
