@@ -990,7 +990,7 @@ describe('workspace router', () => {
           createMissingDirs: true,
         });
         const rejection = expect(createPromise).rejects.toThrow(
-          /No permission to create \/nonexistent\/path.*check folder permissions or choose a writable path.*EACCES: permission denied, mkdir '\/nonexistent'/s,
+          /No permission to create \/nonexistent\/path.*check folder permissions or choose a writable path.*EACCES: permission denied, mkdir '\/nonexistent'/,
         );
 
         await vi.waitFor(() =>
@@ -1121,7 +1121,7 @@ describe('workspace router', () => {
           createMissingDirs: true,
         });
         const rejection = expect(updatePromise).rejects.toThrow(
-          /No permission to create \/unwritable\/path.*check folder permissions or choose a writable path.*EACCES/s,
+          /No permission to create \/unwritable\/path.*check folder permissions or choose a writable path.*EACCES/,
         );
 
         await vi.waitFor(() =>
