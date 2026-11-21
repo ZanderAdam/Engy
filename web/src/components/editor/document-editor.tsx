@@ -47,6 +47,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { stripFrontmatter } from "./frontmatter";
 import { normalizeMarkdown } from "./remark-normalize";
 import { isPlainPrimaryClick } from "./is-plain-click";
+import { createDebouncedSave } from "./debounced-save";
 import { useOnServerEvent } from "@/contexts/events-context";
 import { mermaidBlockSpec } from "./mermaid/block";
 import { insertMermaidItem } from "./mermaid/slash-menu";
@@ -146,7 +147,6 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorPro
   onLinkClick,
 }, handleRef) {
   const { resolvedTheme } = useTheme();
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastLoadedHashRef = useRef<number | null>(null);
   const lastContentHashRef = useRef<number | null>(null);
   const frontmatterRef = useRef('');
@@ -250,6 +250,34 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorPro
     onOutlineChangeRef.current?.(extractOutline(editor.document as any));
   }, [editor]);
 
+  const persist = useCallback((): string => {
+    if (comments) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      snapshotAnchors((editor as any)._tiptapEditor.state.doc, threadStore);
+    }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const raw = editor.blocksToMarkdownLossy(mermaidToCodeBlock(editor.document as any) as any);
+    const markdown = normalizeMarkdown(raw);
+    const full = frontmatterRef.current + markdown;
+    const contentHash = simpleHash(markdown);
+    if (contentHash === lastContentHashRef.current) {
+      setSaveStatus('idle');
+      return full;
+    }
+    lastContentHashRef.current = contentHash;
+    lastLoadedHashRef.current = contentHash;
+    onSaveRef.current(full);
+    markSaved();
+    return full;
+  }, [editor, comments, threadStore, markSaved]);
+
+  const persistRef = useRef(persist);
+  useEffect(() => { persistRef.current = persist; }, [persist]);
+  const autosave = useMemo(
+    () => createDebouncedSave(() => persistRef.current(), AUTOSAVE_DELAY_MS),
+    [],
+  );
+
   useEffect(() => {
     if (initialMarkdown == null) return;
     const { header, body } = stripFrontmatter(initialMarkdown);
@@ -266,9 +294,8 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorPro
     lastLoadedHashRef.current = hash;
     lastContentHashRef.current = hash;
     readyRef.current = false;
-    if (timerRef.current) {
-      clearTimeout(timerRef.current);
-      timerRef.current = null;
+    if (autosave.pending) {
+      autosave.cancel();
       setSaveStatus('idle');
     }
 
@@ -286,67 +313,26 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorPro
       setTimeout(() => { readyRef.current = true; }, 500);
     }
     loadContent();
-  }, [editor, initialMarkdown, comments, threadStore, emitOutline]);
+  }, [editor, initialMarkdown, comments, threadStore, emitOutline, autosave]);
 
   const handleChange = useCallback(() => {
     if (!readyRef.current) return;
     emitOutline();
-    if (timerRef.current) clearTimeout(timerRef.current);
     if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
     setSaveStatus('unsaved');
-
-    timerRef.current = setTimeout(async () => {
-      if (comments) {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        snapshotAnchors((editor as any)._tiptapEditor.state.doc, threadStore);
-      }
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const raw = editor.blocksToMarkdownLossy(mermaidToCodeBlock(editor.document as any) as any);
-      const markdown = normalizeMarkdown(raw);
-
-      const contentHash = simpleHash(markdown);
-      if (contentHash === lastContentHashRef.current) {
-        setSaveStatus('idle');
-        return;
-      }
-      lastContentHashRef.current = contentHash;
-      lastLoadedHashRef.current = contentHash;
-      onSaveRef.current(frontmatterRef.current + markdown);
-      markSaved();
-    }, AUTOSAVE_DELAY_MS);
-  }, [editor, comments, threadStore, emitOutline, markSaved]);
+    autosave.schedule();
+  }, [emitOutline, autosave]);
 
   useImperativeHandle(
     handleRef,
     () => ({
       flush: () => {
-        // Cancel any in-flight debounce; we're persisting right now.
-        if (timerRef.current) {
-          clearTimeout(timerRef.current);
-          timerRef.current = null;
-        }
+        autosave.cancel();
         if (!readyRef.current) {
           setSaveStatus('idle');
           return frontmatterRef.current;
         }
-        if (comments) {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          snapshotAnchors((editor as any)._tiptapEditor.state.doc, threadStore);
-        }
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const raw = editor.blocksToMarkdownLossy(mermaidToCodeBlock(editor.document as any) as any);
-        const markdown = normalizeMarkdown(raw);
-        const full = frontmatterRef.current + markdown;
-        const contentHash = simpleHash(markdown);
-        if (contentHash !== lastContentHashRef.current) {
-          lastContentHashRef.current = contentHash;
-          lastLoadedHashRef.current = contentHash;
-          onSaveRef.current(full);
-          markSaved();
-        } else {
-          setSaveStatus('idle');
-        }
-        return full;
+        return persist();
       },
       scrollToHeading: (headingId: string) => {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -355,7 +341,7 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorPro
         el?.scrollIntoView({ block: 'start', behavior: 'smooth' });
       },
     }),
-    [editor, comments, threadStore, markSaved],
+    [editor, autosave, persist],
   );
 
   const getCurrentMarkdown = useCallback(() => {
@@ -417,10 +403,10 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorPro
 
   useEffect(() => {
     return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
+      autosave.flushPending();
       if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
     };
-  }, []);
+  }, [autosave]);
 
   useEffect(() => {
     return () => {
