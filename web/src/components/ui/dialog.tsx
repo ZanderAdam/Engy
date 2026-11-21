@@ -14,9 +14,19 @@ interface OpenerContextValue {
 
 const OpenerContext = React.createContext<OpenerContextValue | null>(null)
 
-function activeElementOrNull(): HTMLElement | null {
+function menuTriggerOf(element: HTMLElement): HTMLElement | null {
+  const menu = element.closest<HTMLElement>('[role="menu"]')
+  if (!menu?.id) return null
+  const triggers = document.querySelectorAll<HTMLElement>("[aria-controls]")
+  return Array.from(triggers).find((el) => el.getAttribute("aria-controls") === menu.id) ?? null
+}
+
+function findOpener(): HTMLElement | null {
   if (typeof document === "undefined") return null
-  return document.activeElement instanceof HTMLElement ? document.activeElement : null
+  const active = document.activeElement
+  if (!(active instanceof HTMLElement)) return null
+  // A menu item unmounts when its menu closes, so focus its trigger instead
+  return menuTriggerOf(active) ?? active
 }
 
 function Dialog({
@@ -29,7 +39,7 @@ function Dialog({
   // Read during render: autofocus inside the content moves focus before any effect runs
   if (isOpen !== wasOpen) {
     setWasOpen(isOpen)
-    if (isOpen) setOpener(activeElementOrNull())
+    if (isOpen) setOpener(findOpener())
   }
 
   return (
