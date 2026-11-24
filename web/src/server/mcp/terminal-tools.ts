@@ -124,7 +124,7 @@ const terminalSpawnInput = {
   cwd: z
     .string()
     .describe(
-      'Absolute working directory — must be inside a workspace repo (worktrees included). The workspace and project that own it decide the terminal scope and agent settings',
+      'Absolute working directory — must be inside a workspace repo (worktrees included). The workspace that owns it decides the agent settings. A repo path in your own workspace opens the terminal in your project; a project worktree path opens it in that project',
     ),
   description: z
     .string()
@@ -254,7 +254,7 @@ export function registerTerminalTools(mcp: McpServer, callerTerminalSessionId?: 
         return mcpError(`cwd must be an absolute path, got '${cwd}'. Pass the full repo path.`);
       }
       const orchestrator = orchestratorMeta(state, callerTerminalSessionId);
-      const target = await resolveSpawnTarget(cwd, state, orchestrator);
+      const target = await resolveSpawnTarget(cwd, state, callerMeta);
       if (!target) {
         const repos = listAllWorkspaceRepos();
         return mcpError(

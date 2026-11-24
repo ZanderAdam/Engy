@@ -14,7 +14,7 @@ import {
   resolveDispatchReply,
 } from '../terminal-dispatch';
 import { setupTestDb, type TestContext } from '../trpc/test-helpers';
-import { dispatches, terminalSessionHistory, workspaces } from '../db/schema';
+import { dispatches, projects, terminalSessionHistory, workspaces } from '../db/schema';
 import type { TerminalSessionMeta } from '../trpc/context';
 
 vi.mock('../ws/server', async (importOriginal) => ({
@@ -503,6 +503,30 @@ describe('MCP terminal tools', () => {
       });
       const spawn = sent.map((s) => JSON.parse(s) as { t?: string; command?: string }).find((f) => f.t === 'spawn');
       expect(spawn?.command).toContain('--sandbox workspace-write --ask-for-approval never');
+    });
+
+    it('[FR-MCP-345] should place a repo cwd in the project of a caller without the orchestrator role', async () => {
+      const ws = ctx.db.select().from(workspaces).get()!;
+      ctx.db.insert(projects).values({ workspaceId: ws.id, name: 'Alpha', slug: 'alpha' }).run();
+      addCallerSession('sess-proj', 'claude');
+      Object.assign(state.terminalSessionMeta.get('sess-proj')!, {
+        projectSlug: 'alpha',
+        groupKey: 'project:ws:alpha:wt:feat/x',
+      });
+
+      const { data, isError } = await callTool(makeMcp('sess-proj'), 'terminal_spawn')({
+        agentType: 'claude',
+        cwd: '/repo',
+        description: 'worker',
+      });
+
+      expect(isError).toBe(false);
+      expect(state.terminalSessionMeta.get(data.sessionId as string)).toMatchObject({
+        scopeType: 'project',
+        groupKey: 'project:ws:alpha:wt:feat/x',
+        projectSlug: 'alpha',
+        worktreeBranch: 'feat/x',
+      });
     });
 
     it('[FR-MCP-160] should refuse past the spawn depth limit of 2', async () => {

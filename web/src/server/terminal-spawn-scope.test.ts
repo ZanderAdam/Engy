@@ -65,7 +65,7 @@ describe('resolveSpawnTarget', () => {
     expect(target?.scope).toMatchObject({ groupKey: 'project:ws:proj', worktreeBranch: undefined });
   });
 
-  it('[FR-MCP-340] should place a repo cwd in the home project of the same workspace', async () => {
+  it('[FR-MCP-345] should place a repo cwd in the home project of the same workspace', async () => {
     const home = {
       workspaceSlug: 'ws',
       projectSlug: 'proj',
@@ -84,7 +84,7 @@ describe('resolveSpawnTarget', () => {
     expect(dispatchGitBranch).not.toHaveBeenCalled();
   });
 
-  it('[FR-MCP-340] should prefer the home workspace when two workspaces list the repo', async () => {
+  it('[FR-MCP-345] should prefer the home workspace when two workspaces list the repo', async () => {
     const second = ctx.db
       .insert(workspaces)
       .values({ name: 'Second', slug: 'second', repos: ['/repos/app'] })
@@ -100,7 +100,7 @@ describe('resolveSpawnTarget', () => {
     expect(target?.scope).toMatchObject({ workspaceSlug: 'second', projectSlug: 'q' });
   });
 
-  it('[FR-MCP-340] should ignore a home project of another workspace', async () => {
+  it('[FR-MCP-345] should ignore a home project of another workspace', async () => {
     const home = { workspaceSlug: 'other', projectSlug: 'proj' };
 
     const target = await resolveSpawnTarget('/repos/app', ctx.state, home);
