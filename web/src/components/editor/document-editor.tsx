@@ -37,6 +37,7 @@ import type { CommentStore } from "./thread-store";
 import { snapshotAnchors } from "./comments/snapshot";
 import { reconcileAnchors } from "./comments/reconcile";
 import { countThreads, type ThreadCounts } from "./comments/thread-counts";
+import { liveToggleSlot } from "./comments/live-toggle-slot";
 import { formatCommentsForExport } from "@/lib/doc-feedback";
 import { SendToTerminalButton } from "../terminal/send-to-terminal-button";
 import { LiveCommentsToggle } from "../terminal/live-comments-toggle";
@@ -370,6 +371,22 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorPro
     commentDelivery.send({ markdown: getCurrentMarkdown(), filePath });
   }, [commentDelivery, getCurrentMarkdown, filePath]);
 
+  const commentsPanelOpen = comments && hasThreads && !commentsCollapsed;
+  const liveSlot = liveToggleSlot({
+    commentable: comments && !!commentScope,
+    hasThreads,
+    panelCollapsed: commentsCollapsed,
+  });
+  const liveToggle = (
+    <LiveCommentsToggle
+      live={!!commentDelivery.liveSessionId}
+      liveLabel={commentDelivery.liveLabel}
+      terminalActive={commentDelivery.terminalActive}
+      busy={commentDelivery.isTogglingLive}
+      onToggle={() => commentDelivery.toggleLive(filePath)}
+    />
+  );
+
   const handleCopyComments = useCallback(() => {
     const formatted = getFormattedComments();
     if (!formatted) return;
@@ -482,6 +499,7 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorPro
           )}
           <TooltipProvider delayDuration={300}>
             <div className="absolute top-2 right-2 z-10 flex items-center gap-1 rounded-sm border border-border bg-background/80 backdrop-blur px-1 py-0.5">
+              {liveSlot === 'toolbar' && liveToggle}
               {comments && hasThreads && commentsCollapsed && (
                 <Tooltip>
                   <TooltipTrigger asChild>
@@ -553,7 +571,7 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorPro
             </div>
           </TooltipProvider>
         </div>
-        {comments && hasThreads && !commentsCollapsed && (
+        {commentsPanelOpen && (
           <div className="overflow-y-auto max-md:absolute max-md:inset-0 max-md:z-[60] max-md:bg-background md:w-80 md:border-l md:border-border md:shrink-0">
             <div className="p-3 border-b border-border flex flex-wrap items-center justify-between gap-y-1">
               <div className="flex items-center gap-1">
@@ -595,13 +613,7 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorPro
                       onClick={handleSendComments}
                       disabled={!commentDelivery.terminalActive || commentDelivery.isSending}
                     />
-                    <LiveCommentsToggle
-                      live={!!commentDelivery.liveSessionId}
-                      liveLabel={commentDelivery.liveLabel}
-                      terminalActive={commentDelivery.terminalActive}
-                      busy={commentDelivery.isTogglingLive}
-                      onToggle={() => commentDelivery.toggleLive(filePath)}
-                    />
+                    {liveSlot === 'panel' && liveToggle}
                   </>
                 )}
                 <TooltipProvider delayDuration={300}>

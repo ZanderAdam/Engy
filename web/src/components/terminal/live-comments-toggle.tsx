@@ -32,25 +32,28 @@ export function LiveCommentsToggle({
   onToggle,
   withText,
 }: LiveCommentsToggleProps) {
+  const disabled = busy || (!live && !terminalActive);
   return (
     <TooltipProvider delayDuration={300}>
       <Tooltip>
         <TooltipTrigger asChild>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={onToggle}
-            disabled={busy || (!live && !terminalActive)}
-            aria-pressed={live}
-            aria-label={live ? 'Stop live comments' : 'Start live comments'}
-            className={cn(
-              withText ? 'h-7 gap-1.5 px-2 text-xs' : 'h-6 w-6 p-0',
-              live && 'bg-primary/15 text-primary hover:bg-primary/25 hover:text-primary',
-            )}
-          >
-            <RiBroadcastLine className={withText ? 'size-3.5' : 'size-3'} />
-            {withText && 'Live'}
-          </Button>
+          <span tabIndex={disabled ? 0 : undefined} className="inline-flex">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={onToggle}
+              disabled={disabled}
+              aria-pressed={live}
+              aria-label={live ? 'Stop live comments' : 'Start live comments'}
+              className={cn(
+                withText ? 'h-7 gap-1.5 px-2 text-xs' : 'h-6 w-6 p-0',
+                live && 'bg-primary/15 text-primary hover:bg-primary/25 hover:text-primary',
+              )}
+            >
+              <RiBroadcastLine className={withText ? 'size-3.5' : 'size-3'} />
+              {withText && 'Live'}
+            </Button>
+          </span>
         </TooltipTrigger>
         <TooltipContent side="bottom">
           <p>{tooltipText(live, liveLabel, terminalActive)}</p>
