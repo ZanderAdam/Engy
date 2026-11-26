@@ -82,34 +82,24 @@ interface ToggleInput {
   enabled: boolean;
 }
 
-interface ToggleState {
+export interface NotificationToggle {
   hidden: boolean;
   disabled: boolean;
-  active: boolean;
-  label: string;
+  checked: boolean;
+  hint?: string;
 }
 
-const TURN_ON = 'Turn on browser notifications for agents';
-const TURN_OFF = 'Turn off browser notifications for agents';
-
-export function resolveNotificationToggle(input: ToggleInput): ToggleState {
-  if (!input.supported) return { hidden: true, disabled: true, active: false, label: '' };
+export function resolveNotificationToggle(input: ToggleInput): NotificationToggle {
+  if (!input.supported) return { hidden: true, disabled: true, checked: false };
   if (!input.secure) {
-    return {
-      hidden: false,
-      disabled: true,
-      active: false,
-      label: 'Browser notifications need HTTPS or localhost',
-    };
+    return { hidden: false, disabled: true, checked: false, hint: 'Needs HTTPS or localhost' };
   }
   if (input.permission === 'denied') {
-    return {
-      hidden: false,
-      disabled: true,
-      active: false,
-      label: 'Browser notifications are blocked in your browser settings',
-    };
+    return { hidden: false, disabled: true, checked: false, hint: 'Blocked in browser settings' };
   }
-  const active = input.permission === 'granted' && input.enabled;
-  return { hidden: false, disabled: false, active, label: active ? TURN_OFF : TURN_ON };
+  return {
+    hidden: false,
+    disabled: false,
+    checked: input.permission === 'granted' && input.enabled,
+  };
 }

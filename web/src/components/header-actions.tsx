@@ -2,17 +2,18 @@
 
 import { useState } from 'react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { ThemeToggle } from '@/components/theme-toggle';
 import { QuestionList } from '@/components/questions/question-list';
 import { InboxButton } from '@/components/inbox/inbox-button';
-import { AgentNotificationsButton } from '@/components/notifications/agent-notifications-button';
+import { DesktopHeaderMenu } from '@/components/layout/header/desktop-header-menu';
+import { useAgentNotifications } from '@/components/notifications/use-agent-notifications';
 import { HeaderActionDialogs, useHeaderActionState } from '@/components/header-action-state';
 import { shortcutText } from '@/lib/shortcuts';
-import { RiKeyboardLine, RiQuestionLine, RiSearchLine } from '@remixicon/react';
+import { RiQuestionLine, RiSearchLine } from '@remixicon/react';
 
 export function HeaderActions() {
   const state = useHeaderActionState();
   const [popoverOpen, setPopoverOpen] = useState(false);
+  const notifications = useAgentNotifications(state.setSelectedTaskId);
 
   return (
     <div className="flex items-center gap-1 px-2">
@@ -25,19 +26,12 @@ export function HeaderActions() {
         <RiSearchLine className="size-4 text-muted-foreground" />
       </button>
       <InboxButton />
-      <button
-        type="button"
-        onClick={() => state.setHelpOpen(true)}
-        aria-label={`Keyboard shortcuts (${shortcutText('help')})`}
-        className="flex items-center justify-center rounded p-1 transition-colors hover:bg-muted"
-      >
-        <RiKeyboardLine className="size-4 text-muted-foreground" />
-      </button>
       {state.unansweredCount > 0 && (
         <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
           <PopoverTrigger asChild>
             <button
               type="button"
+              aria-label={`Unanswered questions (${state.unansweredCount})`}
               className="relative flex items-center justify-center rounded p-1 transition-colors hover:bg-muted"
             >
               <RiQuestionLine className="size-4 text-muted-foreground" />
@@ -59,8 +53,7 @@ export function HeaderActions() {
           </PopoverContent>
         </Popover>
       )}
-      <AgentNotificationsButton onOpenQuestion={state.setSelectedTaskId} />
-      <ThemeToggle />
+      <DesktopHeaderMenu onOpenHelp={() => state.setHelpOpen(true)} notifications={notifications} />
       <HeaderActionDialogs state={state} />
     </div>
   );

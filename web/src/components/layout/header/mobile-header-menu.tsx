@@ -1,23 +1,12 @@
 'use client';
 
-import { useRef, useState } from 'react';
-import { useTheme } from 'next-themes';
-import {
-  RiInbox2Line,
-  RiMore2Line,
-  RiPaletteLine,
-  RiQuestionLine,
-  RiSearchLine,
-} from '@remixicon/react';
+import { useState } from 'react';
+import { RiInbox2Line, RiMore2Line, RiQuestionLine, RiSearchLine } from '@remixicon/react';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
-  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
@@ -26,18 +15,17 @@ import { QuestionList } from '@/components/questions/question-list';
 import { HeaderActionDialogs, useHeaderActionState } from '@/components/header-action-state';
 import { formatInboxBadge } from '@/components/inbox/inbox-button';
 import { useOpenInbox } from '@/components/tabs/use-go-to-chords';
-import { useThemeFlavor, type ThemeFlavor } from '@/components/theme-provider';
+import { ThemeMenuItems } from '@/components/theme-menu-items';
 import { trpc } from '@/lib/trpc';
 import { hasHeaderAttention } from './header-attention';
+import { useMenuDialogFocus } from './use-menu-dialog-focus';
 
 export function MobileHeaderMenu() {
   const state = useHeaderActionState();
   const openInbox = useOpenInbox();
   const { data: inboxCounts } = trpc.inbox.counts.useQuery();
-  const { resolvedTheme, setTheme } = useTheme();
-  const { flavor, setFlavor } = useThemeFlavor();
   const [questionsOpen, setQuestionsOpen] = useState(false);
-  const keepFocusOnClose = useRef(false);
+  const { openFromMenu, onCloseAutoFocus } = useMenuDialogFocus();
 
   const inboxUnreadPriority = inboxCounts?.unreadPriority ?? 0;
   const inboxBadge = formatInboxBadge(inboxUnreadPriority);
@@ -45,12 +33,6 @@ export function MobileHeaderMenu() {
     inboxUnreadPriority,
     unansweredCount: state.unansweredCount,
   });
-  const isCyberpunk = flavor === 'cyberpunk';
-
-  const openFromMenu = (open: () => void) => {
-    keepFocusOnClose.current = true;
-    open();
-  };
 
   return (
     <Popover open={questionsOpen} onOpenChange={setQuestionsOpen}>
@@ -73,15 +55,7 @@ export function MobileHeaderMenu() {
             </Button>
           </DropdownMenuTrigger>
         </PopoverAnchor>
-        <DropdownMenuContent
-          align="end"
-          className="w-56"
-          onCloseAutoFocus={(event) => {
-            if (!keepFocusOnClose.current) return;
-            keepFocusOnClose.current = false;
-            event.preventDefault();
-          }}
-        >
+        <DropdownMenuContent align="end" className="w-56" onCloseAutoFocus={onCloseAutoFocus}>
           <DropdownMenuItem onSelect={() => openFromMenu(state.openSearch)}>
             <RiSearchLine />
             Search
@@ -99,24 +73,7 @@ export function MobileHeaderMenu() {
             </DropdownMenuItem>
           )}
           <DropdownMenuSeparator />
-          <DropdownMenuCheckboxItem
-            checked={resolvedTheme === 'dark'}
-            disabled={isCyberpunk}
-            onCheckedChange={(checked) => setTheme(checked ? 'dark' : 'light')}
-          >
-            Dark mode
-          </DropdownMenuCheckboxItem>
-          <DropdownMenuLabel className="flex items-center gap-1.5">
-            <RiPaletteLine className="size-3.5" />
-            Theme
-          </DropdownMenuLabel>
-          <DropdownMenuRadioGroup
-            value={flavor}
-            onValueChange={(v) => setFlavor(v as ThemeFlavor)}
-          >
-            <DropdownMenuRadioItem value="default">Default</DropdownMenuRadioItem>
-            <DropdownMenuRadioItem value="cyberpunk">Cyberpunk</DropdownMenuRadioItem>
-          </DropdownMenuRadioGroup>
+          <ThemeMenuItems />
         </DropdownMenuContent>
       </DropdownMenu>
       <PopoverContent className="w-72 p-0" align="end">

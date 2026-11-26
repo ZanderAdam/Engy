@@ -111,41 +111,36 @@ describe('agent notifications', () => {
     });
 
     it('[FR-TERMINAL-1320] disables the toggle and explains why on an insecure origin', () => {
-      expect(resolveNotificationToggle({ ...base, secure: false })).toMatchObject({
+      expect(resolveNotificationToggle({ ...base, secure: false })).toEqual({
         hidden: false,
         disabled: true,
-        active: false,
-        label: 'Browser notifications need HTTPS or localhost',
+        checked: false,
+        hint: 'Needs HTTPS or localhost',
       });
     });
 
     it('[FR-TERMINAL-1320] disables the toggle and explains why when permission is denied', () => {
-      expect(resolveNotificationToggle({ ...base, permission: 'denied' })).toMatchObject({
+      expect(resolveNotificationToggle({ ...base, permission: 'denied' })).toEqual({
+        hidden: false,
         disabled: true,
-        active: false,
-        label: 'Browser notifications are blocked in your browser settings',
+        checked: false,
+        hint: 'Blocked in browser settings',
       });
     });
 
-    it('[FR-TERMINAL-1320] offers to turn notifications on before permission is asked', () => {
-      expect(resolveNotificationToggle(base)).toMatchObject({
+    it('[FR-TERMINAL-1320] shows the toggle unchecked before permission is asked', () => {
+      expect(resolveNotificationToggle(base)).toEqual({
+        hidden: false,
         disabled: false,
-        active: false,
-        label: 'Turn on browser notifications for agents',
+        checked: false,
       });
     });
 
     it('[FR-TERMINAL-1320] reflects the stored on/off choice once permission is granted', () => {
-      expect(resolveNotificationToggle({ ...base, permission: 'granted' })).toMatchObject({
-        active: true,
-        label: 'Turn off browser notifications for agents',
-      });
+      expect(resolveNotificationToggle({ ...base, permission: 'granted' }).checked).toBe(true);
       expect(
-        resolveNotificationToggle({ ...base, permission: 'granted', enabled: false }),
-      ).toMatchObject({
-        active: false,
-        label: 'Turn on browser notifications for agents',
-      });
+        resolveNotificationToggle({ ...base, permission: 'granted', enabled: false }).checked,
+      ).toBe(false);
     });
   });
 });

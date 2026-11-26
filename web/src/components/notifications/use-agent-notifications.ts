@@ -1,9 +1,6 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { RiNotification3Line, RiNotificationOffLine } from '@remixicon/react';
-import { Button } from '@/components/ui/button';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { useTabsList } from '@/components/tabs/tab-context';
 import { readVisibleDockSessionIds } from '@/components/terminal/terminal-session-store';
 import { useOnServerEvent } from '@/contexts/events-context';
@@ -14,6 +11,7 @@ import {
   shouldShowNotification,
   terminalAttentionNotification,
   type AgentNotification,
+  type NotificationToggle,
 } from './agent-notifications';
 
 const ENABLED_KEY = 'engy:agent-notifications';
@@ -55,11 +53,14 @@ function isPageFocused(): boolean {
   return document.visibilityState === 'visible' && document.hasFocus();
 }
 
-interface AgentNotificationsButtonProps {
-  onOpenQuestion: (taskId: number) => void;
+export interface AgentNotifications {
+  toggle: NotificationToggle;
+  onToggle: () => Promise<void>;
 }
 
-export function AgentNotificationsButton({ onOpenQuestion }: AgentNotificationsButtonProps) {
+export function useAgentNotifications(
+  onOpenQuestion: (taskId: number) => void,
+): AgentNotifications {
   const tabsList = useTabsList();
   const [support, setSupport] = useState<BrowserSupport>(UNKNOWN_SUPPORT);
   const [enabled, setEnabled] = useState(false);
@@ -117,15 +118,12 @@ export function AgentNotificationsButton({ onOpenQuestion }: AgentNotificationsB
   useOnServerEvent('TERMINAL_ATTENTION', (payload) => show(terminalAttentionNotification(payload)));
   useOnServerEvent('QUESTION_CHANGE', (payload) => show(questionNotification(payload)));
 
-  const toggle = resolveNotificationToggle({ ...support, enabled });
-  if (toggle.hidden) return null;
-
   function saveEnabled(value: boolean) {
     setEnabled(value);
     writeEnabled(value);
   }
 
-  async function onClick() {
+  async function onToggle() {
     if (support.permission === 'granted') {
       saveEnabled(!enabled);
       return;
@@ -135,27 +133,5 @@ export function AgentNotificationsButton({ onOpenQuestion }: AgentNotificationsB
     if (permission === 'granted') saveEnabled(true);
   }
 
-  const Icon = toggle.active ? RiNotification3Line : RiNotificationOffLine;
-
-  return (
-    <TooltipProvider>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <span className="inline-flex">
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              onClick={onClick}
-              disabled={toggle.disabled}
-              aria-label={toggle.label}
-              aria-pressed={toggle.active}
-            >
-              <Icon className="size-4 text-muted-foreground" />
-            </Button>
-          </span>
-        </TooltipTrigger>
-        <TooltipContent>{toggle.label}</TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
-  );
+  return { toggle: resolveNotificationToggle({ ...support, enabled }), onToggle };
 }
