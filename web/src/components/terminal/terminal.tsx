@@ -20,6 +20,8 @@ import { useTerminalImageUpload } from "./use-terminal-image-upload";
 import { canFitPane, shouldSendResize } from "./terminal-resize";
 import { applyReconnectSnapshot } from "./terminal-snapshot";
 import { attachTouchScroll } from "./touch-scroll";
+import { altArrowSequence } from "./alt-arrow-keys";
+import { isMacPlatform } from "@/lib/shortcuts/match";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useOptionalVoice } from "@/components/voice/voice-context";
 import { tokenSubprotocols } from "@/lib/client-auth";
@@ -367,12 +369,23 @@ export function TerminalInstance({ tab, xtermTheme, onStatusChange, onReady, onO
     socketRef.current = socket;
     onReady?.(sessionId, actions);
 
-    // Intercept Shift+Enter to send shell line continuation
+    const sendKeyInput = (event: KeyboardEvent, data: string) => {
+      if (event.type === 'keydown') actions.write(data);
+    };
+
+    const mac = isMacPlatform();
     term.attachCustomKeyEventHandler((event: KeyboardEvent) => {
       if (event.key === 'Enter' && event.shiftKey) {
-        if (event.type === 'keydown') {
-          socket.send(JSON.stringify({ t: 'i', sessionId, d: '\\\r' }));
-        }
+        sendKeyInput(event, '\\\r');
+        return false;
+      }
+      const altArrow = altArrowSequence(event, mac);
+      if (altArrow) {
+        // Returning false skips xterm's own cancel, and Alt+Left/Right is the
+        // browser's Back/Forward off macOS.
+        event.preventDefault();
+        event.stopPropagation();
+        sendKeyInput(event, altArrow);
         return false;
       }
       return true;
