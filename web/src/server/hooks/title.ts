@@ -4,6 +4,7 @@ import { sanitizeOscTitle } from '@/lib/osc-title';
 import type { AppState, TerminalSessionMeta } from '../trpc/context';
 import { persistTerminalSession } from '../ws/terminal-session-store';
 import { updateSessionSummary } from '../ws/terminal-session-history';
+import { broadcastTerminalAttention } from '../ws/broadcast';
 import { ATTENTION_NOTIFICATION_TYPES, isSubagentEvent, resolveNotificationType } from './shared';
 import type { HookHandler } from './types';
 
@@ -75,8 +76,16 @@ export const handleNotificationAttention: HookHandler = (payload, meta, _state, 
 
   const type = resolveNotificationType(payload);
   if (!type || !ATTENTION_NOTIFICATION_TYPES.has(type)) return;
+  if (meta.needsAttention) return;
 
   setAttention(sessionId, meta, true);
+  broadcastTerminalAttention({
+    sessionId,
+    sessionWorkspaceSlug: meta.workspaceSlug,
+    projectSlug: meta.projectSlug,
+    label: meta.renamedLabel ?? meta.lastTitle ?? meta.scopeLabel,
+    message: typeof payload.message === 'string' && payload.message ? payload.message : undefined,
+  });
 };
 
 /**

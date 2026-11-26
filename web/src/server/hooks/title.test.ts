@@ -254,6 +254,86 @@ describe('hooks/title', () => {
 
       expect(meta.needsAttention).toBeUndefined();
     });
+
+    describe('TERMINAL_ATTENTION broadcast', () => {
+      function captureAttentionEvents(): unknown[] {
+        const events: unknown[] = [];
+        ctx.state.fileChangeListeners.add({
+          readyState: 1,
+          OPEN: 1,
+          send: (data: string) => {
+            const event = JSON.parse(data) as { type: string; payload: unknown };
+            if (event.type === 'TERMINAL_ATTENTION') events.push(event.payload);
+          },
+        } as unknown as WebSocket);
+        return events;
+      }
+
+      it('[FR-TERMINAL-1300] broadcasts the session label, scope and hook message when attention turns on', () => {
+        const events = captureAttentionEvents();
+        const sessionId = 'sess-notify';
+        const meta = baseMeta({ projectSlug: 'initial', lastTitle: 'Fixing the build' });
+
+        handleNotificationAttention(
+          notificationPayload({ message: 'Claude needs your permission to use Bash' }),
+          meta,
+          makeState(sessionId, meta),
+          sessionId,
+        );
+
+        expect(events).toEqual([
+          {
+            sessionId,
+            sessionWorkspaceSlug: 'ws-1',
+            projectSlug: 'initial',
+            label: 'Fixing the build',
+            message: 'Claude needs your permission to use Bash',
+          },
+        ]);
+      });
+
+      it('[FR-TERMINAL-1300] prefers the renamed label over the title and scope label', () => {
+        const events = captureAttentionEvents();
+        const meta = baseMeta({ renamedLabel: 'api worker', lastTitle: 'Fixing the build' });
+
+        handleNotificationAttention(notificationPayload(), meta, makeState('s', meta), 's');
+
+        expect(events).toEqual([expect.objectContaining({ label: 'api worker' })]);
+      });
+
+      it('[FR-TERMINAL-1300] falls back to the scope label and omits a missing message', () => {
+        const events = captureAttentionEvents();
+        const meta = baseMeta();
+
+        handleNotificationAttention(notificationPayload(), meta, makeState('s', meta), 's');
+
+        expect(events).toEqual([expect.objectContaining({ label: 'my-project' })]);
+        expect(events[0]).not.toHaveProperty('message');
+      });
+
+      it('[FR-TERMINAL-1300] does not broadcast again while attention is already set', () => {
+        const events = captureAttentionEvents();
+        const meta = baseMeta({ needsAttention: true });
+
+        handleNotificationAttention(notificationPayload(), meta, makeState('s', meta), 's');
+
+        expect(events).toEqual([]);
+      });
+
+      it('[FR-TERMINAL-1300] does not broadcast for a notification type that is not an attention type', () => {
+        const events = captureAttentionEvents();
+        const meta = baseMeta();
+
+        handleNotificationAttention(
+          notificationPayload({ notification_type: 'idle_prompt' }),
+          meta,
+          makeState('s', meta),
+          's',
+        );
+
+        expect(events).toEqual([]);
+      });
+    });
   });
 
   describe('handleClearAttention', () => {

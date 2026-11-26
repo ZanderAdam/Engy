@@ -80,6 +80,17 @@ interface TerminalActivityChangeEvent {
   };
 }
 
+interface TerminalAttentionEvent {
+  type: 'TERMINAL_ATTENTION';
+  payload: {
+    sessionId: string;
+    sessionWorkspaceSlug?: string;
+    projectSlug?: string;
+    label: string;
+    message?: string;
+  };
+}
+
 interface TerminalBranchChangeEvent {
   type: 'TERMINAL_BRANCH_CHANGE';
   payload: {
@@ -172,6 +183,7 @@ type ServerEvent =
   | TerminalSessionsChangeEvent
   | MemoryChangeEvent
   | TerminalActivityChangeEvent
+  | TerminalAttentionEvent
   | TerminalBranchChangeEvent
   | PrChangeEvent
   | PrAttentionEvent
@@ -277,6 +289,10 @@ export function broadcastTerminalActivityChange(
   payload: TerminalActivityChangeEvent['payload'],
 ): void {
   broadcastEvent({ type: 'TERMINAL_ACTIVITY_CHANGE', payload });
+}
+
+export function broadcastTerminalAttention(payload: TerminalAttentionEvent['payload']): void {
+  broadcastEvent({ type: 'TERMINAL_ATTENTION', payload });
 }
 
 export function broadcastTerminalBranchChange(

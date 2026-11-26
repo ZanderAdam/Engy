@@ -5,6 +5,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { ThemeToggle } from '@/components/theme-toggle';
 import { QuestionList } from '@/components/questions/question-list';
 import { InboxButton } from '@/components/inbox/inbox-button';
+import { AgentNotificationsButton } from '@/components/notifications/agent-notifications-button';
 import { HeaderActionDialogs, useHeaderActionState } from '@/components/header-action-state';
 import { shortcutText } from '@/lib/shortcuts';
 import { RiKeyboardLine, RiQuestionLine, RiSearchLine } from '@remixicon/react';
@@ -58,6 +59,7 @@ export function HeaderActions() {
           </PopoverContent>
         </Popover>
       )}
+      <AgentNotificationsButton onOpenQuestion={state.setSelectedTaskId} />
       <ThemeToggle />
       <HeaderActionDialogs state={state} />
     </div>

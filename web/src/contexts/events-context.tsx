@@ -68,6 +68,14 @@ interface TerminalActivityChangePayload {
   hookDriven?: boolean;
 }
 
+interface TerminalAttentionPayload {
+  sessionId: string;
+  sessionWorkspaceSlug?: string;
+  projectSlug?: string;
+  label: string;
+  message?: string;
+}
+
 interface PrChangePayload {
   workspaceId: number;
   repo: string;
@@ -127,6 +135,7 @@ interface ServerEventMap {
   TERMINAL_SESSIONS_CHANGE: TerminalSessionsChangePayload;
   MEMORY_CHANGE: MemoryChangePayload;
   TERMINAL_ACTIVITY_CHANGE: TerminalActivityChangePayload;
+  TERMINAL_ATTENTION: TerminalAttentionPayload;
   PR_CHANGE: PrChangePayload;
   PR_ATTENTION: PrAttentionPayload;
   INBOX_CHANGE: InboxChangePayload;

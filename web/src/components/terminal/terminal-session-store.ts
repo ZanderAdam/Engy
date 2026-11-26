@@ -123,6 +123,13 @@ function subscribeNumbered(listener: () => void): () => void {
   };
 }
 
+export function readVisibleDockSessionIds(): string[] {
+  for (const snapshot of byKey.values()) {
+    if (snapshot.visible) return snapshot.tabs.map((tab) => tab.sessionId);
+  }
+  return [];
+}
+
 export function readActiveTerminalId(): string | null {
   for (const snapshot of byKey.values()) {
     if (snapshot.visible) return snapshot.activeId;
