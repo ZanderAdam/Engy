@@ -11,6 +11,11 @@ export interface TextQuoteSelector {
   suffix: string;
 }
 
+export interface ThreadAnchor extends TextQuoteSelector {
+  /** 1-based line of the quote in the saved file, so a send without the file text can name it */
+  line?: number;
+}
+
 /** Minimal duck-type for the ProseMirror Node parts we use across the module */
 export interface PmNode {
   isText: boolean;

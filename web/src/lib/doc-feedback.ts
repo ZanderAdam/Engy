@@ -14,7 +14,7 @@ interface DocThread {
 
 interface FormatCommentsOptions {
   threads: Map<string, DocThread>;
-  /** Current document text; without it a thread shows its quote but no line number. */
+  /** Current file text; without it a thread falls back to the line stored in its anchor. */
   markdown?: string;
   filePath?: string;
 }
@@ -31,9 +31,9 @@ export function formatCommentsForExport({
     const quoted = renderThreadComments(thread.comments.filter((c) => !c.deletedAt));
     if (quoted.length === 0) continue;
 
-    const anchor = thread.metadata?.anchor as { exact?: string } | undefined;
+    const anchor = thread.metadata?.anchor as (QuoteInText & { line?: number }) | undefined;
     const exact = anchor?.exact;
-    const lineNum = exact && markdown ? findLineNumber(markdown, exact) : null;
+    const lineNum = exact && markdown ? findLineNumber(markdown, anchor) : anchor?.line;
     if (exact && lineNum) {
       lines.push(`Line ${lineNum}: "${exact}"`);
     } else if (exact) {
@@ -50,16 +50,40 @@ export function formatCommentsForExport({
   return [...header, ...lines].join('\n').trim();
 }
 
-function findLineNumber(markdown: string, exact: string): number | null {
-  const mdLines = markdown.split('\n');
-  for (let i = 0; i < mdLines.length; i++) {
-    if (mdLines[i].includes(exact)) return i + 1;
+function bodyStartLine(mdLines: string[]): number {
+  if (mdLines[0] !== '---') return 0;
+  const close = mdLines.indexOf('---', 1);
+  return close === -1 ? 0 : close + 1;
+}
+
+export interface QuoteInText {
+  exact: string;
+  prefix?: string;
+  suffix?: string;
+}
+
+function firstLineContaining(mdLines: string[], start: number, needle: string): number | null {
+  for (let i = start; i < mdLines.length; i++) {
+    if (mdLines[i].includes(needle)) return i + 1;
   }
+  return null;
+}
+
+// The quote's context picks the right line when the same text appears more than once.
+function searchNeedles({ exact, prefix = '', suffix = '' }: QuoteInText): string[] {
+  const needles = [prefix + exact + suffix, prefix + exact, exact + suffix, exact];
   const firstChunk = exact.split('\n')[0].trim();
-  if (firstChunk && firstChunk !== exact) {
-    for (let i = 0; i < mdLines.length; i++) {
-      if (mdLines[i].includes(firstChunk)) return i + 1;
-    }
+  if (firstChunk) needles.push(firstChunk);
+  return [...new Set(needles)];
+}
+
+export function findLineNumber(markdown: string, quote: QuoteInText): number | null {
+  if (!quote.exact.trim()) return null;
+  const mdLines = markdown.split('\n');
+  const start = bodyStartLine(mdLines);
+  for (const needle of searchNeedles(quote)) {
+    const line = firstLineContaining(mdLines, start, needle);
+    if (line) return line;
   }
   return null;
 }

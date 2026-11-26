@@ -297,6 +297,18 @@ describe('comment delivery', () => {
       expect(pastes()[0]).toContain('Live note');
     });
 
+    it('[FR-EDITOR-240] should name the quote and line of a new comment pushed live', async () => {
+      await caller.comment.setLive({ scope: DOC, sessionId: SESSION });
+      await caller.comment.createThread({
+        ...DOC,
+        threadId: 't1',
+        initialComment: { id: 't1-c1', body: block('Live note') },
+        metadata: { anchor: { exact: 'token expiry', prefix: '', suffix: '', line: 12 } },
+      });
+
+      expect(pastes()[0]).toContain('Line 12: "token expiry"');
+    });
+
     it('[FR-EDITOR-240] should push a reply in an existing thread', async () => {
       await docThread('t1', 'Root');
       await caller.comment.setLive({ scope: DOC, sessionId: SESSION });

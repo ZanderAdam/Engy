@@ -34,7 +34,7 @@ import {
 } from "@/components/ui/tooltip";
 import { InMemoryThreadStore, DefaultThreadStoreAuth } from "./thread-store";
 import type { CommentStore } from "./thread-store";
-import { snapshotAnchors } from "./comments/snapshot";
+import { anchorForRange, snapshotAnchors } from "./comments/snapshot";
 import { reconcileAnchors } from "./comments/reconcile";
 import { countThreads, type ThreadCounts } from "./comments/thread-counts";
 import { liveToggleSlot } from "./comments/live-toggle-slot";
@@ -251,15 +251,25 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorPro
     onOutlineChangeRef.current?.(extractOutline(editor.document as any));
   }, [editor]);
 
+  const getCurrentMarkdown = useCallback(() => {
+    return normalizeMarkdown(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      editor.blocksToMarkdownLossy(mermaidToCodeBlock(editor.document as any) as any),
+    );
+  }, [editor]);
+
+  const getFileText = useCallback(
+    () => frontmatterRef.current + getCurrentMarkdown(),
+    [getCurrentMarkdown],
+  );
+
   const persist = useCallback((): string => {
+    const markdown = getCurrentMarkdown();
+    const full = frontmatterRef.current + markdown;
     if (comments) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      snapshotAnchors((editor as any)._tiptapEditor.state.doc, threadStore);
+      snapshotAnchors((editor as any)._tiptapEditor.state.doc, threadStore, full);
     }
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const raw = editor.blocksToMarkdownLossy(mermaidToCodeBlock(editor.document as any) as any);
-    const markdown = normalizeMarkdown(raw);
-    const full = frontmatterRef.current + markdown;
     const contentHash = simpleHash(markdown);
     if (contentHash === lastContentHashRef.current) {
       setSaveStatus('idle');
@@ -270,7 +280,7 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorPro
     onSaveRef.current(full);
     markSaved();
     return full;
-  }, [editor, comments, threadStore, markSaved]);
+  }, [editor, comments, threadStore, markSaved, getCurrentMarkdown]);
 
   const persistRef = useRef(persist);
   useEffect(() => { persistRef.current = persist; }, [persist]);
@@ -345,18 +355,11 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorPro
     [editor, autosave, persist],
   );
 
-  const getCurrentMarkdown = useCallback(() => {
-    return normalizeMarkdown(
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      editor.blocksToMarkdownLossy(mermaidToCodeBlock(editor.document as any) as any),
-    );
-  }, [editor]);
-
   const getFormattedComments = useCallback(() => {
     const threads = threadStore.getThreads();
     if (threads.size === 0) return '';
-    return formatCommentsForExport({ threads, markdown: getCurrentMarkdown(), filePath });
-  }, [threadStore, getCurrentMarkdown, filePath]);
+    return formatCommentsForExport({ threads, markdown: getFileText(), filePath });
+  }, [threadStore, getFileText, filePath]);
 
   const commentScope = useMemo(
     () =>
@@ -368,8 +371,8 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorPro
   const commentDelivery = useCommentDelivery(commentScope);
 
   const handleSendComments = useCallback(() => {
-    commentDelivery.send({ markdown: getCurrentMarkdown(), filePath });
-  }, [commentDelivery, getCurrentMarkdown, filePath]);
+    commentDelivery.send({ markdown: getFileText(), filePath });
+  }, [commentDelivery, getFileText, filePath]);
 
   const commentsPanelOpen = comments && hasThreads && !commentsCollapsed;
   const liveSlot = liveToggleSlot({
@@ -426,13 +429,18 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorPro
   }, [autosave]);
 
   useEffect(() => {
-    return () => {
-      if (comments) {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        snapshotAnchors((editor as any)._tiptapEditor.state.doc, threadStore);
-      }
+    if (!comments) return;
+    threadStore.anchorSource = () => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { doc, selection } = (editor as any)._tiptapEditor.state;
+      return anchorForRange(doc, selection.from, selection.to, getFileText());
     };
-  }, [editor, comments, threadStore]);
+    return () => {
+      threadStore.anchorSource = null;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      snapshotAnchors((editor as any)._tiptapEditor.state.doc, threadStore, getFileText());
+    };
+  }, [editor, comments, threadStore, getFileText]);
 
   return (
     <BlockNoteView

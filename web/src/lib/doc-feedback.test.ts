@@ -9,12 +9,12 @@ function block(text: string) {
 
 function thread(
   body: string,
-  opts: { resolved?: boolean; exact?: string; deletedAt?: Date | null } = {},
+  opts: { resolved?: boolean; exact?: string; line?: number; deletedAt?: Date | null } = {},
 ) {
   return {
     resolved: opts.resolved ?? false,
     deletedAt: opts.deletedAt ?? null,
-    metadata: opts.exact ? { anchor: { exact: opts.exact } } : {},
+    metadata: opts.exact ? { anchor: { exact: opts.exact, line: opts.line } } : {},
     comments: [{ deletedAt: null, body: block(body) }],
   };
 }
@@ -38,6 +38,39 @@ describe('formatCommentsForExport', () => {
 
     expect(result).toContain('Line 2: "Second paragraph."');
     expect(result).toContain('> **user:** Clarify this');
+  });
+
+  it('[FR-EDITOR-170] names the line stored in the anchor when no file text is given', () => {
+    const threads = new Map([['t1', thread('Clarify this', { exact: 'Third paragraph.', line: 3 })]]);
+    const result = formatCommentsForExport({ threads });
+
+    expect(result).toContain('Line 3: "Third paragraph."');
+  });
+
+  it('[FR-EDITOR-170] prefers the line found in the given file text over a stale stored line', () => {
+    const threads = new Map([['t1', thread('Clarify this', { exact: 'Third paragraph.', line: 9 })]]);
+    const result = formatCommentsForExport({ threads, markdown: MARKDOWN });
+
+    expect(result).toContain('Line 3: "Third paragraph."');
+  });
+
+  it('[FR-EDITOR-170] uses the quote context to name the right line when the text repeats', () => {
+    const markdown = '## Sessions\n\nSessions expire after one hour.';
+    const repeated = {
+      resolved: false,
+      metadata: { anchor: { exact: 'Sessions', prefix: '', suffix: ' expire after one hour.' } },
+      comments: [{ body: block('Which sessions?') }],
+    };
+    const result = formatCommentsForExport({ threads: new Map([['t1', repeated]]), markdown });
+
+    expect(result).toContain('Line 3: "Sessions"');
+  });
+
+  it('[FR-EDITOR-170] names no line for a quote that is only whitespace', () => {
+    const threads = new Map([['t1', thread('Odd', { exact: ' ' })]]);
+    const result = formatCommentsForExport({ threads, markdown: MARKDOWN });
+
+    expect(result).not.toContain('Line ');
   });
 
   it('[FR-EDITOR-170] names each thread id so an agent can reply to it', () => {

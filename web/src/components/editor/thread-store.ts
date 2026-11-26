@@ -11,6 +11,7 @@ import { toast } from 'sonner';
 import type { AppRouter } from '@/server/trpc/root';
 import { randomId } from '@/lib/random-id';
 import { getTrpcClientOptions } from '@/lib/trpc';
+import type { ThreadAnchor } from './comments/types';
 
 export { DefaultThreadStoreAuth };
 
@@ -27,9 +28,21 @@ export interface CommentStore extends ThreadStore {
   setThreadMetadata(threadId: string, anchor: Record<string, unknown>): void;
   /** Re-reads threads from the DB, discarding local state (DB-backed stores only). */
   refresh?(): Promise<void>;
+  /** The editor's anchor for the text a new thread is about to mark; null when no editor is attached. */
+  anchorSource: AnchorSource | null;
 }
 
+export type AnchorSource = () => ThreadAnchor | null;
+
 const USER_ID = 'local-user';
+
+// BlockNote marks the selection only after createThread returns, so the anchor
+// must be read from the editor now or the first send goes out without it.
+function newThreadMetadata(metadata: unknown, anchorSource: AnchorSource | null): unknown {
+  const anchor = anchorSource?.();
+  if (!anchor) return metadata;
+  return { ...(metadata as Record<string, unknown> | undefined), anchor };
+}
 
 // ---------------------------------------------------------------------------
 // InMemoryThreadStore — session-scoped, no persistence
@@ -39,6 +52,7 @@ export class InMemoryThreadStore extends ThreadStore implements CommentStore {
   private threads: Map<string, ThreadData> = new Map();
   private subscribers: Set<(threads: Map<string, ThreadData>) => void> = new Set();
   private readonly userId: string;
+  anchorSource: AnchorSource | null = null;
 
   constructor(userId: string, auth: ThreadStoreAuth) {
     super(auth);
@@ -80,7 +94,7 @@ export class InMemoryThreadStore extends ThreadStore implements CommentStore {
       updatedAt: new Date(),
       comments: [comment],
       resolved: false,
-      metadata: options.metadata,
+      metadata: newThreadMetadata(options.metadata, this.anchorSource),
     };
 
     this.threads.set(threadId, thread);
@@ -243,6 +257,7 @@ export class EngyThreadStore extends ThreadStore implements CommentStore {
   private subscribers: Set<(threads: Map<string, ThreadData>) => void> = new Set();
   readonly workspaceSlug: string | undefined;
   readonly documentPath: string;
+  anchorSource: AnchorSource | null = null;
 
   readonly ready: Promise<void>;
 
@@ -305,6 +320,7 @@ export class EngyThreadStore extends ThreadStore implements CommentStore {
     const threadId = randomId();
     const commentId = randomId();
     const now = new Date();
+    const metadata = newThreadMetadata(options.metadata, this.anchorSource);
 
     const thread: ThreadData = {
       type: 'thread',
@@ -312,7 +328,7 @@ export class EngyThreadStore extends ThreadStore implements CommentStore {
       createdAt: now,
       updatedAt: now,
       resolved: false,
-      metadata: options.metadata ?? {},
+      metadata: metadata ?? {},
       comments: [{
         type: 'comment',
         id: commentId,
@@ -334,7 +350,7 @@ export class EngyThreadStore extends ThreadStore implements CommentStore {
         documentPath: this.documentPath,
         threadId,
         initialComment: { id: commentId, body: options.initialComment.body, metadata: options.initialComment.metadata },
-        metadata: options.metadata,
+        metadata,
       })
       .catch((err: unknown) => {
         this.threads.delete(threadId);

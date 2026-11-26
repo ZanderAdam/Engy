@@ -18,11 +18,13 @@ vi.mock('@trpc/client', async (importOriginal) => {
 import { createTRPCClient } from '@trpc/client';
 import { EngyThreadStore } from './thread-store';
 
-function makeMutate(impl: () => Promise<void>) {
-  return { mutate: () => impl() };
+type MutateImpl = (input?: unknown) => Promise<void>;
+
+function makeMutate(impl: MutateImpl) {
+  return { mutate: (input: unknown) => impl(input) };
 }
 
-function makeStubClient(overrides: Partial<Record<string, () => Promise<void>>> = {}) {
+function makeStubClient(overrides: Partial<Record<string, MutateImpl>> = {}) {
   const resolve = () => Promise.resolve();
   return {
     comment: {
@@ -42,7 +44,7 @@ function makeStubClient(overrides: Partial<Record<string, () => Promise<void>>> 
 }
 
 async function buildStore(
-  clientOverrides: Partial<Record<string, () => Promise<void>>> = {},
+  clientOverrides: Partial<Record<string, MutateImpl>> = {},
 ): Promise<EngyThreadStore> {
   const stub = makeStubClient(clientOverrides);
   (createTRPCClient as ReturnType<typeof vi.fn>).mockReturnValue(stub);
@@ -63,6 +65,24 @@ describe('[FR-EDITOR-080] EngyThreadStore', () => {
         initialComment: { body: { type: 'doc', content: [] } as any },
       });
       expect(store.getThreads().has(thread.id)).toBe(true);
+    });
+
+    it('[FR-EDITOR-170] should save the editor anchor with a new thread so its first send can quote it', async () => {
+      const inputs: unknown[] = [];
+      const store = await buildStore({
+        createThread: async (input) => {
+          inputs.push(input);
+        },
+      });
+      const anchor = { exact: 'quoted text', prefix: '', suffix: '', line: 7 };
+      store.anchorSource = () => anchor;
+
+      const thread = await store.createThread({
+        initialComment: { body: { type: 'doc', content: [] } as any },
+      });
+
+      expect(thread.metadata).toEqual({ anchor });
+      expect(inputs[0]).toMatchObject({ metadata: { anchor } });
     });
 
     it('[FR-EDITOR-080] should roll back and toast on mutation failure', async () => {
