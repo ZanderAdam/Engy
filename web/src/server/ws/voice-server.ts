@@ -60,7 +60,7 @@ function sendVoiceEvent(ws: WebSocket, event: VoiceEvent): void {
  * reaches the recognizer at all.
  */
 export function createVoiceWebSocketServer(): WebSocketServer {
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
 
   wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
     const workspaceSlug = new URL(req.url ?? '/', 'http://localhost').searchParams.get('workspace');

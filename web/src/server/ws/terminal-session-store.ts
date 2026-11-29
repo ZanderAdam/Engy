@@ -36,6 +36,16 @@ export function deletePersistedTerminalSession(sessionId: string): void {
   }
 }
 
+const INLINE_TOKEN_PREFIX = /\bENGY_MCP_TOKEN='[^']*' ?/g;
+const INLINE_CODEX_TOKEN_OVERRIDE = / -c 'mcp_servers\.Engy\.http_headers[^']*x-engy-token[^']*'/g;
+const CODEX_ENV_TOKEN_OVERRIDE = ` -c 'mcp_servers.Engy.env_http_headers={"x-engy-token"="ENGY_MCP_TOKEN"}'`;
+
+function stripInlineTokens(command: string): string {
+  return command
+    .replace(INLINE_TOKEN_PREFIX, '')
+    .replace(INLINE_CODEX_TOKEN_OVERRIDE, CODEX_ENV_TOKEN_OVERRIDE);
+}
+
 function isValidMeta(value: unknown): value is TerminalSessionMeta {
   if (value === null || typeof value !== 'object') return false;
   const meta = value as Record<string, unknown>;
@@ -71,6 +81,13 @@ export function loadPersistedTerminalSessions(state: AppState): void {
         // recomputes from an empty set and would otherwise floor a stale count
         // to 0 instead of decrementing it.
         row.meta.activeSubagents = undefined;
+        if (row.meta.command) {
+          const cleaned = stripInlineTokens(row.meta.command);
+          if (cleaned !== row.meta.command) {
+            row.meta.command = cleaned;
+            persistTerminalSession(row.sessionId, row.meta);
+          }
+        }
         state.terminalSessionMeta.set(row.sessionId, row.meta);
         state.restoredTerminalSessions.add(row.sessionId);
         restored++;

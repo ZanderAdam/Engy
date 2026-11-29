@@ -36,6 +36,7 @@ Test the code in the checkout that holds the change. For a full sweep with no ch
 1. If `pnpm dev` already runs for this checkout, use it. A second instance for the same checkout fails.
 2. In a fresh worktree, run `pnpm install --frozen-lockfile` first. Without it, `pnpm dev` fails with `tsx: not found`.
 3. Run `pnpm dev` in the background and read the port from `[dev] web + client running on http://localhost:<port>`.
+3a. Read the token from `<checkout>/web/.dev-engy/auth-token`. Every page and API call needs it. Tell each tester to open `http://localhost:<port>/?token=<token>` once per browser session before any other route (see `references/tester-brief.md`).
 4. Confirm that this instance uses `.dev-engy/`, and map the port to this checkout with `lsof`. Port 3000 with no `ENGY_DIR` override is prod. Do not test against prod, and do not use any other running instance, because tester data would stay in it.
 5. A fresh `.dev-engy/` has no workspaces. Create one with `workspace.create` over tRPC, backed by a tiny git repo in the scratchpad. Seed the data each check needs, such as a project and tasks.
 6. If the web server crashes or serves stale code while the daemon stays up, stop it, run `rm -rf web/.next/dev/cache`, and start it again.

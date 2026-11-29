@@ -3,13 +3,14 @@
 import { useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useOnEventsConnect, useOnServerEvent } from '@/contexts/events-context';
+import { authFetch } from '@/lib/client-auth';
 import type { SessionListItem } from '@/components/terminal/session-to-tab';
 import { projectTerminals } from '@/components/terminal/terminal-board-model';
 
 const ALL_SESSIONS_KEY = ['terminal-sessions', 'all'];
 
 async function fetchAllSessions(): Promise<SessionListItem[]> {
-  const res = await fetch('/api/terminal/sessions?all=1');
+  const res = await authFetch('/api/terminal/sessions?all=1');
   if (!res.ok) throw new Error(`Failed to load terminal sessions: ${res.status}`);
   const data = (await res.json()) as { sessions: SessionListItem[] };
   return data.sessions;

@@ -31,6 +31,7 @@ Worktree dir is `.claude/worktrees/engy-session-<shortId>` with branch `engy/ses
 - Session identity is mutually exclusive: `--session-id <sessionId>` for new sessions, `--resume <sessionId>` for resumed ones (caller-supplied `--resume` flag also counts). Setting both is a CLI error.
 - Container/coder modes append `--add-dir <workingDir>` because the worktree isn't the cwd.
 - Every non-remote spawn sets `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1` in the process env so CLAUDE.md, rules, and skills from `--add-dir` dirs (notably the project docs dir) load into agent context. Mirrored in the terminal manager's spawn paths.
+- `validateConfig` rejects a spawn when `config.env` holds any key (the daemon builds the agent env; even `CLAUDE_CODE_SHELL_PREFIX`, `CLAUDE_ENV_FILE` or `ANTHROPIC_BASE_URL` would run code or redirect traffic; add an exact-key allowlist if the server ever sends env), or when `flags` holds anything but `--append-system-prompt <v>`, `--add-dir <v>`, `--resume <uuid>`, `--verbose`, `--dangerously-skip-permissions`. A value that starts with `-` is refused for every value flag. Add a new flag to the allowlist in `agent-spawner.ts` when the server starts sending it.
 - Coder mode: prompt is the **first positional arg**, before flags — variadic flags like `--add-dir <directories...>` would otherwise slurp it.
 - Remote mode: argv is just `['--remote', prompt]` — no JSON output, no schema, no session id.
 

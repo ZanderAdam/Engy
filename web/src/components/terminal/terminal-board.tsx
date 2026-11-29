@@ -120,7 +120,7 @@ export function TerminalBoardSection({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   lanes: Record<TerminalLane, SessionListItem[]>;
-  children: React.ReactNode;
+  children?: React.ReactNode;
 }) {
   return (
     <Collapsible asChild open={open} onOpenChange={onOpenChange}>

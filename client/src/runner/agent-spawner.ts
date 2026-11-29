@@ -64,6 +64,76 @@ export const TASK_COMPLETION_SCHEMA = JSON.stringify({
 const DEFAULT_TIMEOUT_MS = 30 * 60 * 1000;
 const KILL_GRACE_MS = 5000;
 
+/**
+ * Allowlisted environment variable names that the Claude CLI needs when spawned
+ * on the host (non-container) mode. All ANTHROPIC_* and CLAUDE_* prefixed vars
+ * are included automatically to cover auth keys and CLI config.
+ *
+ * We use an allowlist rather than inheriting the full process.env so that
+ * prompt-injected agents cannot read unrelated credentials (database URLs, cloud
+ * provider keys, etc.) that the daemon happens to carry.
+ */
+const AGENT_ENV_ALLOWLIST = new Set([
+  'PATH', 'HOME', 'USER', 'LOGNAME', 'TERM', 'SHELL',
+  'TMPDIR', 'TEMP', 'TMP',
+  'LANG', 'LC_ALL', 'LC_CTYPE', 'LC_MESSAGES',
+  'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'XDG_RUNTIME_DIR',
+  // NODE_OPTIONS/NODE_PATH are deliberately NOT forwarded: NODE_OPTIONS=--require
+  // would inject arbitrary code into the agent CLI's Node process. The CLIs don't
+  // need them; set process limits explicitly in spawn config if ever required.
+  // ENGY_SERVER_URL lets the spawned agent's MCP client reach back to the server
+  'ENGY_SERVER_URL',
+]);
+
+const SESSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const AGENT_FLAGS_WITH_VALUE = new Set(['--append-system-prompt', '--add-dir', '--resume']);
+const AGENT_FLAGS_WITHOUT_VALUE = new Set(['--verbose', '--dangerously-skip-permissions']);
+
+function assertAgentEnvAllowed(env: Record<string, string> | undefined): void {
+  const [key] = Object.keys(env ?? {});
+  if (key !== undefined) {
+    throw new Error(
+      `Env var ${key} is not allowed for agent sessions. The daemon builds the agent environment itself; remove config.env from the start request.`,
+    );
+  }
+}
+
+function assertAgentFlagsAllowed(flags: string[]): void {
+  for (let i = 0; i < flags.length; i++) {
+    const flag = flags[i];
+    if (AGENT_FLAGS_WITH_VALUE.has(flag)) {
+      if (i + 1 >= flags.length) throw new Error(`Agent flag ${flag} needs a value.`);
+      const value = flags[++i];
+      if (value.startsWith('-')) {
+        throw new Error(
+          `Agent flag ${flag} got the value ${JSON.stringify(value)}, which looks like another flag. Pass a plain value.`,
+        );
+      }
+      if (flag === '--resume' && !SESSION_ID_RE.test(value)) {
+        throw new Error(`Agent flag --resume needs a session id (UUID), got ${JSON.stringify(value)}.`);
+      }
+    } else if (!AGENT_FLAGS_WITHOUT_VALUE.has(flag)) {
+      throw new Error(
+        `Agent flag ${JSON.stringify(flag)} is not allowed. Allowed: ${[...AGENT_FLAGS_WITH_VALUE, ...AGENT_FLAGS_WITHOUT_VALUE].join(', ')}.`,
+      );
+    }
+  }
+}
+
+function buildAgentEnv(extra?: Record<string, string>): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value === undefined) continue;
+    const include =
+      AGENT_ENV_ALLOWLIST.has(key) ||
+      key.startsWith('ANTHROPIC_') ||
+      key.startsWith('CLAUDE_');
+    if (include) env[key] = value;
+  }
+  return { ...env, ...extra };
+}
+
 // Claude's `--output-format json` emits one JSON object on its own line. In
 // coder mode, `coder ssh` allocates a PTY and appends terminal escape
 // sequences after the JSON, which breaks a whole-buffer JSON.parse. Find the
@@ -139,6 +209,9 @@ export class AgentSpawner {
   }
 
   private validateConfig(config: SpawnConfig): void {
+    assertAgentEnvAllowed(config.env);
+    assertAgentFlagsAllowed(config.flags);
+
     if (config.remote) return; // Remote mode has no local validation constraints
 
     const isIsolated = config.containerMode || !!config.coderWorkspace;
@@ -220,7 +293,7 @@ export class AgentSpawner {
 
     return spawn('claude', args, {
       cwd: config.workingDir,
-      env: { ...process.env, ...env },
+      env: buildAgentEnv(env),
       stdio: ['pipe', 'pipe', 'pipe'],
     });
   }

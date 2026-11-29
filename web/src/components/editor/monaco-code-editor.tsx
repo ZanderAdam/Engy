@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef } from 'react';
 import Editor, { type BeforeMount, type OnMount } from '@monaco-editor/react';
 import type { editor } from 'monaco-editor';
 import { ENGY_THEME_NAME, ENGY_CYBERPUNK_THEME_NAME } from './monaco-theme';
+import './monaco-loader';
 import { configureMonaco } from './monaco-setup';
 import { useThemeFlavor } from '@/components/theme-provider';
 import { buildCodeEditorOptions } from './monaco-options';

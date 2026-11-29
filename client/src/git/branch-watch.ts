@@ -1,11 +1,8 @@
 import path from 'node:path';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { readFile } from 'node:fs/promises';
 import { watch, type FSWatcher, type ChokidarOptions } from 'chokidar';
+import { localGitRunner } from './index.js';
 import type { WsClient } from '../ws/client.js';
-
-const execFileAsync = promisify(execFile);
 
 // Same default as SpecWatcher: avoids libuv FSEvents interference with
 // node-pty master-fd reads on macOS, which silently drops PTY child output.
@@ -38,12 +35,7 @@ interface SessionRegistration {
  */
 async function resolveGitDir(workingDir: string): Promise<string | undefined> {
   try {
-    const { stdout } = await execFileAsync('git', [
-      '-C',
-      workingDir,
-      'rev-parse',
-      '--absolute-git-dir',
-    ]);
+    const { stdout } = await localGitRunner(['-C', workingDir, 'rev-parse', '--absolute-git-dir']);
     return stdout.trim() || undefined;
   } catch {
     return undefined;

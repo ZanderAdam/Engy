@@ -35,7 +35,7 @@ nohup pnpm dev > /tmp/claude/engy-dev.log 2>&1 &
 grep -E '\[dev\]|Ready on' /tmp/claude/engy-dev.log
 ```
 
-Read the port from the `[dev]` log line (it auto-picks a free one). If a healthy dev server is already running for this repo, reuse it. Confirm health and data source with two sandbox-off curls (see safety rules). The dev server is **fragile** — if it returns `HTTP 000` or screenshots show `ERR_CONNECTION_REFUSED`, see `references/dev-environment.md` → "Turbopack OOM / crash recovery".
+Read the port from the `[dev]` log line (it auto-picks a free one). Read the token from `web/.dev-engy/auth-token` and open `http://localhost:<port>/?token=<token>` once per browser session before the first screenshot; without it the app is empty. Curl calls need the header `x-engy-token: <token>`. If a healthy dev server is already running for this repo, reuse it. Confirm health and data source with two sandbox-off curls (see safety rules). The dev server is **fragile** — if it returns `HTTP 000` or screenshots show `ERR_CONNECTION_REFUSED`, see `references/dev-environment.md` → "Turbopack OOM / crash recovery".
 
 ## Step 3 — Drive the browser
 

@@ -1,8 +1,8 @@
 import { execFile } from 'node:child_process';
 import { join, isAbsolute, resolve, dirname } from 'node:path';
-import { open, readFile, writeFile, readdir, stat, lstat, mkdir } from 'node:fs/promises';
+import { readFile, readdir, stat, lstat } from 'node:fs/promises';
 import { promisify } from 'node:util';
-import { simpleGit } from 'simple-git';
+import { simpleGit, type SimpleGit } from 'simple-git';
 import type { BranchDiffTarget, GitFileStatus, GitWorktreeEntry } from '@engy/common';
 
 const execFileAsync = promisify(execFile);
@@ -18,8 +18,30 @@ export type GitRunner = (
   options?: GitRunOptions,
 ) => Promise<{ stdout: string; stderr: string }>;
 
+// A repo's own .git/config can name programs git runs on read-only commands
+// (core.fsmonitor on status), on fetch (ext:: remotes) and on worktree add or
+// merge (hooks a sandboxed agent wrote into .git/hooks).
+const SAFE_GIT_CONFIG = [
+  '-c',
+  'core.fsmonitor=false',
+  '-c',
+  'protocol.ext.allow=never',
+  '-c',
+  'core.hooksPath=/dev/null',
+];
+
+export function safeSimpleGit(dir: string): SimpleGit {
+  // simple-git refuses any core.fsmonitor setting unless this is on, including
+  // the `false` that turns the repo's own program off. Its own guards already
+  // block ext:: transports.
+  return simpleGit(dir, {
+    config: ['core.fsmonitor=false', 'core.hooksPath=/dev/null'],
+    unsafe: { allowUnsafeFsMonitor: true, allowUnsafeHooksPath: true },
+  });
+}
+
 export const localGitRunner: GitRunner = (args, options) =>
-  execFileAsync('git', args, {
+  execFileAsync('git', [...SAFE_GIT_CONFIG, ...args], {
     maxBuffer: EXEC_MAX_BUFFER,
     // The daemon is non-interactive: without this a remote needing credentials
     // parks git on a prompt forever, and killing the promise would orphan it.
@@ -123,7 +145,7 @@ function parseNameStatusOutput(
 }
 
 export async function getBranchInfo(dir: string): Promise<BranchInfo> {
-  const git = simpleGit(dir);
+  const git = safeSimpleGit(dir);
   const status = await git.status();
   return {
     current: status.current ?? 'HEAD',
@@ -132,7 +154,7 @@ export async function getBranchInfo(dir: string): Promise<BranchInfo> {
 }
 
 export async function getStatus(dir: string): Promise<FileStatus[]> {
-  const git = simpleGit(dir);
+  const git = safeSimpleGit(dir);
   const status = await git.status();
   return status.files.map((f) => ({
     path: f.path,
@@ -312,7 +334,7 @@ export async function isTracked(
   runGit: GitRunner,
 ): Promise<boolean> {
   try {
-    await runGit(['-C', dir, 'ls-files', '--error-unmatch', filePath]);
+    await runGit(['-C', dir, 'ls-files', '--error-unmatch', '--', filePath]);
     return true;
   } catch {
     return false;
@@ -480,6 +502,7 @@ export async function getShow(
   commitHash: string,
   runGit: GitRunner = localGitRunner,
 ): Promise<{ files: Array<{ path: string; status: GitFileStatus; oldPath?: string }> }> {
+  validateRef(commitHash, 'commitHash');
   // `diff-tree <hash>` prints nothing for merge commits, so diff against the
   // first parent explicitly (GitHub behavior). Root commits have no parent —
   // fall back to `--root`.
@@ -536,6 +559,7 @@ export async function getBranchFiles(
   mergeBase: string;
   head?: string;
 }> {
+  validateRef(base, 'base');
   const mergeBase = await resolveMergeBase(dir, base, runGit);
   // `-M` matches getShow, so branch diffs report renames rather than add+delete pairs.
   const diffArgs = ['-C', dir, 'diff', '--name-status', '-M', mergeBase];
@@ -706,7 +730,28 @@ export async function listWorktrees(
   return parseWorktreeList(stdout);
 }
 
-function resolveAndValidatePath(dir: string, filePath: string): string {
+// Refs starting with '-' would be interpreted as git flags (arg injection).
+// Allow hex SHAs (abbreviated or full) and standard ref name characters.
+const SAFE_REF_RE = /^(?:[0-9a-f]{4,40}|[A-Za-z0-9][A-Za-z0-9._/~^@{}!+-]*)$/i;
+
+export function validateRef(ref: string, label = 'ref'): void {
+  if (!ref || !SAFE_REF_RE.test(ref)) {
+    throw new Error(`Invalid git ${label}: ${JSON.stringify(ref)}`);
+  }
+}
+
+const FETCH_REFSPEC_RE =
+  /^\+?(?:refs\/pull\/\d+\/head|refs\/heads\/[A-Za-z0-9][A-Za-z0-9._/-]*):refs\/engy\/[A-Za-z0-9][A-Za-z0-9._/-]*$/;
+
+export function validateFetchRefspec(refspec: string): void {
+  if (!FETCH_REFSPEC_RE.test(refspec) || refspec.includes('..')) {
+    throw new Error(
+      `Invalid fetch refspec ${JSON.stringify(refspec)}: expected refs/pull/<n>/head or refs/heads/<name> as source and refs/engy/<name> as destination`,
+    );
+  }
+}
+
+export function resolveAndValidatePath(dir: string, filePath: string): string {
   const fullPath = isAbsolute(filePath) ? filePath : resolve(dir, filePath);
   const resolvedDir = resolve(dir);
   if (!fullPath.startsWith(resolvedDir + '/') && fullPath !== resolvedDir) {
@@ -722,30 +767,17 @@ export async function getFileContent(
   runGit: GitRunner = localGitRunner,
 ): Promise<string> {
   if (ref) {
+    validateRef(ref);
     const root = await getGitRoot(dir, runGit);
+    // Note: `--` cannot be used before `ref:path` in `git show` because git
+    // would treat the argument as a filesystem path rather than an object id.
+    // validateRef() above already rejects refs starting with '-', which is the
+    // only arg-injection vector for this form.
     const { stdout } = await runGit(['-C', root, 'show', `${ref}:${filePath}`]);
     return stdout;
   }
   const fullPath = resolveAndValidatePath(dir, filePath);
   return readFile(fullPath, 'utf-8');
-}
-
-/** The last `maxBytes` of a file, so a huge log does not cross the control socket whole. */
-export async function getFileTail(
-  dir: string,
-  filePath: string,
-  maxBytes: number,
-): Promise<string> {
-  const file = await open(resolveAndValidatePath(dir, filePath), 'r');
-  try {
-    const { size } = await file.stat();
-    const length = Math.min(size, maxBytes);
-    const buffer = Buffer.alloc(length);
-    await file.read(buffer, 0, length, size - length);
-    return buffer.toString('utf-8');
-  } finally {
-    await file.close();
-  }
 }
 
 /**
@@ -767,11 +799,15 @@ export async function getFileBytes(
   maxBytes = EXEC_MAX_BUFFER,
 ): Promise<Buffer> {
   if (ref) {
+    validateRef(ref);
     const root = await getGitRoot(dir, localGitRunner);
-    const { stdout } = await execFileAsync('git', ['-C', root, 'show', `${ref}:${filePath}`], {
-      encoding: 'buffer',
-      maxBuffer: maxBytes,
-    });
+    // `--` cannot be used before `ref:path` in `git show` (it turns the arg
+    // into a path lookup). validateRef() rejects any ref starting with '-'.
+    const { stdout } = await execFileAsync(
+      'git',
+      [...SAFE_GIT_CONFIG, '-C', root, 'show', `${ref}:${filePath}`],
+      { encoding: 'buffer', maxBuffer: maxBytes },
+    );
     return stdout;
   }
   const fullPath = resolveAndValidatePath(dir, filePath);
@@ -780,16 +816,6 @@ export async function getFileBytes(
     throw new Error(`File too large to read (${size} bytes, max ${maxBytes})`);
   }
   return readFile(fullPath);
-}
-
-export async function writeFileContent(
-  dir: string,
-  filePath: string,
-  content: string | Buffer,
-): Promise<void> {
-  const fullPath = resolveAndValidatePath(dir, filePath);
-  await mkdir(dirname(fullPath), { recursive: true });
-  await writeFile(fullPath, content);
 }
 
 const GLOB_SKIP_DIRS = new Set(['.git', 'node_modules', 'dist', 'build', '.next', '__pycache__']);
@@ -831,9 +857,7 @@ function matchesPatterns(filePath: string, patterns: string[]): boolean {
 
 async function isGitRepo(dir: string): Promise<boolean> {
   try {
-    await execFileAsync('git', ['-C', dir, 'rev-parse', '--git-dir'], {
-      maxBuffer: EXEC_MAX_BUFFER,
-    });
+    await localGitRunner(['-C', dir, 'rev-parse', '--git-dir']);
     return true;
   } catch {
     return false;
@@ -852,7 +876,7 @@ export async function globTestFiles(repoDir: string, patterns: string[]): Promis
       '--',
       ...patterns,
     ];
-    const { stdout } = await execFileAsync('git', args, { maxBuffer: EXEC_MAX_BUFFER });
+    const { stdout } = await localGitRunner(args);
     return stdout
       .split('\n')
       .filter(Boolean)

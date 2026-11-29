@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   closeOtherTabs,
   closeTabsToRight,
@@ -8,7 +8,9 @@ import {
   deriveDefaultTitle,
   deriveDocumentTitle,
   findReusableProjectTab,
+  loadPersisted,
   navigateOrReuseTab,
+  normalizeVirtualPath,
   projectTabKey,
   redirectTab,
   type Tab,
@@ -408,5 +410,23 @@ describe('tab-state dedup', () => {
     it('should name the directory on the open route', () => {
       expect(deriveDocumentTitle('/open?path=%2Fhome%2Fme%2Frepo')).toBe('repo · Open · Engy');
     });
+  });
+});
+
+describe('auth token in tab paths', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('should drop the token param and keep the rest of the query', () => {
+    expect(normalizeVirtualPath('/w/ws?token=secret-0123456789&terminal=t1')).toBe(
+      '/w/ws?terminal=t1',
+    );
+    expect(normalizeVirtualPath('/?token=secret-0123456789')).toBe('/');
+  });
+
+  it('should remove a token saved in a tab path before the tabs are used', () => {
+    const saved = { tabs: [tab({ virtualPath: '/w/ws?token=secret-0123456789' })], activeTabId: 'a' };
+    vi.stubGlobal('window', { localStorage: { getItem: () => JSON.stringify(saved) } });
+
+    expect(loadPersisted()?.tabs[0].virtualPath).toBe('/w/ws');
   });
 });

@@ -6,12 +6,40 @@
     "dev": {
       "persistent": true,
       "cache": false,
-      "passThroughEnv": ["ENGY_DIR", "PORT", "ENGY_SERVER_URL", "ENGY_VOICE_DUMP"]
+      "passThroughEnv": [
+        "ENGY_DIR",
+        "PORT",
+        "ENGY_SERVER_URL",
+        "ENGY_BIND_HOST",
+        "ENGY_AUTH_MODE",
+        "ENGY_AUTH_TOKEN",
+        "ENGY_ALLOWED_ORIGINS",
+        "ENGY_DEBUG",
+        "ENGY_VOICE_DUMP",
+        "ENGY_LOGIN_MODE",
+        "ENGY_LOGIN_USER",
+        "ENGY_LOGIN_PASSWORD",
+        "AUTH_SECRET"
+      ]
     },
     "start": {
       "persistent": true,
       "cache": false,
-      "passThroughEnv": ["ENGY_DIR", "PORT", "ENGY_SERVER_URL", "ENGY_VOICE_DUMP"]
+      "passThroughEnv": [
+        "ENGY_DIR",
+        "PORT",
+        "ENGY_SERVER_URL",
+        "ENGY_BIND_HOST",
+        "ENGY_AUTH_MODE",
+        "ENGY_AUTH_TOKEN",
+        "ENGY_ALLOWED_ORIGINS",
+        "ENGY_DEBUG",
+        "ENGY_VOICE_DUMP",
+        "ENGY_LOGIN_MODE",
+        "ENGY_LOGIN_USER",
+        "ENGY_LOGIN_PASSWORD",
+        "AUTH_SECRET"
+      ]
     },
     "build": {
       "dependsOn": ["^build"],

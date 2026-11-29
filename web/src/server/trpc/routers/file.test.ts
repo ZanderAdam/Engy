@@ -1,13 +1,21 @@
+import os from 'node:os';
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import { WebSocket } from 'ws';
 import { appRouter } from '../root';
 import { setupTestDb, type TestContext } from '../test-helpers';
+import { workspaces } from '../../db/schema';
 
 describe('file router', () => {
   let ctx: TestContext;
 
   beforeEach(() => {
     ctx = setupTestDb();
+    // Register /tmp as a workspace repo so the hardcoded /tmp/* paths used in
+    // these tests (e.g. /tmp/repo, /tmp/worktree) pass the containment check.
+    ctx.db
+      .insert(workspaces)
+      .values({ name: 'test', slug: 'test', repos: ['/tmp'] })
+      .run();
   });
 
   afterEach(() => {
@@ -21,6 +29,29 @@ describe('file router', () => {
       await expect(caller.file.validatePaths({ paths: ['/tmp/some-path'] })).rejects.toThrow(
         'No daemon connected',
       );
+    });
+
+    it('[FR-FILES-260] should reject more paths than the cap allows', async () => {
+      const caller = appRouter.createCaller({ state: ctx.state });
+      // A connected daemon, so the only reason the call can fail is the cap.
+      const answered: string[] = [];
+      ctx.state.daemon = {
+        readyState: WebSocket.OPEN,
+        OPEN: WebSocket.OPEN,
+        send: (data: string) => {
+          const msg = JSON.parse(data);
+          answered.push(msg.type);
+          ctx.state.pendingValidations.get(msg.payload.requestId)?.resolve([]);
+        },
+      } as unknown as WebSocket;
+
+      const paths = Array.from({ length: 65 }, (_, i) => `/tmp/path-${i}`);
+      await expect(caller.file.validatePaths({ paths })).rejects.toThrow(/64|too_big|too big/i);
+      expect(answered).toEqual([]);
+
+      await expect(caller.file.validatePaths({ paths: paths.slice(0, 64) })).resolves.toEqual({
+        results: [],
+      });
     });
 
     it('[FR-FILES-040] should pass paths through to daemon and return results', async () => {
@@ -106,9 +137,10 @@ describe('file router', () => {
       };
       ctx.state.daemon = fakeSocket as unknown as WebSocket;
 
-      await expect(caller.file.listDir({ dirPath: '/nonexistent/path' })).rejects.toMatchObject({
-        code: 'NOT_FOUND',
-      });
+      // Use a path within ENGY_DIR so containment passes; daemon reports ENOENT.
+      await expect(
+        caller.file.listDir({ dirPath: `${ctx.tmpDir}/nonexistent-subdir` }),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
     });
 
     it('[FR-FILES-050] returns NOT_FOUND when daemon reports "not found" for missing path', async () => {
@@ -129,9 +161,10 @@ describe('file router', () => {
       };
       ctx.state.daemon = fakeSocket as unknown as WebSocket;
 
-      await expect(caller.file.listDir({ dirPath: '/nonexistent/path' })).rejects.toMatchObject({
-        code: 'NOT_FOUND',
-      });
+      // Use a path within ENGY_DIR so containment passes; daemon reports not found.
+      await expect(
+        caller.file.listDir({ dirPath: `${ctx.tmpDir}/also-nonexistent` }),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
     });
   });
 
@@ -413,6 +446,75 @@ describe('file router', () => {
       await expect(
         caller.file.deleteEntry({ rootDir: '/tmp/repo', relPath: '../evil' }),
       ).rejects.toThrow('Path traversal rejected');
+    });
+  });
+
+  describe('[H1] workspace-root containment', () => {
+    it('listDir rejects a dirPath outside any workspace root', async () => {
+      const caller = appRouter.createCaller({ state: ctx.state });
+      await expect(
+        caller.file.listDir({ dirPath: '/etc' }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    });
+
+    it('read rejects a repoDir outside any workspace root', async () => {
+      const caller = appRouter.createCaller({ state: ctx.state });
+      await expect(
+        caller.file.read({ repoDir: '/etc', filePath: 'passwd' }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    });
+
+    it('read rejects a worktreePath outside any workspace root', async () => {
+      const caller = appRouter.createCaller({ state: ctx.state });
+      await expect(
+        caller.file.read({ repoDir: ctx.tmpDir, filePath: 'x', worktreePath: '/etc' }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    });
+
+    it('write rejects a repoDir outside any workspace root', async () => {
+      const caller = appRouter.createCaller({ state: ctx.state });
+      await expect(
+        caller.file.write({ repoDir: '/etc', filePath: 'passwd', content: 'bad' }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    });
+
+    it('write rejects content exceeding 10MB', async () => {
+      const caller = appRouter.createCaller({ state: ctx.state });
+      const bigContent = 'x'.repeat(10_000_001);
+      // ctx.tmpDir is the ENGY_DIR — passes containment, fails on size
+      await expect(
+        caller.file.write({ repoDir: ctx.tmpDir, filePath: 'big.txt', content: bigContent }),
+      ).rejects.toThrow();
+    });
+
+    it('createDir rejects a rootDir outside any workspace root', async () => {
+      const caller = appRouter.createCaller({ state: ctx.state });
+      await expect(
+        caller.file.createDir({ rootDir: '/etc', relPath: 'evil' }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    });
+
+    it('deleteEntry rejects a rootDir outside any workspace root', async () => {
+      const caller = appRouter.createCaller({ state: ctx.state });
+      await expect(
+        caller.file.deleteEntry({ rootDir: '/etc', relPath: 'cron.d' }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    });
+
+    it('renameEntry rejects a rootDir outside any workspace root', async () => {
+      const caller = appRouter.createCaller({ state: ctx.state });
+      await expect(
+        caller.file.renameEntry({ rootDir: '/etc', oldRelPath: 'hosts', newRelPath: 'evil' }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    });
+
+    it('allows paths within ENGY_DIR without a workspace registration', async () => {
+      const caller = appRouter.createCaller({ state: ctx.state });
+      // ctx.tmpDir IS the ENGY_DIR for this test — listDir should get past containment
+      // and fail only on No daemon connected (the normal gate when no daemon is wired up).
+      await expect(
+        caller.file.listDir({ dirPath: ctx.tmpDir }),
+      ).rejects.toThrow('No daemon connected');
     });
   });
 

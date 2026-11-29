@@ -14,7 +14,7 @@ const resolvedHosts = new Map<string, string | null>();
 
 async function resolveSshHostName(alias: string): Promise<string | null> {
   try {
-    const { stdout } = await execFileAsync('ssh', ['-G', alias], {
+    const { stdout } = await execFileAsync('ssh', ['-G', '--', alias], {
       timeout: SSH_RESOLVE_TIMEOUT_MS,
     });
     const line = stdout.split('\n').find((entry) => entry.startsWith('hostname '));

@@ -33,6 +33,9 @@ export interface TerminalSessionMeta {
   groupKey?: string;
   workspaceSlug?: string;
   containerMode?: string;
+  // True when the daemon was told to run this session in a devcontainer or Coder workspace.
+  // Undefined on sessions stored before this field existed.
+  sandboxed?: boolean;
   taskId?: number;
   projectId?: number;
   projectSlug?: string;

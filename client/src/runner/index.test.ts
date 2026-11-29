@@ -83,7 +83,7 @@ describe('Runner', () => {
         containerMode: false,
       });
 
-      expect(mockedSimpleGit).toHaveBeenCalledWith('/path/to/repo');
+      expect(mockedSimpleGit).toHaveBeenCalledWith('/path/to/repo', expect.objectContaining({ config: ['core.fsmonitor=false', 'core.hooksPath=/dev/null'] }));
       expect(git.raw).toHaveBeenCalledWith([
         'worktree',
         'add',

@@ -9,7 +9,7 @@ import {
   projectGroupKey,
   workspaceGroupKey,
 } from '@/components/terminal/group-key';
-import type { AppState } from './trpc/context';
+import type { AppState, TerminalSessionMeta } from './trpc/context';
 import type { ProjectIdentity, SpawnScope } from './terminal-dispatch';
 
 type WorkspaceRow = typeof workspaces.$inferSelect;
@@ -18,6 +18,18 @@ type ProjectRow = typeof projects.$inferSelect;
 interface SpawnTarget {
   workspace: WorkspaceRow;
   scope: SpawnScope;
+}
+
+export function isSandboxedSession(meta: TerminalSessionMeta): boolean {
+  if (meta.containerMode === 'host') return false;
+  if (meta.sandboxed !== undefined) return meta.sandboxed;
+  if (!meta.workspaceSlug) return false;
+  const workspace = getDb()
+    .select()
+    .from(workspaces)
+    .where(eq(workspaces.slug, meta.workspaceSlug))
+    .get();
+  return Boolean(workspace?.containerEnabled && workspace.docsDir);
 }
 
 export function isInside(cwd: string, root: string): boolean {

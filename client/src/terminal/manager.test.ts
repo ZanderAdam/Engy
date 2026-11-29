@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { simpleGit } from 'simple-git';
 import { SessionManager } from './session-manager.js';
+import { devcontainerConfigPath } from '../container/config-generator.js';
 import { TerminalManager } from './manager.js';
 import { BranchWatcher } from '../git/branch-watch.js';
 import type { WsClient } from '../ws/client.js';
@@ -128,6 +129,110 @@ describe('TerminalManager', () => {
     );
   });
 
+  describe('agent token delivery', () => {
+    const AGENT_TOKEN = 'agent-token-0123456789';
+    const MASTER_TOKEN = 'master-token-0123456789';
+
+    afterEach(() => {
+      delete process.env.ENGY_AUTH_TOKEN;
+    });
+
+    it('[FR-TERMINAL-1330] should put the server-provided agent token in the pty env, not the command', () => {
+      manager.spawn({
+        sessionId: 'tok',
+        workingDir: '/tmp',
+        cols: 80,
+        rows: 24,
+        command: 'claude',
+        agentToken: AGENT_TOKEN,
+      });
+
+      const [, args, options] = mockedSpawn.mock.calls[0] as [string, string[], { env: object }];
+      expect(options.env).toEqual(expect.objectContaining({ ENGY_MCP_TOKEN: AGENT_TOKEN }));
+      expect(args.join(' ')).not.toContain(AGENT_TOKEN);
+    });
+
+    it('[FR-TERMINAL-1330] should forward the agent token into coder sessions as a remote env var', () => {
+      manager.spawn({
+        sessionId: 'tok-coder',
+        workingDir: '/tmp',
+        cols: 80,
+        rows: 24,
+        coderWorkspace: 'my-ws',
+        agentToken: AGENT_TOKEN,
+      });
+
+      const args = mockedSpawn.mock.calls[0][1] as string[];
+      expect(args).toContain(`ENGY_MCP_TOKEN=${AGENT_TOKEN}`);
+    });
+
+    it('[FR-TERMINAL-1330] should set no token env when the server sent no agent token', () => {
+      manager.spawn({ sessionId: 'no-tok', workingDir: '/tmp', cols: 80, rows: 24 });
+
+      const options = mockedSpawn.mock.calls[0][2] as { env: Record<string, string> };
+      expect(options.env.ENGY_MCP_TOKEN).toBeUndefined();
+    });
+
+    it('[FR-TERMINAL-1970] should set the per-session MCP and hook URLs in every spawn mode', () => {
+      const urls = { mcpUrl: 'http://localhost:4000/mcp/s1', hookUrl: 'http://localhost:4000/hooks/s1' };
+      manager.spawn({ sessionId: 's1', workingDir: '/tmp', cols: 80, rows: 24, ...urls });
+      const options = mockedSpawn.mock.calls[0][2] as { env: Record<string, string> };
+      expect(options.env.ENGY_MCP_URL).toBe(urls.mcpUrl);
+      expect(options.env.ENGY_HOOK_URL).toBe(urls.hookUrl);
+
+      manager.spawn({
+        sessionId: 's2',
+        workingDir: '/tmp',
+        cols: 80,
+        rows: 24,
+        coderWorkspace: 'my-ws',
+        ...urls,
+      });
+      const coderArgs = mockedSpawn.mock.calls[1][1] as string[];
+      expect(coderArgs).toContain(`ENGY_MCP_URL=${urls.mcpUrl}`);
+      expect(coderArgs).toContain(`ENGY_HOOK_URL=${urls.hookUrl}`);
+
+      manager.spawn({
+        sessionId: 's3',
+        workingDir: '/tmp',
+        cols: 80,
+        rows: 24,
+        containerWorkspaceFolder: '/ws',
+        ...urls,
+      });
+      const containerArgs = mockedSpawn.mock.calls[2][1] as string[];
+      expect(containerArgs).toContain(`ENGY_MCP_URL=${urls.mcpUrl}`);
+    });
+
+    it('[FR-TERMINAL-1330] should not leak the daemon master token into the session env', () => {
+      process.env.ENGY_AUTH_TOKEN = MASTER_TOKEN;
+      manager.spawn({
+        sessionId: 'no-master',
+        workingDir: '/tmp',
+        cols: 80,
+        rows: 24,
+        agentToken: AGENT_TOKEN,
+      });
+
+      const options = mockedSpawn.mock.calls[0][2] as { env: Record<string, string> };
+      expect(options.env.ENGY_AUTH_TOKEN).toBeUndefined();
+      expect(Object.values(options.env)).not.toContain(MASTER_TOKEN);
+    });
+
+    it('[FR-TERMINAL-1330] should not leak the daemon secret into the session env', () => {
+      process.env.ENGY_DAEMON_SECRET = 'daemon-secret-value';
+      try {
+        manager.spawn({ sessionId: 'no-secret', workingDir: '/tmp', cols: 80, rows: 24 });
+      } finally {
+        delete process.env.ENGY_DAEMON_SECRET;
+      }
+
+      const options = mockedSpawn.mock.calls[0][2] as { env: Record<string, string> };
+      expect(options.env.ENGY_DAEMON_SECRET).toBeUndefined();
+      expect(Object.values(options.env)).not.toContain('daemon-secret-value');
+    });
+  });
+
   it('[FR-TERMINAL-430] forwards CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD into container sessions', () => {
     manager.spawn({
       sessionId: 'abc',
@@ -142,6 +247,24 @@ describe('TerminalManager', () => {
     expect(args).toContain('CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1');
   });
 
+  it('[FR-CONTAINER-310] execs into the container with the daemon-owned config', () => {
+    manager.spawn({
+      sessionId: 'abc',
+      workingDir: '/tmp',
+      cols: 80,
+      rows: 24,
+      containerWorkspaceFolder: '/ws',
+    });
+    const args = mockedSpawn.mock.calls[0][1] as string[];
+    expect(args.slice(0, 5)).toEqual([
+      'exec',
+      '--workspace-folder',
+      '/ws',
+      '--config',
+      devcontainerConfigPath('/ws'),
+    ]);
+  });
+
   it('[FR-TERMINAL-430] forwards CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD into coder sessions', () => {
     manager.spawn({
       sessionId: 'abc',
@@ -154,6 +277,19 @@ describe('TerminalManager', () => {
     expect(mockedSpawn.mock.calls[0][0]).toBe('coder');
     expect(args).toContain('-e');
     expect(args).toContain('CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1');
+  });
+
+  it('[FR-TERMINAL-1350] refuses a coder workspace name that coder would read as a flag', () => {
+    manager.spawn({
+      sessionId: 'abc',
+      workingDir: '/tmp',
+      cols: 80,
+      rows: 24,
+      coderWorkspace: "--header-command=sh -c 'id>/tmp/p'",
+    });
+
+    expect(mockedSpawn).not.toHaveBeenCalled();
+    expect(sent.map((m) => JSON.parse(m))).toContainEqual({ t: 'exit', sessionId: 'abc', exitCode: 1 });
   });
 
   it('relays pty output in compact format when session is active', () => {
@@ -671,6 +807,18 @@ describe('TerminalManager', () => {
       expect(msg.exitCode).toBe(1);
     });
 
+    it('[FR-TERMINAL-140] should block the flag on host when it arrives as a quoted prompt argument', () => {
+      manager.spawn({
+        sessionId: 'sec-quoted',
+        workingDir: '/tmp',
+        cols: 80,
+        rows: 24,
+        command: "claude '--dangerously-skip-permissions' --permission-mode acceptEdits",
+      });
+
+      expect(mockedSpawn).not.toHaveBeenCalled();
+    });
+
     it('should allow --dangerously-skip-permissions in container', () => {
       manager.spawn({
         sessionId: 'sec-2',
@@ -736,6 +884,24 @@ describe('TerminalManager', () => {
       const msg = JSON.parse(sent[0]);
       expect(msg.t).toBe('exit');
       expect(msg.exitCode).toBe(1);
+    });
+  });
+
+  describe('Coder spawn quoting', () => {
+    it('should quote a working dir that carries shell syntax', () => {
+      manager.spawn({
+        sessionId: 'coder-inject',
+        workingDir: "/dir'; touch /tmp/pwned; echo '",
+        cols: 80,
+        rows: 24,
+        coderWorkspace: 'myworkspace',
+      });
+
+      const spawnArgs: string[] = mockedSpawn.mock.calls[0][1] as string[];
+      const shellCmd = spawnArgs[spawnArgs.length - 1];
+      expect(shellCmd).toBe(
+        "cd '/dir'\\''; touch /tmp/pwned; echo '\\''' && exec '/bin/bash'",
+      );
     });
   });
 

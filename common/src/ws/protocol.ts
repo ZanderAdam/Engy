@@ -5,6 +5,36 @@ export interface RegisterMessage {
   payload: { homeDir?: string };
 }
 
+/** Server → daemon, first frame on /ws and /ws/terminal-relay. */
+export interface DaemonChallengeMessage {
+  type: 'DAEMON_CHALLENGE';
+  serverNonce: string;
+}
+
+/** Daemon → server: HMAC-SHA256(secret, 'daemon:' + serverNonce + ':' + clientNonce), hex. */
+export interface DaemonProofMessage {
+  type: 'DAEMON_PROOF';
+  clientNonce: string;
+  proof: string;
+}
+
+/** Server → daemon: HMAC-SHA256(secret, 'server:' + clientNonce + ':' + serverNonce), hex. */
+export interface DaemonAcceptMessage {
+  type: 'DAEMON_ACCEPT';
+  proof: string;
+}
+
+export interface WorkspaceRootsSyncMessage {
+  type: 'WORKSPACE_ROOTS_SYNC';
+  payload: {
+    workspaces: Array<{
+      slug: string;
+      repos: string[];
+      docsDir?: string | null;
+    }>;
+  };
+}
+
 export interface WatchPathsSyncMessage {
   type: 'WATCH_PATHS_SYNC';
   payload: {
@@ -873,7 +903,11 @@ export interface UsageScanResponseMessage {
 }
 
 export type WsMessage =
+  | DaemonChallengeMessage
+  | DaemonProofMessage
+  | DaemonAcceptMessage
   | RegisterMessage
+  | WorkspaceRootsSyncMessage
   | WatchPathsSyncMessage
   | ValidatePathsRequestMessage
   | ValidatePathsResponseMessage
@@ -951,6 +985,7 @@ export type WsMessage =
   | UsageScanResponseMessage;
 
 export type ClientToServerMessage =
+  | DaemonProofMessage
   | RegisterMessage
   | ValidatePathsResponseMessage
   | CreateDirResponseMessage
@@ -994,6 +1029,9 @@ export type ClientToServerMessage =
   | UsageScanResponseMessage;
 
 export type ServerToClientMessage =
+  | DaemonChallengeMessage
+  | DaemonAcceptMessage
+  | WorkspaceRootsSyncMessage
   | WatchPathsSyncMessage
   | ValidatePathsRequestMessage
   | CreateDirRequestMessage
@@ -1045,6 +1083,9 @@ export interface TerminalSpawnCmd {
   containerWorkspaceFolder?: string;
   coderWorkspace?: string;
   serverPort?: number;
+  agentToken?: string;
+  mcpUrl?: string;
+  hookUrl?: string;
 }
 
 export interface TerminalInputCmd {

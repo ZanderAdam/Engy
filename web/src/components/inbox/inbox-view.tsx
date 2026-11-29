@@ -408,7 +408,9 @@ export function InboxView({ scope }: InboxViewProps) {
         if (selectedItem) setSnoozeOpen(true);
       },
       github: () => {
-        if (selected) window.open(selected.url, '_blank', 'noopener,noreferrer');
+        if (selected?.url.startsWith('https://')) {
+          window.open(selected.url, '_blank', 'noopener,noreferrer');
+        }
       },
       focusFilter: () => filterInputRef.current?.focus(),
       help: () => setHelpOpen(true),

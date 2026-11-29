@@ -1,5 +1,14 @@
+import { basename, dirname, join, resolve } from 'node:path';
 import type { GitPatchSpec } from '@engy/common';
-import { getGitRoot, isTracked, localGitRunner, type GitRunner } from './index.js';
+import {
+  getGitRoot,
+  isTracked,
+  localGitRunner,
+  resolveAndValidatePath,
+  validateRef,
+  type GitRunner,
+} from './index.js';
+import { isInsideOrEqual, realpathNearest } from '../ws/path-guard.js';
 
 /**
  * Beyond this the patch is not worth pushing across the WebSocket control
@@ -112,6 +121,13 @@ function capped(patch: string): GitPatchResult {
 }
 
 async function untrackedPatch(root: string, filePath: string, runGit: GitRunner): Promise<string> {
+  const target = resolve(root, filePath);
+  const realTarget = join(await realpathNearest(dirname(target)), basename(target));
+  if (!isInsideOrEqual(realTarget, await realpathNearest(root))) {
+    throw new Error(
+      `Cannot diff ${filePath}: it resolves through a symbolic link to a path outside the repository. Remove the link or diff a file inside the repository.`,
+    );
+  }
   try {
     const { stdout } = await runGit(untrackedPatchArgs(root, filePath));
     return stdout;
@@ -121,6 +137,37 @@ async function untrackedPatch(root: string, filePath: string, runGit: GitRunner)
     if (typeof stdout === 'string') return stdout;
     throw e;
   }
+}
+
+function specRefs(spec: GitPatchSpec): Array<string | undefined> {
+  switch (spec.kind) {
+    case 'staged':
+      return [spec.head];
+    case 'unstaged':
+      return [];
+    case 'commit':
+      return [spec.hash];
+    case 'range':
+      return [spec.from, spec.to];
+  }
+}
+
+/**
+ * Refs land before `--` in argv, so a ref like `--output=<file>` would be read
+ * as an option. Paths outside the repo would reach `--no-index`, which diffs
+ * any file on disk.
+ */
+function assertSafePatchInput(
+  root: string,
+  spec: GitPatchSpec,
+  filePath: string,
+  oldPath?: string,
+): void {
+  for (const ref of specRefs(spec)) {
+    if (ref !== undefined) validateRef(ref);
+  }
+  resolveAndValidatePath(root, filePath);
+  if (oldPath) resolveAndValidatePath(root, oldPath);
 }
 
 /**
@@ -135,6 +182,7 @@ export async function getPatch(
   runGit: GitRunner = localGitRunner,
 ): Promise<GitPatchResult> {
   const root = await getGitRoot(dir, runGit);
+  assertSafePatchInput(root, spec, filePath, oldPath);
 
   const fallback = async (cause: unknown): Promise<GitPatchResult> => {
     if (targetsWorkingTree(spec) && !(await isTracked(root, filePath, runGit))) {

@@ -37,6 +37,7 @@ interface BuildAgentCommandOptions {
   systemPrompt?: string;
   additionalDirs?: string[];
   dangerouslySkipPermissions?: boolean;
+  userSettingsOnly?: boolean;
   /** Engy MCP endpoint injected into the spawned CLI so it can call Engy tools. */
   mcpUrl?: string;
   /** Workspace per-agent overrides — the command picks up its own agent's mode. */
@@ -66,6 +67,9 @@ interface AgentType {
 
 const MCP_SERVER_NAME = 'Engy';
 
+/** Set on every terminal by the daemon, which holds the token (`client/src/terminal/manager.ts`). */
+const MCP_TOKEN_ENV = 'ENGY_MCP_TOKEN';
+
 // The command is built before the terminal's sessionId exists, so getMcpUrl
 // emits a placeholder in the per-session MCP path; the terminal server swaps in
 // the real sessionId at spawn time. That id becomes the agent's identity — every
@@ -75,9 +79,10 @@ export const MCP_SESSION_PLACEHOLDER = '__ENGY_SESSION__';
 
 /**
  * Env prefix that points the Engy plugin at this session: its `.mcp.json` reads
- * `ENGY_MCP_URL` and its session mod (`plugins/engy/hooks/engy-session.ts`) reads
- * `ENGY_HOOK_URL`. The plugin is enabled user-wide, so without them it falls
- * back to the plain `/mcp` endpoint and the mod stays inert.
+ * `ENGY_MCP_URL` (and `ENGY_MCP_TOKEN` from the terminal env), and its session mod
+ * (`plugins/engy/hooks/engy-session.ts`) reads `ENGY_HOOK_URL`. The plugin is
+ * enabled user-wide, so without them it falls back to the plain `/mcp` endpoint
+ * and the mod stays inert.
  */
 function claudeEnvPrefix(options?: BuildAgentCommandOptions): string {
   if (!options?.mcpUrl) return '';
@@ -118,13 +123,14 @@ function coerceModeId(modes: AgentMode[], defaultModeId: string, mode: string | 
 
 /** Permission flags shared by claude's fresh-spawn and resume commands. */
 function claudePermissionFlags(options?: BuildAgentCommandOptions): string {
-  if (options?.dangerouslySkipPermissions) return ' --dangerously-skip-permissions';
+  const sources = options?.userSettingsOnly ? ' --setting-sources user' : '';
+  if (options?.dangerouslySkipPermissions) return ` --dangerously-skip-permissions${sources}`;
   const mode = coerceModeId(
     CLAUDE_MODES,
     CLAUDE_DEFAULT_MODE_ID,
     options?.agentSettings?.claude?.mode,
   );
-  return ` --permission-mode ${mode}`;
+  return ` --permission-mode ${mode}${sources}`;
 }
 
 const claude: AgentType = {
@@ -226,11 +232,12 @@ const codex: AgentType = {
     }
     if (options?.mcpUrl) {
       // Ephemeral config override — registers the Engy MCP server for this
-      // invocation only, without touching ~/.codex/config.toml. The value is a
+      // invocation only, without touching ~/.codex/config.toml. Each value is a
       // TOML string (inner double quotes), wrapped in a single-quoted shell arg,
       // so escape both layers.
       const tomlUrl = options.mcpUrl.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
       cmd += ` -c 'mcp_servers.${MCP_SERVER_NAME}.url="${shellEscape(tomlUrl)}"'`;
+      cmd += ` -c 'mcp_servers.${MCP_SERVER_NAME}.env_http_headers={"x-engy-token"="${MCP_TOKEN_ENV}"}'`;
     }
     if (options?.dangerouslySkipPermissions) {
       cmd += ' --dangerously-bypass-approvals-and-sandbox';
@@ -281,6 +288,28 @@ export function resolveAgentMode(
   return coerceModeId(agent.modes, agent.defaultModeId, settings?.[agentType]?.mode);
 }
 
+const UNATTENDED_MODE_IDS: Record<AgentTypeId, string[]> = {
+  claude: ['auto', 'bypassPermissions'],
+  codex: ['full-auto', 'danger-full-access'],
+};
+
+/**
+ * Settings for a terminal that an agent or an automatic job starts (not the user
+ * from the UI): modes that skip approval fall back to the agent's default mode.
+ */
+export function withApprovalRequiredModes(
+  settings: WorkspaceAgentSettings | null | undefined,
+): WorkspaceAgentSettings {
+  const safe: WorkspaceAgentSettings = { ...settings };
+  for (const agent of listAgentTypes()) {
+    const entry = safe[agent.id];
+    if (entry?.mode && UNATTENDED_MODE_IDS[agent.id].includes(entry.mode)) {
+      safe[agent.id] = { ...entry, mode: agent.defaultModeId };
+    }
+  }
+  return safe;
+}
+
 export const DEFAULT_PLAN_SKILL = '/engy:plan';
 export const DEFAULT_IMPLEMENT_SKILL = '/engy:implement';
 
@@ -314,6 +343,7 @@ export function buildAgentCommand(
 /** Engy MCP endpoint of the server the browser is talking to (dev ports included). */
 export function getMcpUrl(): string | undefined {
   if (typeof window === 'undefined') return undefined;
+  // Auth comes from ENGY_MCP_TOKEN in the terminal env, never the URL.
   return `${window.location.origin}/mcp/${MCP_SESSION_PLACEHOLDER}`;
 }
 

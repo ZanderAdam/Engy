@@ -128,7 +128,7 @@ function respondJson(res: ServerResponse, status: number, body: unknown): void {
  * listens on all interfaces. Once the cap is crossed the buffered chunks are
  * dropped rather than concatenated, so an oversized body never sits in memory.
  */
-function readBody(
+export function readBody(
   req: IncomingMessage,
   res: ServerResponse,
   onComplete: (body: string) => void,
@@ -160,18 +160,17 @@ function readBody(
   });
 }
 
-export function isHookPath(pathname: string): boolean {
-  return pathname.startsWith('/hooks/');
-}
+export { isHookPath } from '../lib/network-config';
 
-/** `/hooks/<sessionId>` — the Engy terminal session id is the bearer token. */
 function parseHookSessionId(pathname: string): string | undefined {
   return decodeURIComponent(pathname.slice('/hooks/'.length)) || undefined;
 }
 
 /**
- * `POST /hooks/<sessionId>` — mirrors `/mcp/<sessionId>`'s addressing: an
- * unguessable id in the path is the only identity channel a hook POST honors.
+ * `POST /hooks/<sessionId>` — mirrors `/mcp/<sessionId>`'s addressing: the id
+ * in the path is the only identity channel a hook POST honors. Session ids are
+ * listed to every caller, so the id alone proves nothing: server.ts admits the
+ * request only with the master token or that session's agent token.
  */
 export function handleHookRequest(
   state: AppState,

@@ -68,8 +68,12 @@ Typed discriminated union in `@engy/common` (~40 message types spanning registra
 | `ENGY_DIR` | web | `~/.engy/` | Data directory (SQLite DB + workspace dirs) |
 | `PORT` | web | `3000` | HTTP server port |
 | `ENGY_SERVER_URL` | client | `http://localhost:3000` | Server URL for daemon |
+| `ENGY_DAEMON_SECRET` | web, client | `{ENGY_DIR}/daemon-secret` | Secret the daemon and server use to prove each other on `/ws` and `/ws/terminal-relay`. The server creates the file (0600). Set the same value on both sides when the server runs remotely |
+| `ENGY_AUTH_MODE` | web | `token` | `token` or `none`. Token mode is the default on every bind host; `none` is an explicit opt-in for loopback only |
 
-Dev overrides are in `.dev.env` (gitignored), which sets `ENGY_DIR=.dev-engy/` for project-local data. `pnpm dev` always picks a free port — no need to edit `.dev.env` for worktrees. Read the running URL from the startup log line: `[dev] web + client running on http://localhost:<port>`.
+Dev overrides go in `.dev.env` (gitignored, optional). `pnpm dev` (`scripts/dev.mjs`) sets `ENGY_DIR` to the absolute `web/.dev-engy/` for both web and client, or resolves a relative `ENGY_DIR` from `.dev.env` against `web/`, so dev never falls back to the prod `~/.engy`. `pnpm dev` always picks a free port — no need to edit `.dev.env` for worktrees. Read the running URL from the startup log line: `[dev] web + client running on http://localhost:<port>`.
+
+The server generates `$ENGY_DIR/auth-token` on first start and logs `> Open once to sign in: http://<host>:<port>/?token=<token>`. Open that link once per browser (and per fresh `.dev-engy/`). The daemon does not use it: it reads `$ENGY_DIR/daemon-secret` on every connect attempt. `ENGY_MCP_TOKEN` in an agent terminal is a per-session token derived from it, not the master token. Playwright runs open `/?token=<token>` the same way.
 
 **To run the app, always use `pnpm dev` and read its port from that log line.** Do NOT start `web`/`client` manually with inline `PORT=...`/`ENGY_DIR=...` prefixes.
 

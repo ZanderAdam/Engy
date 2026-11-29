@@ -36,7 +36,7 @@ describe('voice prefs', () => {
     }
   });
 
-  it('should play replies at the chosen speed', () => {
+  it('should play replies at the chosen speed', async () => {
     const created: { playbackRate: number }[] = [];
     class FakeAudio {
       playbackRate = 1;
@@ -50,13 +50,19 @@ describe('voice prefs', () => {
       }
     }
     vi.stubGlobal('Audio', FakeAudio);
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(new Blob(['wav']))));
+    const { createObjectURL, revokeObjectURL } = URL;
+    URL.createObjectURL = vi.fn(() => 'blob:speech');
+    URL.revokeObjectURL = vi.fn();
     try {
       writePlaybackRate(1.5);
 
       void playViaAudio('/api/voice/speak?text=hi');
 
-      expect(created[0].playbackRate).toBe(1.5);
+      await vi.waitFor(() => expect(created[0]?.playbackRate).toBe(1.5));
     } finally {
+      URL.createObjectURL = createObjectURL;
+      URL.revokeObjectURL = revokeObjectURL;
       vi.unstubAllGlobals();
     }
   });

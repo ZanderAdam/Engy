@@ -7,6 +7,7 @@ import { getDb } from '../db/client';
 import { agentSessions, projects, tasks, workspaces } from '../db/schema';
 import { resolveProjectDir } from '../engy-dir/init';
 import { REVIEW_GUIDE_FILE } from '../project/review-guide';
+import { withApprovalRequiredModes } from '../../lib/agent-types';
 import { spawnAgentTerminal } from '../terminal-dispatch';
 import type { AppState } from '../trpc/context';
 import { findCorrelatedSession } from '../trpc/routers/pr';
@@ -139,13 +140,14 @@ interface ReviewTerminal {
   workingDir: string;
   label: string;
   prompt: string;
+  untrustedRepo?: boolean;
 }
 
 function spawnReviewTerminal(
   state: AppState,
   workspace: Workspace,
   project: ProjectRef | undefined,
-  { workingDir, label, prompt }: ReviewTerminal,
+  { workingDir, label, prompt, untrustedRepo }: ReviewTerminal,
 ): { sessionId: string } | null {
   return spawnAgentTerminal(state, {
     agentType: 'claude',
@@ -163,7 +165,8 @@ function spawnReviewTerminal(
       projectSlug: project?.slug,
     },
     mcpOrigin: `http://localhost:${process.env.PORT ?? '3000'}`,
-    agentSettings: workspace.agentSettings,
+    agentSettings: withApprovalRequiredModes(workspace.agentSettings),
+    userSettingsOnly: untrustedRepo,
   });
 }
 
@@ -184,6 +187,7 @@ async function spawnReviewSession(
   return spawnReviewTerminal(state, workspace, project, {
     workingDir: worktree.worktreePath,
     label: `PR #${prNumber}`,
+    untrustedRepo: worktree.isCrossRepository,
     prompt: buildReviewPrompt({
       repoDir: worktree.worktreePath,
       spec: { kind: 'range', from: mergeBase, to: head },

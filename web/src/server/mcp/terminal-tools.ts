@@ -19,13 +19,28 @@ import {
   spawnAgentTerminal,
   waitForDispatchReply,
 } from '../terminal-dispatch';
-import { SETTLED_STATUSES, getDispatch, saveDispatch } from '../terminal-dispatch-store';
-import { resolveSpawnTarget, listAllWorkspaceRepos } from '../terminal-spawn-scope';
+import {
+  SETTLED_STATUSES,
+  getDispatch,
+  hasDispatchFromTo,
+  saveDispatch,
+} from '../terminal-dispatch-store';
+import {
+  resolveSpawnTarget,
+  listAllWorkspaceRepos,
+  isSandboxedSession,
+} from '../terminal-spawn-scope';
 import { getDb } from '../db/client';
+import { isForkReviewWorktreePath } from '../review/worktrees';
 import { workspaces } from '../db/schema';
 import { dispatchGitShow } from '../ws/server';
 import { coderWorkspaceForSession } from '../terminal-coder-workspace';
-import { isAgentTypeId, isAgentActive, listAgentTypes } from '@/lib/agent-types';
+import {
+  isAgentTypeId,
+  isAgentActive,
+  listAgentTypes,
+  withApprovalRequiredModes,
+} from '@/lib/agent-types';
 import { listTerminalSessions } from '../ws/terminal-session-list';
 import { listSessionHistory, liveHistoryKeys } from '../ws/terminal-session-history';
 import { deriveMcpOrigin, terminalLink } from '../terminal-link';
@@ -133,6 +148,10 @@ const terminalSpawnInput = {
     .describe('Worker description shown in terminal_list_workers (e.g. "codex reviewing auth PR")'),
   prompt: z
     .string()
+    .refine((prompt) => !prompt.trimStart().startsWith('-'), {
+      message:
+        'prompt must not start with "-": the agent CLI would read it as a flag. Start it with a word.',
+    })
     .optional()
     .describe('Optional initial prompt the spawned agent starts working on immediately'),
 };
@@ -180,6 +199,20 @@ export function registerTerminalTools(mcp: McpServer, callerTerminalSessionId?: 
       ? state.terminalSessionMeta.get(callerTerminalSessionId)?.command
       : undefined;
     return deriveMcpOrigin(command);
+  }
+
+  function callerWorkspaceSlug(state: AppState): string | undefined {
+    return callerTerminalSessionId
+      ? state.terminalSessionMeta.get(callerTerminalSessionId)?.workspaceSlug
+      : undefined;
+  }
+
+  function callerOwnsSession(state: AppState, callerId: string, sessionId: string): boolean {
+    return (
+      sessionId === callerId ||
+      state.terminalSessionMeta.get(sessionId)?.spawnedBy === callerId ||
+      hasDispatchFromTo(callerId, sessionId)
+    );
   }
 
   async function withVerifiedCommit(
@@ -253,6 +286,11 @@ export function registerTerminalTools(mcp: McpServer, callerTerminalSessionId?: 
       if (!path.isAbsolute(cwd)) {
         return mcpError(`cwd must be an absolute path, got '${cwd}'. Pass the full repo path.`);
       }
+      if (isSandboxedSession(callerMeta)) {
+        return mcpError(
+          'terminal_spawn is not available from a devcontainer or coder terminal — the spawned agent would run on the host, outside the sandbox. Ask the user to start the terminal from the UI.',
+        );
+      }
       const orchestrator = orchestratorMeta(state, callerTerminalSessionId);
       const target = await resolveSpawnTarget(cwd, state, callerMeta);
       if (!target) {
@@ -266,9 +304,20 @@ export function registerTerminalTools(mcp: McpServer, callerTerminalSessionId?: 
           `cwd is outside your project — an orchestrator spawns only in the project it runs in (${orchestrator.scopeLabel}).`,
         );
       }
+      if (target.workspace.slug !== callerMeta.workspaceSlug) {
+        return mcpError(
+          `cwd belongs to workspace '${target.workspace.slug}', not your workspace '${callerMeta.workspaceSlug ?? '(none)'}' — spawn refused. Use a repo of your own workspace.`,
+        );
+      }
       if (!isAgentActive(target.workspace.agentSettings, agentType)) {
         return mcpError(
           `Agent type '${agentType}' is deactivated in workspace '${target.workspace.slug}' settings — spawn refused.`,
+        );
+      }
+      const forkCheckout = await isForkReviewWorktreePath(cwd, state);
+      if (forkCheckout && agentType !== 'claude') {
+        return mcpError(
+          `cwd is the checkout of a fork pull request, and '${agentType}' cannot ignore the repo's own agent config there — spawn refused. Spawn 'claude' (it runs with user settings only) or review from your own terminal.`,
         );
       }
       const refusal = checkSpawnLimits(state, callerTerminalSessionId, callerMeta);
@@ -283,7 +332,8 @@ export function registerTerminalTools(mcp: McpServer, callerTerminalSessionId?: 
         spawnDepth: (callerMeta.spawnDepth ?? 0) + 1,
         scope: target.scope,
         mcpOrigin: deriveMcpOrigin(callerMeta.command),
-        agentSettings: target.workspace.agentSettings,
+        agentSettings: withApprovalRequiredModes(target.workspace.agentSettings),
+        userSettingsOnly: forkCheckout,
       });
       if (!spawned) {
         return mcpError('No terminal daemon connected — cannot spawn.');
@@ -336,14 +386,20 @@ export function registerTerminalTools(mcp: McpServer, callerTerminalSessionId?: 
 
   mcp.tool(
     'terminal_list_workers',
-    'List every live agent terminal across all workspaces (plain shells excluded). An orchestrator sees only the terminals of its own project, and may dispatch to any of them. `connected` is true when the user connected it as a dispatch worker; other callers may dispatch only to connected ones',
+    'List live agent terminals (plain shells excluded). An identified caller sees its own workspace only, and an orchestrator only the terminals of its own project, and may dispatch to any of them. `connected` is true when the user connected it as a dispatch worker; other callers may dispatch only to connected ones',
     {},
     async () => {
       const state = getAppState();
       const origin = callerOrigin(state);
       const orchestrator = orchestratorMeta(state, callerTerminalSessionId);
+      const ownSlug = callerWorkspaceSlug(state);
+      const isIdentified = callerTerminalSessionId !== undefined;
       const workers = listWorkers(state)
-        .filter((worker) => !orchestrator || sameProject(orchestrator, worker))
+        .filter((worker) =>
+          orchestrator
+            ? sameProject(orchestrator, worker)
+            : !isIdentified || (ownSlug !== undefined && worker.workspaceSlug === ownSlug),
+        )
         .map((worker) => ({
           ...worker,
           link: terminalLink(origin, worker.sessionId),
@@ -360,11 +416,15 @@ export function registerTerminalTools(mcp: McpServer, callerTerminalSessionId?: 
 
   mcp.tool(
     'terminal_sessions',
-    'List every agent session across all workspaces, read-only: live and dormant terminals plus recent closed sessions (resumable history). Plain shells are excluded. Each row has state (live | dormant | closed), activityState, workspace/project/branch/task identity, lastFailure, activeSubagents, and a `link` that opens it (closed sessions offer Resume when history allows). Task identity is on live and dormant rows only.',
+    'List every agent session (an identified caller sees its own workspace only), read-only: live and dormant terminals plus recent closed sessions (resumable history). Plain shells are excluded. Each row has state (live | dormant | closed), activityState, workspace/project/branch/task identity, lastFailure, activeSubagents, and a `link` that opens it (closed sessions offer Resume when history allows). Task identity is on live and dormant rows only.',
     {},
     async () => {
       const state = getAppState();
       const origin = callerOrigin(state);
+      const isIdentified = callerTerminalSessionId !== undefined;
+      const ownSlug = callerWorkspaceSlug(state);
+      const visible = (workspaceSlug: string | null | undefined) =>
+        !isIdentified || (ownSlug !== undefined && workspaceSlug === ownSlug);
 
       const open = listTerminalSessions(state, {
         all: true,
@@ -372,7 +432,7 @@ export function registerTerminalTools(mcp: McpServer, callerTerminalSessionId?: 
         scopeType: '',
         scopeLabel: '',
       })
-        .filter((session) => session.agentType !== undefined)
+        .filter((session) => session.agentType !== undefined && visible(session.workspaceSlug))
         .map((session) => ({
           sessionId: session.sessionId,
           state: session.dormant ? 'dormant' : 'live',
@@ -390,7 +450,11 @@ export function registerTerminalTools(mcp: McpServer, callerTerminalSessionId?: 
         }));
 
       const liveKeys = liveHistoryKeys(state);
-      const slugs = getDb().select({ slug: workspaces.slug }).from(workspaces).all();
+      const slugs = getDb()
+        .select({ slug: workspaces.slug })
+        .from(workspaces)
+        .all()
+        .filter(({ slug }) => visible(slug));
       const closed = slugs.flatMap(({ slug }) =>
         listSessionHistory(slug, liveKeys)
           .slice(0, CLOSED_SESSIONS_PER_WORKSPACE)
@@ -418,6 +482,11 @@ export function registerTerminalTools(mcp: McpServer, callerTerminalSessionId?: 
     terminalDispatchInput,
     async ({ workerSessionId, message, mode, timeoutSeconds }) => {
       const state = getAppState();
+      if (!callerTerminalSessionId || !state.terminalSessionMeta.has(callerTerminalSessionId)) {
+        return mcpError(
+          'terminal_dispatch requires an identified caller, but this MCP connection is anonymous (plain /mcp). Only agent terminals Engy spawned (endpoint /mcp/<session>) can dispatch work.',
+        );
+      }
       const refusal = dispatchRefusal(state, callerTerminalSessionId, workerSessionId);
       if (refusal) return mcpError(refusal);
       if (!state.terminalDaemon || state.terminalDaemon.readyState !== state.terminalDaemon.OPEN) {
@@ -464,11 +533,20 @@ export function registerTerminalTools(mcp: McpServer, callerTerminalSessionId?: 
 
   mcp.tool(
     'terminal_collect',
-    'Fetch the current state (and reply, once available) of a dispatch by correlationId. Status: queued, written (sent to the terminal), delivered (worker turn started), replied, stopped (turn ended with no reply — see stopReason and lastOutput), failed',
+    'Fetch the current state (and reply, once available) of a dispatch by correlationId. An identified caller can read only dispatches it sent or received. Status: queued, written (sent to the terminal), delivered (worker turn started), replied, stopped (turn ended with no reply — see stopReason and lastOutput), failed',
     terminalCollectInput,
     async ({ correlationId }) => {
       const entry = getDispatch(correlationId);
       if (!entry) return mcpError(`Unknown correlationId: ${correlationId}`);
+      if (
+        callerTerminalSessionId &&
+        entry.originSessionId !== callerTerminalSessionId &&
+        entry.workerSessionId !== callerTerminalSessionId
+      ) {
+        return mcpError(
+          `correlationId ${correlationId} belongs to another agent. terminal_collect returns only dispatches you sent or received.`,
+        );
+      }
       return mcpResult(dispatchSummary(entry));
     },
   );
@@ -480,8 +558,17 @@ export function registerTerminalTools(mcp: McpServer, callerTerminalSessionId?: 
     async ({ correlationId, result, evidence }) => {
       const state = getAppState();
       if (correlationId) {
-        const repoSessionId =
-          callerTerminalSessionId ?? getDispatch(correlationId)?.workerSessionId;
+        const workerSessionId = getDispatch(correlationId)?.workerSessionId;
+        if (
+          callerTerminalSessionId &&
+          workerSessionId &&
+          workerSessionId !== callerTerminalSessionId
+        ) {
+          return mcpError(
+            `correlationId ${correlationId} was dispatched to another terminal. Only the worker that received it can reply.`,
+          );
+        }
+        const repoSessionId = callerTerminalSessionId ?? workerSessionId;
         const stored = await withVerifiedCommit(state, evidence, repoSessionId);
         const ok = resolveDispatchReply(state, correlationId, result, stored);
         if (!ok) {
@@ -509,7 +596,7 @@ export function registerTerminalTools(mcp: McpServer, callerTerminalSessionId?: 
 
   mcp.tool(
     'terminal_status',
-    'Inspect a live agent terminal: description, agent type, activity state, and the last `lines` lines (default 50) of its terminal output. Output is returned for connected workers; an orchestrator gets it for the terminals of its own project only. The output is for debugging only — it never feeds status',
+    'Inspect a live agent terminal: description, agent type, activity state, and the last `lines` lines (default 50) of its terminal output. Output is returned for connected workers; an identified caller gets it only for terminals it dispatched to or spawned in its own workspace, and an orchestrator for the terminals of its own project only. The output is for debugging only — it never feeds status',
     terminalStatusInput,
     async ({ workerSessionId, lines }) => {
       const state = getAppState();
@@ -521,7 +608,13 @@ export function registerTerminalTools(mcp: McpServer, callerTerminalSessionId?: 
       }
       const meta = state.terminalSessionMeta.get(workerSessionId);
       const orchestrator = orchestratorMeta(state, callerTerminalSessionId);
-      const mayReadOutput = orchestrator ? sameProject(orchestrator, worker) : worker.connected;
+      const mayReadOutput = orchestrator
+        ? sameProject(orchestrator, worker)
+        : worker.connected &&
+          (!callerTerminalSessionId ||
+            (callerWorkspaceSlug(state) !== undefined &&
+              worker.workspaceSlug === callerWorkspaceSlug(state) &&
+              callerOwnsSession(state, callerTerminalSessionId, workerSessionId)));
       return mcpResult({
         ...worker,
         link: terminalLink(callerOrigin(state), workerSessionId),

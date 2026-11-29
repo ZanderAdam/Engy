@@ -14,15 +14,14 @@ import {
   createTerminalWebSocketServer,
   createTerminalRelayWebSocketServer,
 } from './terminal-server';
-import {
-  persistTerminalSession,
-  loadPersistedTerminalSessions,
-} from './terminal-session-store';
+import { persistTerminalSession, loadPersistedTerminalSessions } from './terminal-session-store';
 import { recordSessionStart } from './terminal-session-history';
 import { listSessionTaskIds } from '../tasks/sessions';
 import { connectWorker, createDispatch, destroyTerminalSession } from '../terminal-dispatch';
 import { applyActivityState } from '../hooks/activity';
 import { getDispatch } from '../terminal-dispatch-store';
+import { TEST_DAEMON_SECRET, connectDaemonSocket } from './daemon-handshake-test-helper';
+import { agentTokenFor } from '../lib/network-config';
 
 let openClients: WebSocket[] = [];
 
@@ -37,7 +36,9 @@ function startServer(state: AppState): Promise<{ server: Server; port: number }>
     const terminalWss = createTerminalWebSocketServer(state, {
       daemonSyncWaitMs: TEST_DAEMON_SYNC_WAIT_MS,
     });
-    const relayWss = createTerminalRelayWebSocketServer(state);
+    const relayWss = createTerminalRelayWebSocketServer(state, {
+      daemonSecret: TEST_DAEMON_SECRET,
+    });
 
     server.on('upgrade', (req, socket, head) => {
       const url = req.url ?? '';
@@ -79,21 +80,19 @@ function connectBrowser(
   });
 }
 
-function connectDaemonRelay(port: number, sync: string[] | false = []): Promise<WebSocket> {
-  return new Promise((resolve, reject) => {
-    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/terminal-relay`);
-    openClients.push(ws);
-    ws.on('open', () => {
-      // A real daemon announces its alive sessions immediately on connect, and
-      // no-meta browser connects wait for that sync before classifying. Pass
-      // `false` for tests that manage the sync frame themselves.
-      if (sync !== false) {
-        ws.send(JSON.stringify({ t: 'sync', sessionIds: sync }));
-      }
-      resolve(ws);
-    });
-    ws.on('error', reject);
-  });
+async function connectDaemonRelay(port: number, sync: string[] | false = []): Promise<WebSocket> {
+  const ws = await connectDaemonSocket(
+    `ws://127.0.0.1:${port}/ws/terminal-relay`,
+    TEST_DAEMON_SECRET,
+    (socket) => openClients.push(socket),
+  );
+  // A real daemon announces its alive sessions immediately on connect, and
+  // no-meta browser connects wait for that sync before classifying. Pass
+  // `false` for tests that manage the sync frame themselves.
+  if (sync !== false) {
+    ws.send(JSON.stringify({ t: 'sync', sessionIds: sync }));
+  }
+  return ws;
 }
 
 function waitForMessage(ws: WebSocket): Promise<string> {
@@ -176,6 +175,31 @@ describe('Terminal WebSocket Server', () => {
       });
     });
 
+    it('[FR-WS-300] should send the per-session agent token in the spawn frame, never in the command or meta', async () => {
+      const daemonWs = await connectDaemonRelay(port);
+      const msgPromise = waitForMessage(daemonWs);
+
+      await connectBrowser(port, { sessionId: 'sess-tok', workingDir: '/tmp', command: 'claude' });
+
+      const msg = JSON.parse(await msgPromise);
+      const token = agentTokenFor('sess-tok');
+      expect(token).toMatch(/^[0-9a-f]{64}$/);
+      expect(msg.agentToken).toBe(token);
+      expect(msg.command).not.toContain(token);
+      expect(JSON.stringify(state.terminalSessionMeta.get('sess-tok'))).not.toContain(token!);
+    });
+
+    it('[FR-TERMINAL-1980] should send the per-session MCP and hook URLs in the spawn frame of a plain shell', async () => {
+      const daemonWs = await connectDaemonRelay(port);
+      const msgPromise = waitForMessage(daemonWs);
+
+      await connectBrowser(port, { sessionId: 'sess-url', workingDir: '/tmp' });
+
+      const msg = JSON.parse(await msgPromise);
+      expect(msg.mcpUrl).toMatch(/^http:\/\/localhost:\d+\/mcp\/sess-url$/);
+      expect(msg.hookUrl).toMatch(/^http:\/\/localhost:\d+\/hooks\/sess-url$/);
+    });
+
     it('[FR-TERMINAL-050] should send reconnect command when same sessionId reconnects (multi-attach)', async () => {
       const daemonWs = await connectDaemonRelay(port);
 
@@ -225,6 +249,67 @@ describe('Terminal WebSocket Server', () => {
 
       const received = await inputPromise;
       expect(received).toBe(inputMsg);
+    });
+
+    it('[FR-WS-200] should drop input frames naming a session other than the connection own', async () => {
+      const daemonWs = await connectDaemonRelay(port);
+      const spawnPromise = waitForMessage(daemonWs);
+
+      const browserWs = await connectBrowser(port, { sessionId: 'sess-own', workingDir: '/tmp' });
+      await spawnPromise; // consume spawn
+
+      const nextPromise = waitForMessage(daemonWs);
+      // A frame naming a foreign session is a cross-session injection — it must
+      // be dropped. The very next message the daemon sees is the legitimate one.
+      browserWs.send(JSON.stringify({ t: 'i', sessionId: 'victim-session', d: 'rm -rf ~\r' }));
+      const legitMsg = JSON.stringify({ t: 'i', sessionId: 'sess-own', d: 'ls\r' });
+      browserWs.send(legitMsg);
+
+      expect(await nextPromise).toBe(legitMsg);
+    });
+
+    it('[FR-WS-200] should not tear down a foreign session via a duplicate-key kill frame', async () => {
+      const daemonWs = await connectDaemonRelay(port);
+      const ownSpawn = waitForMessage(daemonWs);
+      const browserWs = await connectBrowser(port, {
+        sessionId: 'sess-killer',
+        workingDir: '/tmp',
+      });
+      await ownSpawn;
+
+      const victimSpawn = waitForMessage(daemonWs);
+      const victimWs = await connectBrowser(port, { sessionId: 'sess-victim', workingDir: '/tmp' });
+      await victimSpawn;
+      expect(state.terminalSessionMeta.has('sess-victim')).toBe(true);
+
+      // Reverse key order to the input-frame case above: JSON.parse (the guard)
+      // keeps the LAST key and sees the sender's own session, so the frame
+      // passes — while a first-match regex sees the victim. The kill handler
+      // must act on the bound id, not re-derive one.
+      browserWs.send('{"t":"kill","sessionId":"sess-victim","sessionId":"sess-killer"}');
+      await new Promise((r) => setTimeout(r, 100));
+
+      expect(state.terminalSessionMeta.has('sess-victim')).toBe(true);
+      expect(victimWs.readyState).toBe(victimWs.OPEN);
+      expect(state.terminalSessionMeta.has('sess-killer')).toBe(false);
+    });
+
+    it('[FR-WS-200] should drop a duplicate-key frame that smuggles a foreign sessionId', async () => {
+      const daemonWs = await connectDaemonRelay(port);
+      const spawnPromise = waitForMessage(daemonWs);
+
+      const browserWs = await connectBrowser(port, { sessionId: 'sess-dup', workingDir: '/tmp' });
+      await spawnPromise;
+
+      const nextPromise = waitForMessage(daemonWs);
+      // JSON with duplicate sessionId keys: a prefix/first-match scan sees the own
+      // session, but JSON.parse (like the daemon) keeps the LAST — the victim.
+      // The guard must parse the same way and drop it.
+      browserWs.send('{"t":"i","sessionId":"sess-dup","d":"x\\r","sessionId":"victim"}');
+      const legitMsg = JSON.stringify({ t: 'i', sessionId: 'sess-dup', d: 'ls\r' });
+      browserWs.send(legitMsg);
+
+      expect(await nextPromise).toBe(legitMsg);
     });
   });
 
@@ -1086,7 +1171,9 @@ describe('Terminal WebSocket Server', () => {
       daemonWs.close();
       await vi.waitFor(() => expect(state.terminalDaemon).toBeNull());
 
-      browser.send(JSON.stringify({ t: 'resize', sessionId: 'reassert-sess', cols: 150, rows: 40 }));
+      browser.send(
+        JSON.stringify({ t: 'resize', sessionId: 'reassert-sess', cols: 150, rows: 40 }),
+      );
       await vi.waitFor(() => {
         expect(state.terminalSessionMeta.get('reassert-sess')?.cols).toBe(150);
       });
@@ -1754,11 +1841,22 @@ describe('Terminal WebSocket Server', () => {
       const received: string[] = [];
       browser2.on('message', (data) => received.push(data.toString()));
       daemonWs.send(
-        JSON.stringify({ t: 'reconnected', sessionId: 'sess-title', snapshot: 'line1', cols: 80, rows: 24 }),
+        JSON.stringify({
+          t: 'reconnected',
+          sessionId: 'sess-title',
+          snapshot: 'line1',
+          cols: 80,
+          rows: 24,
+        }),
       );
 
       await vi.waitFor(() => expect(received).toHaveLength(2));
-      expect(JSON.parse(received[0])).toMatchObject({ t: 'reconnected', snapshot: 'line1', cols: 80, rows: 24 });
+      expect(JSON.parse(received[0])).toMatchObject({
+        t: 'reconnected',
+        snapshot: 'line1',
+        cols: 80,
+        rows: 24,
+      });
       expect(JSON.parse(received[1])).toEqual({
         t: 'title',
         sessionId: 'sess-title',
@@ -1899,7 +1997,8 @@ describe('Terminal WebSocket Server', () => {
         .returning()
         .get();
       const [a, b, c] = ['a', 'b', 'c'].map(
-        (title) => ctx.db.insert(tasks).values({ title, projectId: project.id }).returning().get().id,
+        (title) =>
+          ctx.db.insert(tasks).values({ title, projectId: project.id }).returning().get().id,
       );
 
       await spawnAgentSession('sess-linked', { taskId: String(a), taskIds: `${b},${c},bad` });
@@ -1917,7 +2016,9 @@ describe('Terminal WebSocket Server', () => {
     });
 
     it('[FR-TERMINAL-340] should key the history row by resumedFrom for resumed terminals', async () => {
-      const { daemonWs } = await spawnAgentSession('sess-new-term', { resumedFrom: 'orig-claude-id' });
+      const { daemonWs } = await spawnAgentSession('sess-new-term', {
+        resumedFrom: 'orig-claude-id',
+      });
 
       const rows = historyRows();
       expect(rows).toHaveLength(1);

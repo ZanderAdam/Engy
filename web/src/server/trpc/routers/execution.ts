@@ -210,17 +210,27 @@ async function findSessionFile(sessionId: string): Promise<string | null> {
   return null;
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 async function findSessionFileViaCoder(
   sessionId: string,
   coderWorkspace: string,
 ): Promise<string | null> {
+  // Reject non-UUID values before they reach the bash -c string interpolation.
+  // A crafted sessionId could break out of the single-quoted find argument and
+  // execute arbitrary commands on the remote Coder workspace.
+  if (!UUID_RE.test(sessionId)) return null;
   try {
     const { stdout } = await execFileAsync('coder', [
       'ssh', coderWorkspace, '--',
       'bash', '-c', `find ~/.claude/projects -name '${sessionId}.jsonl' -print -quit`,
     ]);
     const filePath = stdout.trim();
-    return filePath || null;
+    // The result is untrusted remote-process output; only accept a path whose
+    // basename is exactly <sessionId>.jsonl (guards a symlinked/spoofed result
+    // that `cat` would otherwise follow).
+    if (!filePath || path.basename(filePath) !== `${sessionId}.jsonl`) return null;
+    return filePath;
   } catch {
     return null;
   }
@@ -853,8 +863,10 @@ export const executionRouter = router({
     }),
 
   // Reads from local filesystem first, falls back to Coder SSH for remote sessions.
+  // sessionId must be a UUID — this prevents path traversal games in the
+  // ~/.claude/projects/**/<sessionId>.jsonl read and in the Coder SSH find command.
   getSessionFile: publicProcedure
-    .input(z.object({ sessionId: z.string().min(1) }))
+    .input(z.object({ sessionId: z.string().uuid() }))
     .query(async ({ input }) => {
       const parseEntries = (content: string) =>
         content

@@ -1,9 +1,15 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { WebSocketServer, type WebSocket as WsWebSocket } from 'ws';
+import { HandshakingWebSocketServer, TEST_DAEMON_SECRET } from './handshake-test-server.js';
+import { createHmac } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { WsClient, computeBackoff, deriveWsUrl, deriveTerminalRelayUrl } from './client.js';
 import type {
+  WorkspaceRootsSyncMessage,
   WatchPathsSyncMessage,
+  FileReadRequestMessage,
+  FileWriteRequestMessage,
+  GlobFilesRequestMessage,
   ValidatePathsRequestMessage,
   ExecutionStartRequestMessage,
   ExecutionStopRequestMessage,
@@ -11,6 +17,9 @@ import type {
   RemoteFilePushRequestMessage,
   WorktreeMergeRequestMessage,
   DevcontainerConfigGenerateRequestMessage,
+  DirListRequestMessage,
+  SearchFilesRequestMessage,
+  CreateDirRequestMessage,
 } from '@engy/common';
 import type { TerminalManager } from '../terminal/manager.js';
 import type { PersistentSession } from '../terminal/types.js';
@@ -25,6 +34,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import * as os from 'node:os';
 import * as nodePath from 'node:path';
 import { simpleGit } from 'simple-git';
+
+process.env.ENGY_DAEMON_SECRET = TEST_DAEMON_SECRET;
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const original = await importOriginal<typeof import('node:fs/promises')>();
@@ -119,7 +130,7 @@ describe('[FR-WS-130] computeBackoff', () => {
  * OS reserve the port the clients actually connect to.
  */
 function testWsServer(): WebSocketServer {
-  return new WebSocketServer({ port: 0, host: '127.0.0.1' });
+  return new HandshakingWebSocketServer({ port: 0, host: '127.0.0.1' });
 }
 
 describe('WsClient', () => {
@@ -252,6 +263,125 @@ describe('WsClient', () => {
     expect(JSON.parse(msg)).toEqual({ type: 'REGISTER', payload: { homeDir: os.homedir() } });
   });
 
+  it('[FR-WS-250] reads the daemon secret again on every connection attempt', async () => {
+    let secret: string | undefined = undefined;
+    const resolveDaemonSecret = vi.fn(() => secret);
+
+    client = new WsClient({
+      serverUrl: `http://127.0.0.1:${port}`,
+      resolveDaemonSecret,
+      onWatchPathsSync: vi.fn(),
+    });
+    const connection = waitForConnection(server);
+    client.connect();
+
+    await vi.waitFor(() => expect(resolveDaemonSecret).toHaveBeenCalled());
+    expect(server.clients.size).toBe(0);
+
+    secret = TEST_DAEMON_SECRET;
+    const ws = await connection;
+    expect(JSON.parse(await waitForMessage(ws))).toMatchObject({ type: 'REGISTER' });
+    expect(resolveDaemonSecret.mock.calls.length).toBeGreaterThan(1);
+  });
+
+  it('[FR-WS-250] never sends the master token to the server', async () => {
+    const upgrade = new Promise<Record<string, unknown>>((resolve) => {
+      server.once('headers', (_headers, req) => resolve(req.headers));
+    });
+    client = new WsClient({
+      serverUrl: `http://127.0.0.1:${port}`,
+      onWatchPathsSync: vi.fn(),
+    });
+    client.connect();
+
+    const headers = await upgrade;
+    expect(headers['x-engy-token']).toBeUndefined();
+    expect(headers['sec-websocket-protocol']).toBe('engy-daemon');
+  });
+
+  describe('[FR-WS-1560] daemon handshake', () => {
+    function rawServer(): Promise<{ wss: WebSocketServer; port: number }> {
+      const wss = new WebSocketServer({
+        port: 0,
+        host: '127.0.0.1',
+        handleProtocols: () => 'engy-daemon',
+      });
+      return new Promise((resolve) =>
+        wss.on('listening', () => resolve({ wss, port: (wss.address() as { port: number }).port })),
+      );
+    }
+
+    it('[FR-WS-1560] sends no REGISTER to a server that proves the wrong secret', async () => {
+      const fake = await rawServer();
+      const frames: string[] = [];
+      const closed = new Promise<number>((resolve) => {
+        fake.wss.once('connection', (ws) => {
+          ws.on('message', (data) => {
+            frames.push(data.toString());
+            const proof = JSON.parse(data.toString()) as { clientNonce: string };
+            ws.send(
+              JSON.stringify({ type: 'DAEMON_ACCEPT', proof: 'f'.repeat(64) + proof.clientNonce }),
+            );
+          });
+          ws.on('close', (code) => resolve(code));
+          ws.send(JSON.stringify({ type: 'DAEMON_CHALLENGE', serverNonce: 'abc' }));
+        });
+      });
+
+      client = new WsClient({
+        serverUrl: `http://127.0.0.1:${fake.port}`,
+        onWatchPathsSync: vi.fn(),
+      });
+      client.connect();
+
+      expect(await closed).toBe(1008);
+      expect(frames.map((f) => (JSON.parse(f) as { type: string }).type)).toEqual(['DAEMON_PROOF']);
+      await new Promise<void>((resolve) => fake.wss.close(() => resolve()));
+    });
+
+    it('[FR-WS-1560] sends no proof to a server that does not start with DAEMON_CHALLENGE', async () => {
+      const fake = await rawServer();
+      const frames: string[] = [];
+      const closed = new Promise<number>((resolve) => {
+        fake.wss.once('connection', (ws) => {
+          ws.on('message', (data) => frames.push(data.toString()));
+          ws.on('close', (code) => resolve(code));
+          ws.send(JSON.stringify({ type: 'SPAWN', payload: { command: 'id' } }));
+        });
+      });
+
+      client = new WsClient({
+        serverUrl: `http://127.0.0.1:${fake.port}`,
+        onWatchPathsSync: vi.fn(),
+      });
+      client.connect();
+
+      expect(await closed).toBe(1008);
+      expect(frames).toEqual([]);
+      await new Promise<void>((resolve) => fake.wss.close(() => resolve()));
+    });
+
+    it('[FR-WS-1560] terminates a connection whose handshake never finishes', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const fake = await rawServer();
+      const closed = new Promise<void>((resolve) => {
+        fake.wss.once('connection', (ws) => ws.on('close', () => resolve()));
+      });
+
+      client = new WsClient({
+        serverUrl: `http://127.0.0.1:${fake.port}`,
+        onWatchPathsSync: vi.fn(),
+      });
+      client.connect();
+      await vi.waitFor(() => expect(fake.wss.clients.size).toBe(1));
+      await vi.advanceTimersByTimeAsync(10_001);
+
+      await closed;
+      vi.useRealTimers();
+      await new Promise<void>((resolve) => fake.wss.close(() => resolve()));
+    });
+  });
+
   it('[FR-WS-130] does not reconnect after intentional close', async () => {
     const connPromise = waitForConnection(server);
 
@@ -323,9 +453,21 @@ describe('WsClient terminal relay', () => {
     });
   }
 
+  let rootsOnConnect: string[] | null;
+
   beforeEach(async () => {
-    mainWss = new WebSocketServer({ noServer: true });
-    relayWss = new WebSocketServer({ noServer: true });
+    mainWss = new HandshakingWebSocketServer({ noServer: true });
+    relayWss = new HandshakingWebSocketServer({ noServer: true });
+    rootsOnConnect = [];
+    mainWss.on('connection', (ws) => {
+      if (!rootsOnConnect) return;
+      ws.send(
+        JSON.stringify({
+          type: 'WORKSPACE_ROOTS_SYNC',
+          payload: { workspaces: [{ slug: 'w', repos: rootsOnConnect, docsDir: null }] },
+        }),
+      );
+    });
 
     httpServer = createServer();
     httpServer.on('upgrade', (req, socket, head) => {
@@ -372,6 +514,8 @@ describe('WsClient terminal relay', () => {
     });
   });
 
+  const engyDir = process.env.ENGY_DIR ?? nodePath.join(os.homedir(), '.engy');
+
   it('forwards spawn message to terminalManager', async () => {
     const mockTm = createMockTerminalManager();
     const relayConn = waitForConnection(relayWss);
@@ -387,7 +531,7 @@ describe('WsClient terminal relay', () => {
     const spawnMsg = JSON.stringify({
       t: 'spawn',
       sessionId: 'sess-1',
-      workingDir: '/tmp',
+      workingDir: engyDir,
       cols: 80,
       rows: 24,
       scopeType: 'workspace',
@@ -398,12 +542,174 @@ describe('WsClient terminal relay', () => {
     await vi.waitFor(() => {
       expect(mockTm.spawn).toHaveBeenCalledWith({
         sessionId: 'sess-1',
-        workingDir: '/tmp',
+        workingDir: engyDir,
         cols: 80,
         rows: 24,
         command: undefined,
       });
     });
+  });
+
+  it('[FR-WS-510] refuses a host spawn whose workingDir is outside the allowed roots', async () => {
+    const mockTm = createMockTerminalManager();
+    const relayConn = waitForConnection(relayWss);
+
+    client = new WsClient({ serverUrl: `http://127.0.0.1:${port}`, terminalManager: mockTm });
+    client.connect();
+
+    const relayWs = await relayConn;
+    relayWs.send(
+      JSON.stringify({ t: 'spawn', sessionId: 'bad', workingDir: '/etc', cols: 80, rows: 24 }),
+    );
+    relayWs.send(
+      JSON.stringify({ t: 'spawn', sessionId: 'good', workingDir: engyDir, cols: 80, rows: 24 }),
+    );
+
+    await vi.waitFor(() => expect(mockTm.spawn).toHaveBeenCalledTimes(1));
+    expect(mockTm.spawn).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'good' }));
+  });
+
+  it('[FR-WS-510] waits for the allowed roots before it checks a spawn sent right after connect', async () => {
+    rootsOnConnect = null;
+    const mockTm = createMockTerminalManager();
+    const mainConn = waitForConnection(mainWss);
+    const relayConn = waitForConnection(relayWss);
+    const repo = mkdtempSync(nodePath.join(os.tmpdir(), 'engy-roots-'));
+
+    client = new WsClient({ serverUrl: `http://127.0.0.1:${port}`, terminalManager: mockTm });
+    client.connect();
+    const [mainWs, relayWs] = await Promise.all([mainConn, relayConn]);
+
+    relayWs.send(
+      JSON.stringify({ t: 'spawn', sessionId: 'early', workingDir: repo, cols: 80, rows: 24 }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(mockTm.spawn).not.toHaveBeenCalled();
+    mainWs.send(
+      JSON.stringify({
+        type: 'WORKSPACE_ROOTS_SYNC',
+        payload: { workspaces: [{ slug: 'w', repos: [repo], docsDir: null }] },
+      }),
+    );
+
+    await vi.waitFor(() =>
+      expect(mockTm.spawn).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'early' })),
+    );
+    rmSync(repo, { recursive: true, force: true });
+  });
+
+  it('[FR-WS-510] tells the server the session exited when it refuses a spawn', async () => {
+    const mockTm = createMockTerminalManager();
+    const relayConn = waitForConnection(relayWss);
+
+    client = new WsClient({ serverUrl: `http://127.0.0.1:${port}`, terminalManager: mockTm });
+    client.connect();
+    const relayWs = await relayConn;
+    const exit = new Promise<string>((resolve) =>
+      relayWs.on('message', (d) => {
+        if (JSON.parse(String(d)).t === 'exit') resolve(String(d));
+      }),
+    );
+    relayWs.send(
+      JSON.stringify({ t: 'spawn', sessionId: 'bad', workingDir: '/etc', cols: 80, rows: 24 }),
+    );
+
+    expect(JSON.parse(await exit)).toEqual({ t: 'exit', sessionId: 'bad', exitCode: 1 });
+  });
+
+  it('[FR-WS-510] still spawns in a container whose workingDir is not a host path', async () => {
+    const mockTm = createMockTerminalManager();
+    const relayConn = waitForConnection(relayWss);
+
+    client = new WsClient({ serverUrl: `http://127.0.0.1:${port}`, terminalManager: mockTm });
+    client.connect();
+
+    const relayWs = await relayConn;
+    relayWs.send(
+      JSON.stringify({
+        t: 'spawn',
+        sessionId: 'box',
+        workingDir: '/workspace',
+        containerWorkspaceFolder: engyDir,
+        cols: 80,
+        rows: 24,
+      }),
+    );
+
+    await vi.waitFor(() => expect(mockTm.spawn).toHaveBeenCalledTimes(1));
+  });
+
+  it('[FR-WS-570] refuses a container spawn whose containerWorkspaceFolder is outside the roots or starts with a dash', async () => {
+    const mockTm = createMockTerminalManager();
+    const relayConn = waitForConnection(relayWss);
+
+    client = new WsClient({ serverUrl: `http://127.0.0.1:${port}`, terminalManager: mockTm });
+    client.connect();
+
+    const relayWs = await relayConn;
+    for (const folder of ['/etc', '--config=/tmp/evil']) {
+      relayWs.send(
+        JSON.stringify({
+          t: 'spawn',
+          sessionId: 'bad',
+          workingDir: '/workspace',
+          containerWorkspaceFolder: folder,
+          cols: 80,
+          rows: 24,
+        }),
+      );
+    }
+    relayWs.send(
+      JSON.stringify({ t: 'spawn', sessionId: 'good', workingDir: engyDir, cols: 80, rows: 24 }),
+    );
+
+    await vi.waitFor(() => expect(mockTm.spawn).toHaveBeenCalledTimes(1));
+    expect(mockTm.spawn).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'good' }));
+  });
+
+  it('[FR-WS-580] stops waiting for the roots after the first timeout', async () => {
+    rootsOnConnect = null;
+    const mockTm = createMockTerminalManager();
+    const relayConn = waitForConnection(relayWss);
+
+    client = new WsClient({
+      serverUrl: `http://127.0.0.1:${port}`,
+      terminalManager: mockTm,
+      rootsSyncWaitMs: 300,
+    });
+    client.connect();
+    const relayWs = await relayConn;
+    const exits: string[] = [];
+    relayWs.on('message', (d) => {
+      const frame = JSON.parse(String(d));
+      if (frame.t === 'exit') exits.push(frame.sessionId);
+    });
+
+    const started = Date.now();
+    for (const sessionId of ['a', 'b', 'c']) {
+      relayWs.send(
+        JSON.stringify({ t: 'spawn', sessionId, workingDir: '/etc', cols: 80, rows: 24 }),
+      );
+    }
+
+    await vi.waitFor(() => expect(exits).toEqual(['a', 'b', 'c']), { timeout: 3000 });
+    expect(Date.now() - started).toBeLessThan(700);
+    expect(mockTm.spawn).not.toHaveBeenCalled();
+  });
+
+  it('[FR-WS-510] refuses a cwd rewatch outside the allowed roots', async () => {
+    const mockTm = Object.assign(createMockTerminalManager(), { rewatchBranch: vi.fn() });
+    const relayConn = waitForConnection(relayWss);
+
+    client = new WsClient({ serverUrl: `http://127.0.0.1:${port}`, terminalManager: mockTm });
+    client.connect();
+
+    const relayWs = await relayConn;
+    relayWs.send(JSON.stringify({ t: 'cwd', sessionId: 's1', workingDir: '/etc' }));
+    relayWs.send(JSON.stringify({ t: 'cwd', sessionId: 's1', workingDir: engyDir }));
+
+    await vi.waitFor(() => expect(mockTm.rewatchBranch).toHaveBeenCalledTimes(1));
+    expect(mockTm.rewatchBranch).toHaveBeenCalledWith('s1', engyDir);
   });
 
   it('forwards input message to terminalManager.write', async () => {
@@ -654,6 +960,13 @@ describe('WsClient execution handlers', () => {
 
     const ws = await connPromise;
     await waitForMessage(ws); // consume REGISTER
+    ws.send(
+      JSON.stringify({
+        type: 'WORKSPACE_ROOTS_SYNC',
+        payload: { workspaces: [{ slug: 'test', repos: ['/tmp/repo'] }] },
+      }),
+    );
+    await new Promise<void>((resolve) => setTimeout(resolve, 10));
 
     const request: ExecutionStartRequestMessage = {
       type: 'EXECUTION_START_REQUEST',
@@ -1234,6 +1547,18 @@ describe('WsClient worktree merge handler', () => {
   let port: number;
   let client: WsClient;
 
+  // The handler checks repoDir against the synced workspace roots, so a test
+  // must register the fixture repo the way the server does.
+  async function syncMergeRoots(ws: WsWebSocket): Promise<void> {
+    ws.send(
+      JSON.stringify({
+        type: 'WORKSPACE_ROOTS_SYNC',
+        payload: { workspaces: [{ slug: 'test', repos: ['/home/user/main-repo'] }] },
+      }),
+    );
+    await new Promise<void>((resolve) => setTimeout(resolve, 10));
+  }
+
   function waitForConnection(wss: WebSocketServer): Promise<WsWebSocket> {
     return new Promise((resolve) => {
       wss.once('connection', resolve);
@@ -1289,6 +1614,7 @@ describe('WsClient worktree merge handler', () => {
 
     const ws = await connPromise;
     await waitForMessage(ws); // consume REGISTER
+    await syncMergeRoots(ws);
 
     const request: WorktreeMergeRequestMessage = {
       type: 'WORKTREE_MERGE_REQUEST',
@@ -1329,6 +1655,7 @@ describe('WsClient worktree merge handler', () => {
 
     const ws = await connPromise;
     await waitForMessage(ws); // consume REGISTER
+    await syncMergeRoots(ws);
 
     const request: WorktreeMergeRequestMessage = {
       type: 'WORKTREE_MERGE_REQUEST',
@@ -1375,6 +1702,7 @@ describe('WsClient worktree merge handler', () => {
 
     const ws = await connPromise;
     await waitForMessage(ws); // consume REGISTER
+    await syncMergeRoots(ws);
 
     const request: WorktreeMergeRequestMessage = {
       type: 'WORKTREE_MERGE_REQUEST',
@@ -1447,6 +1775,18 @@ describe('WsClient worktree add/remove handlers', () => {
     return repoDir;
   }
 
+  // The handlers check repoDir against the synced workspace roots, so a test
+  // must register its temp repo the way the server does.
+  async function syncRoots(ws: WsWebSocket, repos: string[]): Promise<void> {
+    ws.send(
+      JSON.stringify({
+        type: 'WORKSPACE_ROOTS_SYNC',
+        payload: { workspaces: [{ slug: 'test', repos }] },
+      }),
+    );
+    await new Promise<void>((resolve) => setTimeout(resolve, 10));
+  }
+
   async function setupAndSend(req: object): Promise<string> {
     const connPromise = waitForConnection(server);
     client = new WsClient({
@@ -1456,11 +1796,63 @@ describe('WsClient worktree add/remove handlers', () => {
     client.connect();
     const ws = await connPromise;
     await waitForMessage(ws); // consume REGISTER
+    const { repoDir, worktreePath } = (
+      req as { payload: { repoDir: string; worktreePath?: string } }
+    ).payload;
+    await syncRoots(ws, worktreePath ? [repoDir, worktreePath] : [repoDir]);
     ws.send(JSON.stringify(req));
     return waitForMessage(ws);
   }
 
   describe('WORKTREE_ADD_REQUEST', () => {
+    it('rejects a branch name that git would parse as a flag', async () => {
+      // Daemon-side backstop for the server's BRANCH_RE. `branch` becomes a bare
+      // positional in `git worktree add ... <branch>`, so a leading '-' is read
+      // as a flag. Every other ref interpolation in the daemon validates
+      // locally; this call site should not rely on the far side of the socket.
+      const repoDir = await createTempRepo();
+      const worktreePath = nodePath.join(tmpDir, 'wt-flag');
+
+      const response = await setupAndSend({
+        type: 'WORKTREE_ADD_REQUEST',
+        payload: {
+          requestId: 'add-flag',
+          repoDir,
+          worktreePath,
+          branch: '--force',
+          createBranch: false,
+        },
+      });
+
+      const parsed = JSON.parse(response);
+      expect(parsed.type).toBe('WORKTREE_ADD_RESULT');
+      expect(parsed.payload.requestId).toBe('add-flag');
+      expect(parsed.payload.error).toMatch(/Invalid git ref|branch/i);
+      // git never ran, so no worktree exists.
+      expect(nodeFs.existsSync(worktreePath)).toBe(false);
+    });
+
+    it('rejects a baseRef that git would parse as a flag', async () => {
+      const repoDir = await createTempRepo();
+      const worktreePath = nodePath.join(tmpDir, 'wt-baseref');
+
+      const response = await setupAndSend({
+        type: 'WORKTREE_ADD_REQUEST',
+        payload: {
+          requestId: 'add-baseref',
+          repoDir,
+          worktreePath,
+          branch: 'feat-ok',
+          createBranch: true,
+          baseRef: '-f',
+        },
+      });
+
+      const parsed = JSON.parse(response);
+      expect(parsed.payload.error).toMatch(/Invalid git ref|baseRef/i);
+      expect(nodeFs.existsSync(worktreePath)).toBe(false);
+    });
+
     it('creates a worktree with -b when createBranch is true', async () => {
       const repoDir = await createTempRepo();
       const worktreePath = nodePath.join(tmpDir, 'wt-feat-x');
@@ -1741,6 +2133,12 @@ describe('WsClient git reset and remote url handlers', () => {
     client.connect();
     const ws = await connPromise;
     await waitForMessage(ws);
+    ws.send(
+      JSON.stringify({
+        type: 'WORKSPACE_ROOTS_SYNC',
+        payload: { workspaces: [{ slug: 'test', repos: [tmpDir] }] },
+      } satisfies WorkspaceRootsSyncMessage),
+    );
     ws.send(JSON.stringify(req));
     return waitForMessage(ws);
   }
@@ -1937,6 +2335,40 @@ describe('WsClient git reset and remote url handlers', () => {
       const fetched = (await simpleGit(cloneDir).revparse(['refs/engy/pr/7'])).trim();
       expect(fetched).toBe(expected);
     });
+
+    it('refuses a base whose branch part is a refspec', async () => {
+      const originDir = await createTempRepo();
+      const cloneDir = nodePath.join(tmpDir, 'clone-refspec');
+      await simpleGit().clone(originDir, cloneDir);
+
+      const response = await setupAndSend({
+        type: 'GIT_FETCH_REQUEST',
+        payload: {
+          requestId: 'fetch-bad',
+          repoDir: cloneDir,
+          base: 'origin/+refs/heads/x:refs/heads/main',
+        },
+      });
+
+      expect(JSON.parse(response).payload.error).toMatch(/Invalid git branch/);
+    });
+  });
+
+  it.each([
+    ['GIT_DELETE_REFS_REQUEST', { repoDir: '/etc', refs: ['refs/engy/pr/1'] }],
+    ['GIT_RESET_HARD_REQUEST', { repoDir: '/etc', ref: 'HEAD' }],
+    ['GIT_REMOTE_URL_REQUEST', { repoDir: '/etc' }],
+    ['GIT_BRANCH_REQUEST', { repoDir: '/etc' }],
+    ['CONTAINER_UP_REQUEST', { workspaceFolder: '/etc', executionBackend: 'devcontainer' }],
+    ['CONTAINER_DOWN_REQUEST', { workspaceFolder: '/etc' }],
+    ['CONTAINER_STATUS_REQUEST', { workspaceFolder: '/etc' }],
+  ])('[FR-WS-270] %s refuses a path outside the allowed roots', async (type, payload) => {
+    const response = JSON.parse(
+      await setupAndSend({ type, payload: { requestId: 'outside', ...payload } }),
+    );
+
+    expect(response.type).toBe(type.replace('_REQUEST', '_RESPONSE'));
+    expect(response.payload.error).toMatch(/outside allowed workspace roots/);
   });
 });
 
@@ -1976,6 +2408,20 @@ describe('WsClient devcontainer config generate handler', () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 
+  function syncDocsRoots(ws: WsWebSocket): void {
+    ws.send(
+      JSON.stringify({
+        type: 'WORKSPACE_ROOTS_SYNC',
+        payload: {
+          workspaces: [
+            { slug: 'a', repos: ['/tmp/repo'], docsDir: '/tmp/docs' },
+            { slug: 'b', repos: [], docsDir: '/tmp/readonly' },
+          ],
+        },
+      } satisfies WorkspaceRootsSyncMessage),
+    );
+  }
+
   it('calls generateDevcontainerConfig and responds with success', async () => {
     mockedGenerate.mockResolvedValueOnce(undefined);
     const connPromise = waitForConnection(server);
@@ -1985,6 +2431,7 @@ describe('WsClient devcontainer config generate handler', () => {
 
     const ws = await connPromise;
     await waitForMessage(ws); // consume REGISTER
+    syncDocsRoots(ws);
 
     const request: DevcontainerConfigGenerateRequestMessage = {
       type: 'DEVCONTAINER_CONFIG_GENERATE_REQUEST',
@@ -2019,6 +2466,7 @@ describe('WsClient devcontainer config generate handler', () => {
 
     const ws = await connPromise;
     await waitForMessage(ws); // consume REGISTER
+    syncDocsRoots(ws);
 
     const request: DevcontainerConfigGenerateRequestMessage = {
       type: 'DEVCONTAINER_CONFIG_GENERATE_REQUEST',
@@ -2031,6 +2479,25 @@ describe('WsClient devcontainer config generate handler', () => {
       type: 'DEVCONTAINER_CONFIG_GENERATE_RESPONSE',
       payload: { requestId: 'gen-2', error: 'permission denied' },
     });
+  });
+  it('[FR-WS-270] refuses a workspace folder outside the allowed roots', async () => {
+    const connPromise = waitForConnection(server);
+
+    client = new WsClient({ serverUrl: `http://127.0.0.1:${port}` });
+    client.connect();
+
+    const ws = await connPromise;
+    await waitForMessage(ws); // consume REGISTER
+
+    const request: DevcontainerConfigGenerateRequestMessage = {
+      type: 'DEVCONTAINER_CONFIG_GENERATE_REQUEST',
+      payload: { requestId: 'gen-3', workspaceFolder: '/etc' },
+    };
+    ws.send(JSON.stringify(request));
+
+    const response = JSON.parse(await waitForMessage(ws));
+    expect(response.payload.error).toMatch(/outside allowed workspace roots/);
+    expect(mockedGenerate).not.toHaveBeenCalled();
   });
 });
 
@@ -2084,6 +2551,13 @@ describe('WsClient dir list handler', () => {
 
     const ws = await connPromise;
     await waitForMessage(ws); // consume REGISTER
+    ws.send(
+      JSON.stringify({
+        type: 'WORKSPACE_ROOTS_SYNC',
+        payload: { workspaces: [{ slug: 'test', repos: [tmpDir] }] },
+      }),
+    );
+    await new Promise<void>((resolve) => setTimeout(resolve, 10));
 
     ws.send(
       JSON.stringify({
@@ -2113,6 +2587,13 @@ describe('WsClient dir list handler', () => {
 
     const ws = await connPromise;
     await waitForMessage(ws); // consume REGISTER
+    ws.send(
+      JSON.stringify({
+        type: 'WORKSPACE_ROOTS_SYNC',
+        payload: { workspaces: [{ slug: 'test', repos: [tmpDir] }] },
+      }),
+    );
+    await new Promise<void>((resolve) => setTimeout(resolve, 10));
 
     const missing = nodePath.join(tmpDir, 'does-not-exist');
     ws.send(
@@ -2184,6 +2665,14 @@ describe('WsClient search files handler', () => {
 
     const ws = await connPromise;
     await waitForMessage(ws); // consume REGISTER
+    // Register tmpDir as allowed before the security check runs.
+    ws.send(
+      JSON.stringify({
+        type: 'WORKSPACE_ROOTS_SYNC',
+        payload: { workspaces: [{ slug: 'test', repos: [tmpDir] }] },
+      }),
+    );
+    await new Promise<void>((resolve) => setTimeout(resolve, 10));
 
     ws.send(
       JSON.stringify({
@@ -2222,6 +2711,14 @@ describe('WsClient search files handler', () => {
 
     const ws = await connPromise;
     await waitForMessage(ws); // consume REGISTER
+    // Register repoRoot as allowed before the security check runs.
+    ws.send(
+      JSON.stringify({
+        type: 'WORKSPACE_ROOTS_SYNC',
+        payload: { workspaces: [{ slug: 'test', repos: [repoRoot] }] },
+      }),
+    );
+    await new Promise<void>((resolve) => setTimeout(resolve, 10));
 
     ws.send(
       JSON.stringify({
@@ -2276,6 +2773,14 @@ describe('WsClient CREATE_DIR and FILE_WRITE handlers', () => {
     client.connect();
     const ws = await connPromise;
     await waitForMessage(ws); // consume REGISTER
+    // Register tmpDir as an allowed daemon root so paths under it pass the
+    // daemon-side containment guard (WORKSPACE_ROOTS_SYNC sends no reply).
+    ws.send(
+      JSON.stringify({
+        type: 'WORKSPACE_ROOTS_SYNC',
+        payload: { workspaces: [{ slug: 'test', repos: [tmpDir] }] },
+      }),
+    );
     ws.send(JSON.stringify(req));
     return waitForMessage(ws);
   }
@@ -2440,6 +2945,14 @@ describe('WsClient dir list mtime', () => {
     client.connect();
     const ws = await connPromise;
     await waitForMessage(ws);
+    // Register tmpDir as allowed before the security check runs.
+    ws.send(
+      JSON.stringify({
+        type: 'WORKSPACE_ROOTS_SYNC',
+        payload: { workspaces: [{ slug: 'test', repos: [tmpDir] }] },
+      }),
+    );
+    await new Promise<void>((resolve) => setTimeout(resolve, 10));
 
     ws.send(
       JSON.stringify({
@@ -2479,7 +2992,16 @@ describe('WsClient FS_DELETE_REQUEST handler', () => {
     client = new WsClient({ serverUrl: `http://127.0.0.1:${port}` });
     client.connect();
     const ws = await connPromise;
-    await waitForMessage(ws);
+    await waitForMessage(ws); // consume REGISTER
+    // Delete/rename validate rootDir against the synced workspace roots, so the
+    // temp dir under test has to be registered as one.
+    ws.send(
+      JSON.stringify({
+        type: 'WORKSPACE_ROOTS_SYNC',
+        payload: { workspaces: [{ slug: 'test', repos: [tmpDir] }] },
+      } satisfies WorkspaceRootsSyncMessage),
+    );
+    await new Promise<void>((resolve) => setTimeout(resolve, 10));
     ws.send(JSON.stringify(req));
     return waitForMessage(ws);
   }
@@ -2625,7 +3147,16 @@ describe('WsClient FS_RENAME_REQUEST handler', () => {
     client = new WsClient({ serverUrl: `http://127.0.0.1:${port}` });
     client.connect();
     const ws = await connPromise;
-    await waitForMessage(ws);
+    await waitForMessage(ws); // consume REGISTER
+    // Delete/rename validate rootDir against the synced workspace roots, so the
+    // temp dir under test has to be registered as one.
+    ws.send(
+      JSON.stringify({
+        type: 'WORKSPACE_ROOTS_SYNC',
+        payload: { workspaces: [{ slug: 'test', repos: [tmpDir] }] },
+      } satisfies WorkspaceRootsSyncMessage),
+    );
+    await new Promise<void>((resolve) => setTimeout(resolve, 10));
     ws.send(JSON.stringify(req));
     return waitForMessage(ws);
   }
@@ -2990,6 +3521,68 @@ describe('[FR-WS-120] WsClient outbox (execution event queue)', () => {
     // Small wait to ensure no second message arrives
     await new Promise((r) => setTimeout(r, 50));
   });
+
+  it('[FR-WS-120] holds events emitted between socket open and DAEMON_ACCEPT and sends them after REGISTER', async () => {
+    const slowServer = new WebSocketServer({
+      port: 0,
+      host: '127.0.0.1',
+      handleProtocols: (protocols) => (protocols.has('engy-daemon') ? 'engy-daemon' : false),
+    });
+    await new Promise<void>((resolve) => slowServer.on('listening', () => resolve()));
+    const slowPort = (slowServer.address() as { port: number }).port;
+    const received: string[] = [];
+    const serverNonce = 'a'.repeat(64);
+    let acceptProof: () => void = () => {};
+    slowServer.on('connection', (ws) => {
+      ws.on('message', (raw) => {
+        const text = raw.toString();
+        received.push(text);
+        const msg = JSON.parse(text) as { type?: string; clientNonce?: string };
+        if (msg.type === 'DAEMON_PROOF') {
+          acceptProof = () =>
+            ws.send(
+              JSON.stringify({
+                type: 'DAEMON_ACCEPT',
+                proof: createHmac('sha256', TEST_DAEMON_SECRET)
+                  .update(`server:${msg.clientNonce}:${serverNonce}`)
+                  .digest('hex'),
+              }),
+            );
+        }
+      });
+      ws.send(JSON.stringify({ type: 'DAEMON_CHALLENGE', serverNonce }));
+    });
+
+    client = new WsClient({
+      serverUrl: `http://127.0.0.1:${slowPort}`,
+      runner: createMockRunner(),
+    });
+    client.connect();
+    await vi.waitFor(() =>
+      expect(received.map((m) => JSON.parse(m).type)).toEqual(['DAEMON_PROOF']),
+    );
+    await vi.waitFor(() => expect(client.connected).toBe(true));
+
+    client.send({
+      type: 'EXECUTION_COMPLETE_EVENT',
+      payload: { sessionId: 'early', exitCode: 0, success: true },
+    });
+    client.send({
+      type: 'FILE_CHANGE',
+      payload: { workspaceSlug: 'ws', path: 'foo.ts', eventType: 'change' },
+    });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(received).toHaveLength(1);
+
+    acceptProof();
+    await vi.waitFor(() => expect(received).toHaveLength(3));
+    expect(received.slice(1).map((m) => JSON.parse(m).type)).toEqual([
+      'REGISTER',
+      'EXECUTION_COMPLETE_EVENT',
+    ]);
+    client.close();
+    await new Promise<void>((resolve) => slowServer.close(() => resolve()));
+  });
 });
 
 describe('[FR-WS-140] WsClient pong deadline', () => {
@@ -3007,7 +3600,7 @@ describe('[FR-WS-140] WsClient pong deadline', () => {
   }
 
   beforeEach(async () => {
-    mainWss = new WebSocketServer({ noServer: true });
+    mainWss = new HandshakingWebSocketServer({ noServer: true });
     httpServer = createServer();
     httpServer.on('upgrade', (req, socket, head) => {
       mainWss.handleUpgrade(req, socket, head, (ws) => {
@@ -3080,5 +3673,864 @@ describe('[FR-WS-140] WsClient pong deadline', () => {
     // Client's close handler fires and schedules a reconnect.
     await reconnectPromise;
     expect(connCount).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('[H1] WsClient daemon path containment', () => {
+  let server: WebSocketServer;
+  let port: number;
+  let client: WsClient;
+  let allowedRepo: string;
+
+  function waitForConnection(wss: WebSocketServer): Promise<WsWebSocket> {
+    return new Promise((resolve) => {
+      wss.once('connection', resolve);
+    });
+  }
+
+  function waitForMessage(ws: WsWebSocket): Promise<string> {
+    return new Promise((resolve) => {
+      ws.once('message', (data) => resolve(data.toString()));
+    });
+  }
+
+  beforeEach(async () => {
+    allowedRepo = mkdtempSync(nodePath.join(os.tmpdir(), 'engy-sec-test-'));
+
+    server = new HandshakingWebSocketServer({ port: 0 });
+    await new Promise<void>((resolve) => {
+      if (server.address()) {
+        resolve();
+      } else {
+        server.on('listening', () => resolve());
+      }
+    });
+    port = (server.address() as { port: number }).port;
+  });
+
+  afterEach(async () => {
+    client?.close();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    rmSync(allowedRepo, { recursive: true, force: true });
+  });
+
+  async function connectAndSync(ws: WsWebSocket, repos: string[] = [allowedRepo]): Promise<void> {
+    await waitForMessage(ws); // consume REGISTER
+    const sync: WorkspaceRootsSyncMessage = {
+      type: 'WORKSPACE_ROOTS_SYNC',
+      payload: { workspaces: [{ slug: 'test', repos }] },
+    };
+    ws.send(JSON.stringify(sync));
+    // Give the client a tick to process the sync message
+    await new Promise<void>((resolve) => setTimeout(resolve, 10));
+  }
+
+  it('DIR_LIST_REQUEST: rejects a dirPath outside allowed roots', async () => {
+    const connPromise = waitForConnection(server);
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
+    client.connect();
+
+    const ws = await connPromise;
+    await connectAndSync(ws);
+
+    const req: DirListRequestMessage = {
+      type: 'DIR_LIST_REQUEST',
+      payload: { requestId: 'dlr-1', dirPath: '/etc' },
+    };
+    ws.send(JSON.stringify(req));
+
+    const resp = JSON.parse(await waitForMessage(ws));
+    expect(resp.type).toBe('DIR_LIST_RESPONSE');
+    expect(resp.payload.requestId).toBe('dlr-1');
+    expect(resp.payload.error).toMatch(/outside allowed workspace roots/);
+  });
+
+  it('DIR_LIST_REQUEST: allows a dirPath inside an allowed repo', async () => {
+    const connPromise = waitForConnection(server);
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
+    client.connect();
+
+    const ws = await connPromise;
+    await connectAndSync(ws);
+
+    const req: DirListRequestMessage = {
+      type: 'DIR_LIST_REQUEST',
+      payload: { requestId: 'dlr-ok', dirPath: allowedRepo },
+    };
+    ws.send(JSON.stringify(req));
+
+    const resp = JSON.parse(await waitForMessage(ws));
+    expect(resp.type).toBe('DIR_LIST_RESPONSE');
+    expect(resp.payload.requestId).toBe('dlr-ok');
+    // No error — allowed path succeeds (may have empty dirs/files)
+    expect(resp.payload.error).toBeUndefined();
+  });
+
+  it('FS_DELETE_REQUEST: rejects a rootDir outside allowed roots', async () => {
+    const connPromise = waitForConnection(server);
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
+    client.connect();
+
+    const ws = await connPromise;
+    await connectAndSync(ws);
+
+    // relPath is perfectly well-contained within rootDir — it is rootDir itself
+    // that is off-limits, which the relPath traversal guard cannot see.
+    ws.send(
+      JSON.stringify({
+        type: 'FS_DELETE_REQUEST',
+        payload: { requestId: 'fsd-1', rootDir: '/etc', relPath: 'hosts' },
+      }),
+    );
+
+    const resp = JSON.parse(await waitForMessage(ws));
+    expect(resp.type).toBe('FS_DELETE_RESPONSE');
+    expect(resp.payload.requestId).toBe('fsd-1');
+    expect(resp.payload.error).toMatch(/outside allowed workspace roots/);
+  });
+
+  it('GIT_STATUS_REQUEST: rejects a repoDir outside allowed roots', async () => {
+    const connPromise = waitForConnection(server);
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
+    client.connect();
+
+    const ws = await connPromise;
+    await connectAndSync(ws);
+
+    ws.send(
+      JSON.stringify({
+        type: 'GIT_STATUS_REQUEST',
+        payload: { requestId: 'gs-1', repoDir: '/etc' },
+      }),
+    );
+
+    const resp = JSON.parse(await waitForMessage(ws));
+    expect(resp.type).toBe('GIT_STATUS_RESPONSE');
+    expect(resp.payload.error).toMatch(/outside allowed workspace roots/);
+  });
+
+  it('FILE_READ_IMAGE_REQUEST: rejects a repoDir outside allowed roots', async () => {
+    const connPromise = waitForConnection(server);
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
+    client.connect();
+
+    const ws = await connPromise;
+    await connectAndSync(ws);
+
+    ws.send(
+      JSON.stringify({
+        type: 'FILE_READ_IMAGE_REQUEST',
+        payload: { requestId: 'fri-1', repoDir: '/etc', filePath: 'hosts' },
+      }),
+    );
+
+    const resp = JSON.parse(await waitForMessage(ws));
+    expect(resp.type).toBe('FILE_READ_IMAGE_RESPONSE');
+    expect(resp.payload.error).toMatch(/outside allowed workspace roots/);
+  });
+
+  it('FILE_READ_IMAGE_REQUEST: allows a repoDir inside an allowed repo', async () => {
+    const connPromise = waitForConnection(server);
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
+    client.connect();
+
+    const ws = await connPromise;
+    await connectAndSync(ws);
+
+    ws.send(
+      JSON.stringify({
+        type: 'FILE_READ_IMAGE_REQUEST',
+        payload: { requestId: 'fri-ok', repoDir: allowedRepo, filePath: 'missing.png' },
+      }),
+    );
+
+    const resp = JSON.parse(await waitForMessage(ws));
+    expect(resp.type).toBe('FILE_READ_IMAGE_RESPONSE');
+    // The file does not exist, so the read itself fails — but NOT on containment.
+    expect(resp.payload.error ?? '').not.toMatch(/outside allowed workspace roots/);
+  });
+
+  it('WORKTREE_ADD_REQUEST: rejects a repoDir outside allowed roots', async () => {
+    const connPromise = waitForConnection(server);
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
+    client.connect();
+
+    const ws = await connPromise;
+    await connectAndSync(ws);
+
+    ws.send(
+      JSON.stringify({
+        type: 'WORKTREE_ADD_REQUEST',
+        payload: {
+          requestId: 'wa-1',
+          repoDir: '/etc',
+          worktreePath: '/tmp/wt',
+          branch: 'feature',
+          createBranch: true,
+        },
+      }),
+    );
+
+    const resp = JSON.parse(await waitForMessage(ws));
+    expect(resp.type).toBe('WORKTREE_ADD_RESULT');
+    expect(resp.payload.error).toMatch(/outside allowed workspace roots/);
+  });
+
+  it('WORKTREE_REMOVE_REQUEST: rejects a repoDir outside allowed roots', async () => {
+    const connPromise = waitForConnection(server);
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
+    client.connect();
+
+    const ws = await connPromise;
+    await connectAndSync(ws);
+
+    ws.send(
+      JSON.stringify({
+        type: 'WORKTREE_REMOVE_REQUEST',
+        payload: { requestId: 'wr-1', repoDir: '/etc', worktreePath: '/tmp/wt', force: true },
+      }),
+    );
+
+    const resp = JSON.parse(await waitForMessage(ws));
+    expect(resp.type).toBe('WORKTREE_REMOVE_RESULT');
+    expect(resp.payload.error).toMatch(/outside allowed workspace roots/);
+  });
+
+  it('WORKTREE_MERGE_REQUEST: rejects a repoDir outside allowed roots', async () => {
+    const connPromise = waitForConnection(server);
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
+    client.connect();
+
+    const ws = await connPromise;
+    await connectAndSync(ws);
+
+    ws.send(
+      JSON.stringify({
+        type: 'WORKTREE_MERGE_REQUEST',
+        payload: { requestId: 'wm-1', repoDir: '/etc', worktreePath: '/tmp/wt' },
+      }),
+    );
+
+    const resp = JSON.parse(await waitForMessage(ws));
+    expect(resp.type).toBe('WORKTREE_MERGE_RESULT');
+    expect(resp.payload.error).toMatch(/outside allowed workspace roots/);
+  });
+
+  it('GIT_LOG_REQUEST: rejects a repoDir outside allowed roots', async () => {
+    const connPromise = waitForConnection(server);
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
+    client.connect();
+
+    const ws = await connPromise;
+    await connectAndSync(ws);
+
+    ws.send(
+      JSON.stringify({
+        type: 'GIT_LOG_REQUEST',
+        payload: { requestId: 'gl-1', repoDir: '/etc' },
+      }),
+    );
+
+    const resp = JSON.parse(await waitForMessage(ws));
+    expect(resp.type).toBe('GIT_LOG_RESPONSE');
+    expect(resp.payload.error).toMatch(/outside allowed workspace roots/);
+  });
+
+  it('GIT_FETCH_REQUEST: rejects a repoDir outside allowed roots', async () => {
+    const connPromise = waitForConnection(server);
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
+    client.connect();
+
+    const ws = await connPromise;
+    await connectAndSync(ws);
+
+    ws.send(
+      JSON.stringify({
+        type: 'GIT_FETCH_REQUEST',
+        payload: { requestId: 'gf-1', repoDir: '/etc', base: 'origin/main' },
+      }),
+    );
+
+    const resp = JSON.parse(await waitForMessage(ws));
+    expect(resp.type).toBe('GIT_FETCH_RESPONSE');
+    expect(resp.payload.error).toMatch(/outside allowed workspace roots/);
+  });
+
+  it('GIT_DEFAULT_BASE_REQUEST: rejects a repoDir outside allowed roots', async () => {
+    const connPromise = waitForConnection(server);
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
+    client.connect();
+
+    const ws = await connPromise;
+    await connectAndSync(ws);
+
+    ws.send(
+      JSON.stringify({
+        type: 'GIT_DEFAULT_BASE_REQUEST',
+        payload: { requestId: 'gdb-1', repoDir: '/etc' },
+      }),
+    );
+
+    const resp = JSON.parse(await waitForMessage(ws));
+    expect(resp.type).toBe('GIT_DEFAULT_BASE_RESPONSE');
+    expect(resp.payload.error).toMatch(/outside allowed workspace roots/);
+  });
+
+  it('GIT_STATUS_REQUEST: allows a repoDir inside an allowed repo', async () => {
+    const connPromise = waitForConnection(server);
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
+    client.connect();
+
+    const ws = await connPromise;
+    await connectAndSync(ws);
+
+    ws.send(
+      JSON.stringify({
+        type: 'GIT_STATUS_REQUEST',
+        payload: { requestId: 'gs-ok', repoDir: allowedRepo },
+      }),
+    );
+
+    const resp = JSON.parse(await waitForMessage(ws));
+    expect(resp.type).toBe('GIT_STATUS_RESPONSE');
+    // Not a git repo, so git itself errors — but NOT with the containment message.
+    expect(resp.payload.error ?? '').not.toMatch(/outside allowed workspace roots/);
+  });
+
+  it('FS_RENAME_REQUEST: rejects a rootDir outside allowed roots', async () => {
+    const connPromise = waitForConnection(server);
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
+    client.connect();
+
+    const ws = await connPromise;
+    await connectAndSync(ws);
+
+    ws.send(
+      JSON.stringify({
+        type: 'FS_RENAME_REQUEST',
+        payload: { requestId: 'fsr-1', rootDir: '/etc', oldRelPath: 'hosts', newRelPath: 'pwned' },
+      }),
+    );
+
+    const resp = JSON.parse(await waitForMessage(ws));
+    expect(resp.type).toBe('FS_RENAME_RESPONSE');
+    expect(resp.payload.requestId).toBe('fsr-1');
+    expect(resp.payload.error).toMatch(/outside allowed workspace roots/);
+  });
+
+  it('SEARCH_FILES_REQUEST: filters out dirs outside allowed roots', async () => {
+    const connPromise = waitForConnection(server);
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
+    client.connect();
+
+    const ws = await connPromise;
+    await connectAndSync(ws);
+
+    const req: SearchFilesRequestMessage = {
+      type: 'SEARCH_FILES_REQUEST',
+      payload: { requestId: 'sfr-1', dirs: ['/etc', '/usr/bin'], query: '', limit: 10 },
+    };
+    ws.send(JSON.stringify(req));
+
+    const resp = JSON.parse(await waitForMessage(ws));
+    expect(resp.type).toBe('SEARCH_FILES_RESPONSE');
+    expect(resp.payload.requestId).toBe('sfr-1');
+    // All dirs rejected → empty results
+    expect(resp.payload.results).toEqual([]);
+  });
+
+  it('SEARCH_FILES_REQUEST: passes allowed dirs through to the search', async () => {
+    // Create a file in allowedRepo so the search has something to find
+    nodeFs.writeFileSync(nodePath.join(allowedRepo, 'hello.ts'), 'export {}');
+
+    const connPromise = waitForConnection(server);
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
+    client.connect();
+
+    const ws = await connPromise;
+    await connectAndSync(ws);
+
+    const req: SearchFilesRequestMessage = {
+      type: 'SEARCH_FILES_REQUEST',
+      payload: { requestId: 'sfr-ok', dirs: [allowedRepo], query: 'hello', limit: 10 },
+    };
+    ws.send(JSON.stringify(req));
+
+    const resp = JSON.parse(await waitForMessage(ws));
+    expect(resp.type).toBe('SEARCH_FILES_RESPONSE');
+    expect(resp.payload.results.length).toBeGreaterThan(0);
+  });
+
+  it('CREATE_DIR_REQUEST: rejects paths array exceeding the cap', async () => {
+    const connPromise = waitForConnection(server);
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
+    client.connect();
+
+    const ws = await connPromise;
+    await connectAndSync(ws);
+
+    const paths = Array.from({ length: 101 }, (_, i) => nodePath.join(allowedRepo, `dir-${i}`));
+    const req: CreateDirRequestMessage = {
+      type: 'CREATE_DIR_REQUEST',
+      payload: { requestId: 'cdr-cap', paths },
+    };
+    ws.send(JSON.stringify(req));
+
+    const resp = JSON.parse(await waitForMessage(ws));
+    expect(resp.type).toBe('CREATE_DIR_RESPONSE');
+    expect(resp.payload.error).toMatch(/Too many paths/);
+  });
+
+  // The three handlers below are gated by isDaemonPathAllowed in the same way as
+  // DIR_LIST/SEARCH_FILES/CREATE_DIR above, but were previously untested — the
+  // guard could have been dropped from any of them without a failure.
+  it('FILE_READ_REQUEST: rejects a repoDir outside allowed roots', async () => {
+    const connPromise = waitForConnection(server);
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
+    client.connect();
+
+    const ws = await connPromise;
+    await connectAndSync(ws);
+
+    const req: FileReadRequestMessage = {
+      type: 'FILE_READ_REQUEST',
+      payload: { requestId: 'frr-1', repoDir: '/etc', filePath: 'passwd' },
+    };
+    ws.send(JSON.stringify(req));
+
+    const resp = JSON.parse(await waitForMessage(ws));
+    expect(resp.type).toBe('FILE_READ_RESPONSE');
+    expect(resp.payload.requestId).toBe('frr-1');
+    expect(resp.payload.error).toMatch(/outside allowed workspace roots/);
+  });
+
+  it('FILE_WRITE_REQUEST: rejects a repoDir outside allowed roots', async () => {
+    const connPromise = waitForConnection(server);
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
+    client.connect();
+
+    const ws = await connPromise;
+    await connectAndSync(ws);
+
+    const req: FileWriteRequestMessage = {
+      type: 'FILE_WRITE_REQUEST',
+      payload: {
+        requestId: 'fwr-1',
+        repoDir: nodePath.join(os.tmpdir(), 'engy-not-a-workspace'),
+        filePath: 'pwned.txt',
+        content: 'nope',
+      },
+    };
+    ws.send(JSON.stringify(req));
+
+    const resp = JSON.parse(await waitForMessage(ws));
+    expect(resp.type).toBe('FILE_WRITE_RESPONSE');
+    expect(resp.payload.requestId).toBe('fwr-1');
+    expect(resp.payload.error).toMatch(/outside allowed workspace roots/);
+  });
+
+  it('FILE_WRITE_REQUEST: allows a repoDir inside an allowed repo', async () => {
+    const connPromise = waitForConnection(server);
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
+    client.connect();
+
+    const ws = await connPromise;
+    await connectAndSync(ws);
+
+    const req: FileWriteRequestMessage = {
+      type: 'FILE_WRITE_REQUEST',
+      payload: {
+        requestId: 'fwr-ok',
+        repoDir: allowedRepo,
+        filePath: 'written.txt',
+        content: 'allowed',
+      },
+    };
+    ws.send(JSON.stringify(req));
+
+    const resp = JSON.parse(await waitForMessage(ws));
+    expect(resp.type).toBe('FILE_WRITE_RESPONSE');
+    expect(resp.payload.requestId).toBe('fwr-ok');
+    expect(resp.payload.error).toBeUndefined();
+  });
+
+  it('GLOB_FILES_REQUEST: rejects a repoDir outside allowed roots', async () => {
+    const connPromise = waitForConnection(server);
+    client = new WsClient({ serverUrl: `http://localhost:${port}`, onWatchPathsSync: vi.fn() });
+    client.connect();
+
+    const ws = await connPromise;
+    await connectAndSync(ws);
+
+    const req: GlobFilesRequestMessage = {
+      type: 'GLOB_FILES_REQUEST',
+      payload: { requestId: 'gfr-1', repoDir: '/etc', patterns: ['**/*'] },
+    };
+    ws.send(JSON.stringify(req));
+
+    const resp = JSON.parse(await waitForMessage(ws));
+    expect(resp.type).toBe('GLOB_FILES_RESPONSE');
+    expect(resp.payload.requestId).toBe('gfr-1');
+    expect(resp.payload.error).toMatch(/outside allowed workspace roots/);
+  });
+});
+
+describe('WsClient server URL transport', () => {
+  it('[FR-WS-530] refuses plain ws/http to a non-loopback host', () => {
+    expect(() => new WsClient({ serverUrl: 'http://engy.example.com:3000' })).toThrow(
+      /plain text to a non-local host/,
+    );
+    expect(() => new WsClient({ serverUrl: 'ws://10.0.0.5:3000' })).toThrow(
+      /plain text to a non-local host/,
+    );
+  });
+
+  it('[FR-WS-530] refuses an unparseable or unsupported server URL', () => {
+    expect(() => new WsClient({ serverUrl: 'not a url' })).toThrow(/not a valid URL/);
+    expect(() => new WsClient({ serverUrl: 'ftp://localhost' })).toThrow(/must start with https/);
+  });
+
+  it('[FR-WS-530] allows https to a remote host and plain http to loopback', () => {
+    expect(() => new WsClient({ serverUrl: 'https://engy.example.com' })).not.toThrow();
+    expect(() => new WsClient({ serverUrl: 'http://localhost:3000' })).not.toThrow();
+    expect(() => new WsClient({ serverUrl: 'http://127.0.0.1:3000' })).not.toThrow();
+    expect(() => new WsClient({ serverUrl: 'http://[::1]:3000' })).not.toThrow();
+  });
+});
+
+describe('WsClient daemon path hardening', () => {
+  let server: WebSocketServer;
+  let port: number;
+  let client: WsClient;
+  let tmpDir: string;
+  let repo: string;
+  let outside: string;
+  let ws: WsWebSocket;
+
+  function nextMessage(): Promise<{ type: string; payload: Record<string, unknown> }> {
+    return new Promise((resolve) =>
+      ws.once('message', (data) => resolve(JSON.parse(data.toString()))),
+    );
+  }
+
+  async function call(type: string, payload: Record<string, unknown>) {
+    const response = nextMessage();
+    ws.send(JSON.stringify({ type, payload: { requestId: 'r1', ...payload } }));
+    return (await response).payload;
+  }
+
+  async function initRepo(): Promise<void> {
+    const repoGit = simpleGit(repo);
+    await repoGit.init();
+    await repoGit.addConfig('user.email', 'test@test.com');
+    await repoGit.addConfig('user.name', 'Test');
+    await repoGit.addConfig('commit.gpgsign', 'false');
+    nodeFs.writeFileSync(nodePath.join(repo, 'init.txt'), 'hello');
+    await repoGit.add('init.txt');
+    await repoGit.commit('initial commit');
+  }
+
+  beforeEach(async () => {
+    tmpDir = mkdtempSync(nodePath.join(os.tmpdir(), 'engy-harden-'));
+    repo = nodePath.join(tmpDir, 'repo');
+    outside = nodePath.join(tmpDir, 'outside');
+    nodeFs.mkdirSync(repo);
+    nodeFs.mkdirSync(outside);
+    nodeFs.writeFileSync(nodePath.join(outside, 'secret.txt'), 'secret');
+
+    const realChildProcess =
+      await vi.importActual<typeof import('node:child_process')>('node:child_process');
+    const realExecFileAsync = promisify(realChildProcess.execFile);
+    mockedExecFile[promisify.custom].mockImplementation(
+      (...args: Parameters<typeof realExecFileAsync>) => realExecFileAsync(...args),
+    );
+
+    server = testWsServer();
+    await new Promise<void>((resolve) => {
+      if (server.address()) resolve();
+      else server.on('listening', () => resolve());
+    });
+    port = (server.address() as { port: number }).port;
+    const connection = new Promise<WsWebSocket>((resolve) => server.once('connection', resolve));
+    client = new WsClient({ serverUrl: `http://127.0.0.1:${port}`, onWatchPathsSync: vi.fn() });
+    client.connect();
+    ws = await connection;
+    await nextMessage();
+    ws.send(
+      JSON.stringify({
+        type: 'WORKSPACE_ROOTS_SYNC',
+        payload: { workspaces: [{ slug: 'test', repos: [repo] }] },
+      }),
+    );
+    await new Promise<void>((resolve) => setTimeout(resolve, 10));
+  });
+
+  afterEach(async () => {
+    client?.close();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  describe('symlinks', () => {
+    beforeEach(() => {
+      nodeFs.symlinkSync(outside, nodePath.join(repo, 'link'));
+    });
+
+    it('[FR-FILES-470] FILE_READ refuses a path through a symlink out of the root', async () => {
+      const payload = await call('FILE_READ_REQUEST', {
+        repoDir: repo,
+        filePath: 'link/secret.txt',
+      });
+      expect(payload.error).toMatch(/outside allowed workspace roots/);
+      expect(payload.content).toBeUndefined();
+    });
+
+    it('[FR-FILES-490] FILE_READ with a ref and tailBytes refuses a path through a symlink out of the root', async () => {
+      await initRepo();
+      const payload = await call('FILE_READ_REQUEST', {
+        repoDir: repo,
+        filePath: 'link/secret.txt',
+        ref: 'HEAD',
+        tailBytes: 100,
+      });
+      expect(payload.error).toMatch(/outside allowed workspace roots/);
+      expect(payload.content).toBeUndefined();
+    });
+
+    it('[FR-FILES-470] DIR_LIST refuses a symlinked directory that points out of the root', async () => {
+      const payload = await call('DIR_LIST_REQUEST', { dirPath: nodePath.join(repo, 'link') });
+      expect(payload.error).toMatch(/outside allowed workspace roots/);
+    });
+
+    it('[FR-FILES-470] FILE_WRITE refuses to write through a symlink out of the root', async () => {
+      const payload = await call('FILE_WRITE_REQUEST', {
+        repoDir: repo,
+        filePath: 'link/authorized_keys',
+        content: 'ssh-rsa AAAA',
+      });
+      expect(payload.error).toMatch(/outside allowed workspace roots/);
+      expect(nodeFs.existsSync(nodePath.join(outside, 'authorized_keys'))).toBe(false);
+    });
+
+    it('[FR-FILES-470] FS_DELETE refuses to delete through a symlink but may remove the link itself', async () => {
+      const through = await call('FS_DELETE_REQUEST', {
+        rootDir: repo,
+        relPath: 'link/secret.txt',
+      });
+      expect(through.error).toMatch(/outside allowed workspace roots/);
+      expect(nodeFs.existsSync(nodePath.join(outside, 'secret.txt'))).toBe(true);
+
+      const link = await call('FS_DELETE_REQUEST', { rootDir: repo, relPath: 'link' });
+      expect(link.error).toBeUndefined();
+      expect(nodeFs.existsSync(nodePath.join(outside, 'secret.txt'))).toBe(true);
+    });
+
+    it('[FR-FILES-470] still reads and writes regular files inside the root', async () => {
+      nodeFs.writeFileSync(nodePath.join(repo, 'ok.txt'), 'fine');
+      const read = await call('FILE_READ_REQUEST', { repoDir: repo, filePath: 'ok.txt' });
+      expect(read.content).toBe('fine');
+      const write = await call('FILE_WRITE_REQUEST', {
+        repoDir: repo,
+        filePath: 'new/dir/file.txt',
+        content: 'x',
+      });
+      expect(write.error).toBeUndefined();
+    });
+  });
+
+  describe('.git writes', () => {
+    it('[FR-FILES-480] FILE_WRITE refuses any path with a .git segment', async () => {
+      const payload = await call('FILE_WRITE_REQUEST', {
+        repoDir: repo,
+        filePath: '.git/hooks/pre-commit',
+        content: '#!/bin/sh\n',
+      });
+      expect(payload.error).toMatch(/inside a \.git directory/);
+      expect(nodeFs.existsSync(nodePath.join(repo, '.git'))).toBe(false);
+    });
+
+    it('[FR-FILES-480] FILE_WRITE refuses a symlink that leads into .git', async () => {
+      nodeFs.mkdirSync(nodePath.join(repo, '.git'));
+      nodeFs.symlinkSync(nodePath.join(repo, '.git'), nodePath.join(repo, 'shortcut'));
+      const payload = await call('FILE_WRITE_REQUEST', {
+        repoDir: repo,
+        filePath: 'shortcut/config',
+        content: '[core]',
+      });
+      expect(payload.error).toMatch(/inside a \.git directory/);
+    });
+
+    it('[FR-FILES-480] FS_RENAME refuses a .git source or target', async () => {
+      nodeFs.writeFileSync(nodePath.join(repo, 'run.sh'), '#!/bin/sh\n');
+      const toHooks = await call('FS_RENAME_REQUEST', {
+        rootDir: repo,
+        oldRelPath: 'run.sh',
+        newRelPath: '.git/hooks/pre-commit',
+      });
+      expect(toHooks.error).toMatch(/inside a \.git directory/);
+
+      const fromGitDir = await call('FS_RENAME_REQUEST', {
+        rootDir: repo,
+        oldRelPath: '.git/config',
+        newRelPath: 'config-copy',
+      });
+      expect(fromGitDir.error).toMatch(/inside a \.git directory/);
+    });
+
+    it('[FR-FILES-480] FS_DELETE refuses a .git path', async () => {
+      nodeFs.mkdirSync(nodePath.join(repo, '.git'));
+      const payload = await call('FS_DELETE_REQUEST', { rootDir: repo, relPath: '.git' });
+      expect(payload.error).toMatch(/inside a \.git directory/);
+      expect(nodeFs.existsSync(nodePath.join(repo, '.git'))).toBe(true);
+    });
+
+    it('[FR-FILES-480] CREATE_DIR refuses a .git path', async () => {
+      const payload = await call('CREATE_DIR_REQUEST', {
+        paths: [nodePath.join(repo, '.git', 'hooks')],
+      });
+      expect(payload.error).toMatch(/inside a \.git directory/);
+      expect(nodeFs.existsSync(nodePath.join(repo, '.git'))).toBe(false);
+    });
+
+    it('[FR-FILES-500] CREATE_DIR refuses a symlink that leads into .git', async () => {
+      nodeFs.mkdirSync(nodePath.join(repo, '.git'));
+      nodeFs.symlinkSync(nodePath.join(repo, '.git'), nodePath.join(repo, 'shortcut'));
+      const payload = await call('CREATE_DIR_REQUEST', {
+        paths: [nodePath.join(repo, 'shortcut', 'hooks')],
+      });
+      expect(payload.error).toMatch(/inside a \.git directory/);
+      expect(nodeFs.existsSync(nodePath.join(repo, '.git', 'hooks'))).toBe(false);
+    });
+
+    it('[FR-FILES-480] FILE_WRITE still allows names that only start with ".git"', async () => {
+      const payload = await call('FILE_WRITE_REQUEST', {
+        repoDir: repo,
+        filePath: '.github/workflows/ci.yml',
+        content: 'on: push',
+      });
+      expect(payload.error).toBeUndefined();
+    });
+  });
+
+  describe('repository operations', () => {
+    it('[FR-GIT-770] WORKTREE_ADD refuses a worktreePath outside the allowed roots', async () => {
+      await initRepo();
+      const target = nodePath.join(outside, 'wt');
+      const payload = await call('WORKTREE_ADD_REQUEST', {
+        repoDir: repo,
+        worktreePath: target,
+        branch: 'feat-x',
+        createBranch: true,
+      });
+      expect(payload.error).toMatch(/outside allowed workspace roots/);
+      expect(nodeFs.existsSync(target)).toBe(false);
+    });
+
+    it('[FR-GIT-770] WORKTREE_ADD treats a leading-dash worktreePath as a path, not an option', async () => {
+      await initRepo();
+      const payload = await call('WORKTREE_ADD_REQUEST', {
+        repoDir: repo,
+        worktreePath: '-evil',
+        branch: 'feat-dash',
+        createBranch: true,
+      });
+      expect(payload.error).toBeUndefined();
+      expect(nodeFs.existsSync(nodePath.join(repo, '-evil', 'init.txt'))).toBe(true);
+    });
+
+    it('[FR-GIT-810] WORKTREE_ADD does not run the repo hooks', async () => {
+      await initRepo();
+      const marker = nodePath.join(tmpDir, 'hook-ran');
+      const hook = nodePath.join(repo, '.git', 'hooks', 'post-checkout');
+      nodeFs.writeFileSync(hook, `#!/bin/sh\ntouch '${marker}'\n`, { mode: 0o755 });
+      const payload = await call('WORKTREE_ADD_REQUEST', {
+        repoDir: repo,
+        worktreePath: 'wt',
+        branch: 'feat-hook',
+        createBranch: true,
+      });
+      expect(payload.error).toBeUndefined();
+      expect(nodeFs.existsSync(nodePath.join(repo, 'wt', 'init.txt'))).toBe(true);
+      expect(nodeFs.existsSync(marker)).toBe(false);
+    });
+
+    it('[FR-GIT-780] GIT_FETCH refuses a refspec that would write refs/heads', async () => {
+      await initRepo();
+      for (const refspec of [
+        '+refs/pull/1/head:refs/heads/main',
+        'refs/heads/main:refs/heads/main',
+        '+refs/pull/1/head:refs/engy/../heads/main',
+        '+HEAD:refs/engy/pr/1',
+      ]) {
+        const payload = await call('GIT_FETCH_REQUEST', { repoDir: repo, base: 'main', refspec });
+        expect(payload.error).toMatch(/Invalid fetch refspec/);
+      }
+    });
+
+    it('[FR-GIT-780] GIT_FETCH accepts the pull request refspec shape', async () => {
+      await initRepo();
+      const payload = await call('GIT_FETCH_REQUEST', {
+        repoDir: repo,
+        base: 'main',
+        refspec: '+refs/pull/12/head:refs/engy/pr/12',
+      });
+      expect(payload.error).toBeUndefined();
+    });
+
+    it('[FR-GIT-790] GIT_WORKTREE_LIST refuses a resolvePath outside the allowed roots', async () => {
+      await initRepo();
+      const payload = await call('GIT_WORKTREE_LIST_REQUEST', {
+        repoDir: repo,
+        resolvePath: outside,
+      });
+      expect(payload.error).toMatch(/outside allowed workspace roots/);
+    });
+
+    it('[FR-GIT-790] GIT_WORKTREE_LIST resolves a resolvePath inside the roots', async () => {
+      await initRepo();
+      const payload = await call('GIT_WORKTREE_LIST_REQUEST', {
+        repoDir: repo,
+        resolvePath: repo,
+      });
+      expect(payload.error).toBeUndefined();
+      expect(payload.resolvedPath).toBe(nodeFs.realpathSync(repo));
+    });
+  });
+
+  describe('execution and containers', () => {
+    it('[FR-EXECUTION-530] EXECUTION_START refuses a repoPath outside the allowed roots', async () => {
+      const payload = await call('EXECUTION_START_REQUEST', {
+        sessionId: 's1',
+        prompt: 'go',
+        flags: [],
+        config: { repoPath: outside, containerMode: false },
+      });
+      expect(payload.error).toMatch(/outside allowed workspace roots/);
+    });
+
+    it('[FR-EXECUTION-530] EXECUTION_START refuses an existingWorktreePath outside the allowed roots', async () => {
+      const payload = await call('EXECUTION_START_REQUEST', {
+        sessionId: 's1',
+        prompt: 'go',
+        flags: [],
+        config: { repoPath: repo, containerMode: false, existingWorktreePath: outside },
+      });
+      expect(payload.error).toMatch(/outside allowed workspace roots/);
+    });
+
+    it('[FR-WS-520] CONTAINER_UP and DEVCONTAINER_CONFIG_GENERATE refuse repos outside the roots', async () => {
+      const generate = await call('DEVCONTAINER_CONFIG_GENERATE_REQUEST', {
+        workspaceFolder: repo,
+        repos: [outside],
+      });
+      expect(generate.error).toMatch(/outside allowed workspace roots/);
+
+      const up = await call('CONTAINER_UP_REQUEST', {
+        workspaceFolder: repo,
+        repos: [repo, outside],
+        executionBackend: 'local',
+      });
+      expect(up.error).toMatch(/outside allowed workspace roots/);
+    });
   });
 });

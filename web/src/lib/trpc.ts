@@ -2,6 +2,7 @@ import { createTRPCReact, httpBatchLink } from "@trpc/react-query";
 import type { inferRouterOutputs } from "@trpc/server";
 import superjson from "superjson";
 import type { AppRouter } from "@/server/trpc/root";
+import { authHeaders, fetchReportingAuth } from "@/lib/client-auth";
 
 export const trpc = createTRPCReact<AppRouter>();
 
@@ -22,6 +23,8 @@ export function getTrpcClientOptions() {
         url: "/api/trpc",
         transformer: superjson,
         maxURLLength: MAX_BATCH_URL_LENGTH,
+        headers: () => authHeaders(),
+        fetch: fetchReportingAuth,
       }),
     ],
   };

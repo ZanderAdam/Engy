@@ -6,16 +6,16 @@ Owns container lifecycle for two backends: devcontainer (local Docker) and Coder
 
 - `manager.ts` — `ContainerManager`: `up()` / `down()` / `status()` / `exec()` for local devcontainer.
 - `coder-manager.ts` — `CoderManager`: `up()` / `status()` / `exec()` for Coder cloud workspaces over `coder ssh`.
-- `config-generator.ts` — Pure helpers that produce `devcontainer.json` and supporting files in a workspace's `docsDir`.
+- `config-generator.ts` — Pure helpers that produce `devcontainer.json` and supporting files. `generateDevcontainerConfig()` rewrites them on every call into a daemon-owned dir (`devcontainerConfigDir()`, under `ENGY_DIR`), never into `docsDir`, so the sandboxed agent cannot plant `initializeCommand` or `--privileged` runArgs. The dir is `<ENGY_DIR>/.devcontainers/<hash>` (a workspace slug cannot start with a dot), and generation refuses when it sits inside `docsDir` or a mounted repo. It also mounts each repo's and the docs dir's `.git/config` and `.git/hooks` read-only on top of the read-write mount, so the agent cannot plant hooks or config the host daemon would run; a worktree (`.git` is a file) gets no such mount. Containers started before this change used `<docsDir>/.devcontainer`; recreate them (`down`, then `up`) so they use the daemon-owned config.
 
 Handles WS requests: `CONTAINER_UP/DOWN/STATUS_*`, `CONTAINER_PROGRESS_EVENT`, `DEVCONTAINER_CONFIG_GENERATE_*` (dispatched from `../ws/client.ts`).
 
 ## Devcontainer (`manager.ts`)
 
-- `up()` shells `devcontainer up --workspace-folder <path>`, parses **stdout** as JSON (`{ outcome, containerId, message }`). Build progress streams from **stderr**, one line at a time, via the optional `onProgress` callback — that callback is what backs `CONTAINER_PROGRESS_EVENT` frames.
+- `up()` shells `devcontainer up --workspace-folder <path> --config <ENGY_DIR>/.devcontainers/<hash>/devcontainer.json`, parses **stdout** as JSON (`{ outcome, containerId, message }`). Build progress streams from **stderr**, one line at a time, via the optional `onProgress` callback — that callback is what backs `CONTAINER_PROGRESS_EVENT` frames.
 - `status()` uses a read-only `docker ps -a --filter label=devcontainer.local_folder=<path>` probe — never starts a container. Returns `running: true` if **any** matching line's status starts with `up` (handles the case where a stopped orphan and a running container both match the label). Any failure is treated as "not running" (try/catch returns `{ running: false }`).
 - `down()` has no native `devcontainer` equivalent; we resolve the containerId via `status()` and `docker stop` it. If status reports nothing, `down()` is a no-op.
-- `exec()` returns a `ChildProcess` (not a promise) so callers stream — used by both the terminal manager and the agent spawner. Env vars become `--remote-env KEY=VAL` flags.
+- `exec()` returns a `ChildProcess` (not a promise) so callers stream — used by both the terminal manager and the agent spawner. Env vars become `--remote-env KEY=VAL` flags. It passes the same `--config` as `up()` (`devcontainerConfigPath()`), because the CLI finds the container by config path as well as workspace folder: every other `devcontainer exec` caller must pass it too.
 
 ## Coder (`coder-manager.ts`)
 
@@ -27,7 +27,8 @@ Handles WS requests: `CONTAINER_UP/DOWN/STATUS_*`, `CONTAINER_PROGRESS_EVENT`, `
 
 - `devcontainerJsonContent({ docsDir, repos, containerConfig })` produces the JSON; `docsDir` is the workspace root for the container, repos are bind-mounted.
 - Repo mounts are **deduped** and any repo equal to or under `docsDir` is dropped (would conflict with the workspace bind).
-- Two fixed mounts always added: `~/.claude` → `/home/node/.claude` (host Claude config), `~/.claude.json` → `/tmp/host-claude.json` (read-only).
+- Fixed mounts always added: `~/.claude` → `/home/node/.claude-host` (read-only; `postStartCommand` copies it into the container's own writable `/home/node/.claude`, minus transcripts and caches), `~/.claude/plugins` read-only at its host path, `~/.claude.json` → `/tmp/host-claude.json` (read-only). A repo path with a comma is refused (it would inject mount options).
+- The firewall allows outbound traffic only to the `allowed-domains` ipset (GitHub ranges plus allowed domains); there is no blanket SSH rule.
 - `rewriteLocalhostUrls()` rewrites `http(s)://localhost:port/...` env vars to `host.docker.internal:port` so services inside the container can reach the host. `extractHostPorts()` returns the unique sorted set of those ports so the caller can wire `forwardPorts`.
 - These helpers are **pure** — keep them that way. File-writing belongs in the caller.
 

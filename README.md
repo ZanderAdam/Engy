@@ -83,9 +83,9 @@ Use Engy from your phone. The Kanban and Eisenhower views collapse into accordio
 
 ### DevContainers & Remote Agents
 
-Engy ships a pre-configured DevContainer setup. Enable it from Workspace settings and it scaffolds the `.devcontainer/` directory (with `devcontainer.json`, `Dockerfile`, and a firewall init script that locks outbound traffic to an allowlist). Agents can also run in remote [Coder](https://coder.com) cloud workspaces. Build progress streams as terminal output.
+Engy ships a pre-configured DevContainer setup. Enable it from Workspace settings and the daemon generates the config (`devcontainer.json`, `Dockerfile`, and a firewall init script that locks outbound traffic to an allowlist) in `{ENGY_DIR}/.devcontainers/`, outside the container's mounts, so an agent in the container cannot change what runs on the host. Engy rewrites it on every start. Agents can also run in remote [Coder](https://coder.com) cloud workspaces. Build progress streams as terminal output.
 
-Claude terminals get the Engy MCP server and session hooks from the `engy` plugin, so the plugin must be installed where Claude runs. A DevContainer uses the host's installed plugins through a read-only mount of `~/.claude/plugins`. A `.devcontainer/` directory scaffolded before this mount existed does not have it: delete the directory and enable the container again to scaffold it anew. In a Coder workspace, install the `engy` plugin (Claude Code 2.1.287 or later) and keep it at the same Engy version as the server. Without the plugin, a remote Claude terminal has no Engy tools and no session hooks.
+Claude terminals get the Engy MCP server and session hooks from the `engy` plugin, so the plugin must be installed where Claude runs. A DevContainer uses the host's installed plugins through a read-only mount of `~/.claude/plugins`. A container started from an older `<docs dir>/.devcontainer/` config keeps running on that config: stop it and start it again so it picks up the generated one. In a Coder workspace, install the `engy` plugin (Claude Code 2.1.287 or later) and keep it at the same Engy version as the server. Without the plugin, a remote Claude terminal has no Engy tools and no session hooks.
 
 ### MCP Server
 
@@ -170,6 +170,8 @@ Open [http://localhost:3000](http://localhost:3000) (or whichever port you confi
 
 The `web/` server runs on the configured port. The `client/` daemon connects to it over WebSocket — it handles local filesystem access and git operations on your machine.
 
+> **Note:** the client daemon runs shell commands, git, and file operations on your machine. Treat network access to Engy as equivalent to shell access — hence the auth gate below whenever it isn't loopback-only.
+
 **Environment variables** (see `.env.example`):
 
 | Variable | Default | Description |
@@ -177,6 +179,112 @@ The `web/` server runs on the configured port. The `client/` daemon connects to 
 | `PORT` | `3000` | Web server port |
 | `ENGY_DIR` | `~/.engy/` | Data directory (SQLite DB + workspace dirs). Dev default: `.dev-engy/` |
 | `ENGY_SERVER_URL` | `http://localhost:3000` | Server URL for the client daemon |
+| `ENGY_BIND_HOST` | `127.0.0.1` | Interface to bind. Any non-loopback value (LAN IP, Tailscale IP, `0.0.0.0`) **requires** auth |
+| `ENGY_AUTH_MODE` | `token` | `token` (shared secret required) or `none` (no auth; loopback bind only, explicit opt-in) |
+| `ENGY_DAEMON_SECRET` | auto-generated | Secret the daemon and server use to prove each other on the daemon sockets; auto-written to `{ENGY_DIR}/daemon-secret` (mode 0600). Set the same value on a remote server and its daemon |
+| `ENGY_AUTH_TOKEN` | auto-generated | Shared secret; auto-written to `{ENGY_DIR}/auth-token` (mode 0600) in token mode, or set to pin it |
+| `ENGY_ALLOWED_ORIGINS` | — | Comma-separated extra browser origins (only needed for `0.0.0.0` or a reverse proxy) |
+| `ENGY_LOGIN_MODE` | `none` | `none` or `password` — require a sign-in before the web UI renders |
+| `ENGY_LOGIN_PASSWORD` | — | Recovery hatch / headless bootstrap. Resets the account password from the environment on start |
+| `ENGY_LOGIN_USER` | `engy` | Username paired with `ENGY_LOGIN_PASSWORD` |
+| `AUTH_SECRET` | auto-generated | Signs the session cookie; auto-written to `{ENGY_DIR}/session-secret` (mode 0600) |
+
+See **[Network access & security](#network-access--security)** below before exposing Engy beyond your own machine.
+
+## Network access & security
+
+By default Engy binds to **loopback only (`127.0.0.1`) and requires a token**. The client daemon executes shell commands and file/git operations on your machine, so reaching Engy is effectively shell access, and on loopback that includes other local users, Docker Desktop containers and SSH reverse tunnels. On start the server prints `Open once to sign in: http://<host>:<port>/?token=<token>`. Open that link once per browser; Engy stores the token and strips it from the URL. Set `ENGY_AUTH_MODE=none` to turn the gate off on a loopback bind (not recommended).
+
+Agent terminals do not get this master token. The daemon sets `ENGY_MCP_TOKEN` in each terminal to a per-session token that the server derives from the master token. It opens only that session's `/mcp/<sessionId>` and `/hooks/<sessionId>` endpoints.
+
+### Exposing over LAN or Tailscale
+
+Set a non-loopback bind host (in `.env`, or the environment). Token auth is already the default:
+
+```bash
+ENGY_BIND_HOST=100.x.y.z   # your Tailscale IP, a LAN IP, or 0.0.0.0 for all interfaces
+```
+
+- **Get the token.** A random secret is generated at `{ENGY_DIR}/auth-token` (mode `0600`) on first run — read it from there, or pin your own with `ENGY_AUTH_TOKEN`.
+- **Enroll a browser once.** Open `http://<host>:<port>/?token=<token>`. Engy stores the token in `localStorage` and strips it from the URL; you won't need it again on that device.
+- **Keep it out of URLs.** After enrolment the browser sends the token as a header; the only place you ever type it in a URL is that one-time `?token=` link, which Engy strips. Configure MCP clients with a header too (see below) so it stays out of access and proxy logs.
+- **Revoking it.** There is no rotation UI. Delete `{ENGY_DIR}/auth-token` and restart — a fresh secret is generated — then re-enroll each browser with `/?token=<new token>`. Do this if the token may have leaked (it is bookmarkable, so it can end up in shared history or a screenshot).
+
+**Safety interlock:** the server **refuses to start** if bound beyond loopback while `ENGY_AUTH_MODE=none`, so you can't accidentally expose it unauthenticated.
+
+### Optional: a login screen for the UI
+
+The token gates the API, but the app shell itself is still served to anyone who loads the page. Turn on a sign-in screen so a stray scan of your LAN/tailnet URL sees a password prompt instead:
+
+```bash
+ENGY_AUTH_MODE=token       # required — see the interlock below
+ENGY_LOGIN_MODE=password
+```
+
+- **Create the account on first visit — with the token.** Open `http://<host>:<port>/login?token=<token>`; until an account exists Engy shows "create account" instead of sign-in. Pick any username and password (min 8 chars). Setup is refused without the token, so turning login on for an instance others can already reach can't let a stranger claim the account before you do.
+- **Where the credential lives.** In the database, as a hash — not in your `.env`. Change it any time; delete the row (or the whole database) to return to first-run setup.
+- **Forgot it?** Set `ENGY_LOGIN_PASSWORD` (min 8 chars) and restart — it resets the account, logs a warning, and you can unset it again once you're back in. The reset also invalidates any existing session, so a stale browser can't stay signed in, and it rotates the auth token (unless `ENGY_AUTH_TOKEN` pins it, then it logs a warning). Running agent terminals lose MCP and hooks until you restart them, because their tokens derive from the master token.
+- **Repeated failures lock sign-in.** Ten consecutive wrong passwords lock it for a minute, and the lockout doubles each time it repeats (capped at an hour) until a successful sign-in resets it. Only sign-in is affected — an established session and the token-gated surfaces keep working. If you find yourself locked out, wait it out or use the recovery hatch above.
+- **Sessions are signed with `AUTH_SECRET`**, auto-generated into `{ENGY_DIR}/session-secret`. Wiping the data directory (or setting a new value) signs every device out; pin `AUTH_SECRET` explicitly if you want sessions to survive that.
+
+**Second interlock:** the server **refuses to start** with `ENGY_LOGIN_MODE=password` while `ENGY_AUTH_MODE=none`. The login screen only gates the UI — it does nothing for the API, so on its own it would hide the app while leaving everything else open.
+
+This bites hardest **behind a reverse proxy** (`tailscale serve`, Caddy, cloudflared), where the bind stays `127.0.0.1` even though every caller is remote. **Never set `ENGY_AUTH_MODE=none` for a proxied deployment.**
+
+### Recommended: Tailscale
+
+Bind to your Tailscale interface/IP (`ENGY_BIND_HOST=100.x.y.z`). Traffic is WireGuard-encrypted and reachable only from your tailnet — and when your phone and machine are on the same LAN, Tailscale connects them directly at LAN speed. This is the simplest safe way to reach Engy from another device.
+
+Raw LAN / `0.0.0.0` is **plaintext HTTP** — keystrokes and terminal output are sniffable on the segment. If you must use it, terminate **TLS** in front (a reverse proxy, or a local CA such as `mkcert`) and set `ENGY_ALLOWED_ORIGINS` to your access URL.
+
+### Connecting an agent CLI in token mode
+
+Terminals that Engy spawns get the token automatically: the daemon sets `ENGY_MCP_TOKEN` in each terminal's environment, and the Engy plugin and Codex send it as a header. It is never part of the agent command, which Engy stores and logs. Hand-configured MCP clients need the token themselves — always as a **header**, never in the URL, so it stays out of access and proxy logs.
+
+**Claude Code** — in `.mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "engy": {
+      "type": "http",
+      "url": "http://<host>:<port>/mcp",
+      "headers": { "x-engy-token": "<token>" }
+    }
+  }
+}
+```
+
+**Codex** — in `~/.codex/config.toml`, or as `-c` overrides on the command line:
+
+```toml
+[mcp_servers.Engy]
+url = "http://<host>:<port>/mcp"
+http_headers = { "x-engy-token" = "<token>" }
+```
+
+Codex applies MCP configuration fresh on every launch, including `codex resume` — it is not restored from the session's history.
+
+### Running `claude` or `codex` by hand outside Engy
+
+A terminal that Engy did not start has no `ENGY_MCP_TOKEN`. Set it to the master token before you start the agent:
+
+```bash
+ENGY_MCP_TOKEN=$(cat ~/.engy/auth-token) claude
+```
+
+Use `{ENGY_DIR}/auth-token` if you changed `ENGY_DIR`. Inside an Engy terminal this is not needed: the daemon sets `ENGY_MCP_URL`, `ENGY_HOOK_URL` and a per-session `ENGY_MCP_TOKEN`, so a plain `claude` there connects to its own session.
+
+### Upgrading from a version without default auth
+
+- Auth is now on by default. Open the sign-in link that the server prints at start (`http://localhost:<port>/?token=<token>`) once in each browser. An old URL without a token shows a "no valid Engy token" notice.
+- Restart agent terminals that were started before the upgrade. Their stored commands are cleaned of the old inline token on start, but a running agent keeps the old config.
+
+### What the daemon is allowed to touch
+
+File and git operations run in the client daemon, and both it and the server refuse paths outside a fixed set of roots: `{ENGY_DIR}`, each workspace's configured repository paths and docs directory, and `~/.claude/plans` (the plan files the Claude Code CLI writes, which the Claude Plans tab reads). The server compares paths as text. The daemon also resolves symlinks before it compares, so a symlink inside a repo that points outside the roots is refused. The daemon also refuses to write, rename, delete or create anything inside a `.git` directory.
+
+If a surface reports **"Path is outside allowed workspace roots"**, the fix is to add that directory to the workspace's repository paths rather than to loosen the guard. The roots are pushed to the daemon when it connects and whenever a workspace is created, updated, or deleted — deleting a workspace revokes access to its repos immediately.
 
 ## Usage
 
@@ -207,6 +315,8 @@ Engy exposes an MCP server at `/mcp` on the same port. The `engy` plugin connect
 If you registered Engy by hand before (`claude mcp add … Engy`), remove that server with `claude mcp remove Engy`. If you keep it, Claude Code hides the plugin server in normal sessions (same URL), so plugin agents that call `mcp__plugin_engy_Engy__*` tools lose them, and Engy-spawned sessions show two Engy servers.
 
 Claude Code can then read specs, create tasks, update milestones, capture memories, search, and trace requirements. The tools are named `mcp__plugin_engy_Engy__*`.
+
+If you've enabled token auth (see [Network access & security](#network-access--security)), add an `x-engy-token` header to the MCP config.
 
 ## Architecture
 

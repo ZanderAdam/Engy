@@ -43,6 +43,23 @@ describe('Engy session mod', () => {
     );
   });
 
+  test('[FR-TERMINAL-1340] sends ENGY_MCP_TOKEN as the x-engy-token header on hook POSTs', async ($, on) => {
+    const headers: unknown[] = [];
+    engyEnv(on, { ENGY_HOOK_URL: HOOK_URL, ENGY_MCP_TOKEN: 'secret-token-0123456789' });
+    mock.clock(on);
+    on('http.fetch', ($, e) => {
+      headers.push(e.init?.headers);
+      return okResponse();
+    });
+    on('classic.Stop', () => ({}));
+
+    await $.classic.Stop({ stop_hook_active: false });
+
+    expect(headers[0]).toEqual(
+      expect.objectContaining({ 'x-engy-token': 'secret-token-0123456789' }),
+    );
+  });
+
   test('[FR-TERMINAL-630] stays inert without ENGY_HOOK_URL', async ($, on) => {
     let fetched = false;
     engyEnv(on, {});

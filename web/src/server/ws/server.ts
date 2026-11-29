@@ -65,6 +65,12 @@ import {
 import { resolveTrackedDir } from '../hooks/cwd';
 import { sendWatchPathsSync } from './watch-subscriptions';
 import { persistTerminalSession } from './terminal-session-store';
+import {
+  authenticateDaemonSocket,
+  createPendingDaemonSockets,
+  getDaemonSecret,
+  selectDaemonSubprotocol,
+} from '../lib/daemon-secret';
 
 const VALIDATION_TIMEOUT_MS = 5_000;
 const FILE_SEARCH_TIMEOUT_MS = 10_000;
@@ -76,41 +82,62 @@ const CONTAINER_TIMEOUT_MS = 300_000;
 // baseline; this leaves headroom well past that for a first-ever scan.
 const USAGE_SCAN_TIMEOUT_MS = 60_000;
 
-export function createWebSocketServer(state: AppState): WebSocketServer {
-  const wss = new WebSocketServer({ noServer: true });
+const DAEMON_MAX_PAYLOAD_BYTES = 64 * 1024 * 1024;
 
+export function createWebSocketServer(
+  state: AppState,
+  opts?: { daemonSecret?: string; handshakeTimeoutMs?: number },
+): WebSocketServer {
+  const daemonSecret = opts?.daemonSecret ?? getDaemonSecret();
+  const wss = new WebSocketServer({
+    noServer: true,
+    maxPayload: DAEMON_MAX_PAYLOAD_BYTES,
+    handleProtocols: selectDaemonSubprotocol,
+  });
+
+  const pending = createPendingDaemonSockets();
   wss.on('connection', (ws: WebSocket) => {
-    console.log('[ws-main-server] New connection');
-
-    ws.on('message', (raw: Buffer | string) => {
-      let msg: ClientToServerMessage;
-      try {
-        msg = JSON.parse(typeof raw === 'string' ? raw : raw.toString('utf-8'));
-      } catch {
-        return;
-      }
-
-      handleMessage(ws, msg, state);
-    });
-
-    ws.on('close', (code, reason) => {
-      const wasDaemon = state.daemon === ws;
-      console.log(
-        `[ws-main-server] Connection closed: code=${code} reason=${reason?.toString() ?? ''} wasDaemon=${wasDaemon}`,
-      );
-      if (wasDaemon) {
-        state.daemon = null;
-        state.daemonHomeDir = null;
-        rejectAllPending(state);
-      }
-    });
-
-    ws.on('error', (err) => {
-      console.error(`[ws-main-server] Error: ${err.message}`);
+    void authenticateDaemonSocket(ws, {
+      secret: daemonSecret,
+      pending,
+      timeoutMs: opts?.handshakeTimeoutMs,
+    }).then((accepted) => {
+      if (accepted) attachDaemonControlSocket(ws, state);
     });
   });
 
   return wss;
+}
+
+function attachDaemonControlSocket(ws: WebSocket, state: AppState): void {
+  console.log('[ws-main-server] New connection');
+
+  ws.on('message', (raw: Buffer | string) => {
+    let msg: ClientToServerMessage;
+    try {
+      msg = JSON.parse(typeof raw === 'string' ? raw : raw.toString('utf-8'));
+    } catch {
+      return;
+    }
+
+    handleMessage(ws, msg, state);
+  });
+
+  ws.on('close', (code, reason) => {
+    const wasDaemon = state.daemon === ws;
+    console.log(
+      `[ws-main-server] Connection closed: code=${code} reason=${reason?.toString() ?? ''} wasDaemon=${wasDaemon}`,
+    );
+    if (wasDaemon) {
+      state.daemon = null;
+      state.daemonHomeDir = null;
+      rejectAllPending(state);
+    }
+  });
+
+  ws.on('error', (err) => {
+    console.error(`[ws-main-server] Error: ${err.message}`);
+  });
 }
 
 function rejectAllPending(state: AppState): void {
@@ -161,6 +188,14 @@ function rejectAllPending(state: AppState): void {
 }
 
 function handleMessage(ws: WebSocket, msg: ClientToServerMessage, state: AppState): void {
+  // Only the registered daemon may drive server state. REGISTER is the bootstrap
+  // exception (it establishes which connection IS the daemon); every other
+  // message from a connection that is not the current daemon is ignored, so a
+  // stray or hostile /ws peer can't inject responses or fabricate events.
+  if (msg.type !== 'REGISTER' && ws !== state.daemon) {
+    return;
+  }
+
   switch (msg.type) {
     case 'REGISTER':
       handleRegister(ws, msg, state);
@@ -356,6 +391,44 @@ function handleMessage(ws: WebSocket, msg: ClientToServerMessage, state: AppStat
   }
 }
 
+/**
+ * Tell the daemon which directories it is allowed to touch.
+ *
+ * This is deliberately separate from WATCH_PATHS_SYNC: that carries whichever
+ * paths the UI currently has open, which is a shifting subset and would make
+ * the daemon's containment guard reject legitimate work the moment a surface
+ * closed. Containment needs the workspace's full repo and docs roots, which
+ * only ever change when a workspace does.
+ */
+function sendWorkspaceRootsSync(ws: WebSocket): void {
+  try {
+    const rows = getDb().select().from(workspaces).all();
+    ws.send(
+      JSON.stringify({
+        type: 'WORKSPACE_ROOTS_SYNC',
+        payload: {
+          workspaces: rows.map((w) => ({
+            slug: w.slug,
+            repos: (w.repos as string[]) ?? [],
+            docsDir: w.docsDir,
+          })),
+        },
+      }),
+    );
+  } catch (err) {
+    console.error('[ws-main-server] Failed to send WORKSPACE_ROOTS_SYNC:', err);
+  }
+}
+
+/**
+ * Re-send the containment roots after workspaces change. A no-op when no daemon
+ * is connected — REGISTER sends a fresh copy anyway.
+ */
+export function syncWorkspaceRootsToDaemon(state: AppState): void {
+  const daemon = state.daemon;
+  if (daemon && daemon.readyState === daemon.OPEN) sendWorkspaceRootsSync(daemon);
+}
+
 function handleRegister(ws: WebSocket, msg: RegisterMessage, state: AppState): void {
   const oldDaemon = state.daemon !== ws ? state.daemon : null;
   console.log(`[ws-main-server] REGISTER: hadOldDaemon=${oldDaemon !== null}`);
@@ -368,6 +441,7 @@ function handleRegister(ws: WebSocket, msg: RegisterMessage, state: AppState): v
     oldDaemon.terminate();
   }
 
+  sendWorkspaceRootsSync(ws);
   sendWatchPathsSync(state, { force: true });
 }
 

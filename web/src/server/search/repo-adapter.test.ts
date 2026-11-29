@@ -4,6 +4,8 @@ import { createServer, type Server } from 'node:http';
 import { WebSocket } from 'ws';
 import { createAppState, type AppState } from '../trpc/context';
 import { createWebSocketServer } from '../ws/server';
+import { TEST_DAEMON_SECRET, connectDaemonSocket } from '../ws/daemon-handshake-test-helper';
+
 import { setupTestDb, type TestContext } from '../trpc/test-helpers';
 import { makeDaemonRepoAdapter, chooseRepoAdapter } from './repo-adapter';
 import { localRepoAdapter } from '../lib/requirements';
@@ -25,7 +27,7 @@ afterEach(() => {
 function startServer(state: AppState): Promise<{ server: Server; port: number }> {
   return new Promise((resolve) => {
     const server = createServer();
-    const wss = createWebSocketServer(state);
+    const wss = createWebSocketServer(state, { daemonSecret: TEST_DAEMON_SECRET });
     server.on('upgrade', (req, socket, head) => {
       wss.handleUpgrade(req, socket, head, (ws) => {
         wss.emit('connection', ws, req);
@@ -42,12 +44,9 @@ function startServer(state: AppState): Promise<{ server: Server; port: number }>
 }
 
 function connectClient(port: number): Promise<WebSocket> {
-  return new Promise((resolve, reject) => {
-    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
-    openClients.push(ws);
-    ws.on('open', () => resolve(ws));
-    ws.on('error', reject);
-  });
+  return connectDaemonSocket(`ws://127.0.0.1:${port}/ws`, TEST_DAEMON_SECRET, (ws) =>
+    openClients.push(ws),
+  );
 }
 
 function closeServer(server: Server): Promise<void> {
@@ -275,11 +274,10 @@ describe('chooseRepoAdapter', () => {
   });
 
   it('should return daemon adapter when daemon is connected and OPEN', async () => {
-    const openClients: WebSocket[] = [];
     const state = createAppState();
     const result = await new Promise<{ server: Server; port: number }>((resolve) => {
       const server = createServer();
-      const wss = createWebSocketServer(state);
+      const wss = createWebSocketServer(state, { daemonSecret: TEST_DAEMON_SECRET });
       server.on('upgrade', (req, socket, head) => {
         wss.handleUpgrade(req, socket, head, (ws) => {
           wss.emit('connection', ws, req);
@@ -294,22 +292,13 @@ describe('chooseRepoAdapter', () => {
       });
     });
 
-    const daemon = new WebSocket(`ws://127.0.0.1:${result.port}/ws`);
-    openClients.push(daemon);
-    await new Promise<void>((resolve, reject) => {
-      daemon.on('open', resolve);
-      daemon.on('error', reject);
-    });
+    const daemon = await connectClient(result.port);
     await registerDaemon(daemon);
 
     const adapter = chooseRepoAdapter(state);
     expect(adapter).not.toBe(localRepoAdapter);
 
-    for (const ws of openClients) {
-      if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
-        ws.terminate();
-      }
-    }
+    daemon.terminate();
     await closeServer(result.server);
   });
 });

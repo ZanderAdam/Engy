@@ -1,5 +1,6 @@
-import { describe, it, expect, vi } from 'vitest';
-import { CHIME_URL, SpeechQueue, speakUrl, speechUrls } from './speech-queue';
+// @vitest-environment jsdom
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { CHIME_URL, SpeechQueue, playViaAudio, speakUrl, speechUrls } from './speech-queue';
 
 function deferred() {
   let resolve!: () => void;
@@ -170,5 +171,59 @@ describe('speechUrls', () => {
   it('should carry the chosen voice on every utterance', () => {
     const urls = speechUrls('ws', 'One.\nTwo.', { voiceId: 'alan' });
     expect(urls).toEqual([speakUrl('ws', 'One.', 'alan'), speakUrl('ws', 'Two.', 'alan')]);
+  });
+});
+
+describe('playViaAudio', () => {
+  const { createObjectURL, revokeObjectURL } = URL;
+
+  class FakeAudio {
+    static created: FakeAudio[] = [];
+    playbackRate = 1;
+    onended: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    constructor(readonly src: string) {
+      FakeAudio.created.push(this);
+    }
+    play() {
+      queueMicrotask(() => this.onended?.());
+      return Promise.resolve();
+    }
+  }
+
+  function stubPlayback(response: Response) {
+    FakeAudio.created = [];
+    const fetchMock = vi.fn(async () => response);
+    vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal('Audio', FakeAudio);
+    URL.createObjectURL = vi.fn(() => 'blob:speech');
+    URL.revokeObjectURL = vi.fn();
+    return fetchMock;
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    URL.createObjectURL = createObjectURL;
+    URL.revokeObjectURL = revokeObjectURL;
+    localStorage.clear();
+  });
+
+  it('should fetch the reply with the auth token and play it from a blob URL', async () => {
+    localStorage.setItem('engy-auth-token', 'browser-token-0123456789');
+    const fetchMock = stubPlayback(new Response(new Blob(['wav'])));
+
+    await playViaAudio('/api/voice/speak?text=hi');
+
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(new Headers(init.headers).get('x-engy-token')).toBe('browser-token-0123456789');
+    expect(FakeAudio.created[0]?.src).toBe('blob:speech');
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:speech');
+  });
+
+  it('should reject without playing when the server refuses the request', async () => {
+    stubPlayback(new Response('{}', { status: 401 }));
+
+    await expect(playViaAudio('/api/voice/speak?text=hi')).rejects.toThrow(/401/);
+    expect(FakeAudio.created).toHaveLength(0);
   });
 });

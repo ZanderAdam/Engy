@@ -17,7 +17,7 @@ interface CollapsibleRailGroupProps {
   contentClassName?: string;
   /** Controls beside the toggle, outside it, so clicking them never folds the group. */
   actions?: ReactNode;
-  children: ReactNode;
+  children?: ReactNode;
 }
 
 export function CollapsibleRailGroup({

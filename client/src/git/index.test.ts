@@ -1,10 +1,11 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { mkdtemp, rm, writeFile, mkdir, symlink, realpath } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile, mkdir, symlink, realpath, access } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { simpleGit } from 'simple-git';
 import {
   getBranchInfo,
+  safeSimpleGit,
   getStatus,
   getStatusDetailed,
   getLog,
@@ -19,10 +20,12 @@ import {
   getOriginUrl,
   DirtyWorktreeError,
   localGitRunner,
+  getFileContent,
   parsePorcelainStatus,
   expandStatusEntry,
   parseWorktreeList,
   globTestFiles,
+  validateFetchRefspec,
 } from './index.js';
 
 describe('git integration', () => {
@@ -49,6 +52,23 @@ describe('git integration', () => {
     if (repoDir) {
       await rm(repoDir, { recursive: true, force: true });
     }
+  });
+
+  describe('repo config that runs programs', () => {
+    it('[FR-GIT-570] should not run a core.fsmonitor program set in the repo config', async () => {
+      repoDir = await createTempRepo();
+      await commitFile(repoDir, 'a.txt', 'a');
+      const marker = join(repoDir, 'fsmonitor-ran');
+      const hook = join(repoDir, 'fsmonitor.sh');
+      await writeFile(hook, `#!/bin/sh\ntouch '${marker}'\n`, { mode: 0o755 });
+      await localGitRunner(['-C', repoDir, 'config', 'core.fsmonitor', hook]);
+
+      await getStatusDetailed(repoDir, localGitRunner);
+      await getStatus(repoDir);
+      await safeSimpleGit(repoDir).status();
+
+      await expect(access(marker)).rejects.toThrow();
+    });
   });
 
   describe('getBranchInfo', () => {
@@ -1060,6 +1080,54 @@ describe('git integration', () => {
     });
   });
 
+  describe('[M4] git arg injection prevention', () => {
+    it('[M4] getFileContent rejects a ref beginning with "-"', async () => {
+      repoDir = await createTempRepo();
+      await commitFile(repoDir, 'file.txt', 'content');
+
+      await expect(getFileContent(repoDir, 'file.txt', '-pflag')).rejects.toThrow(
+        'Invalid git ref',
+      );
+    });
+
+    it('[M4] getFileContent rejects a ref with shell metacharacters', async () => {
+      repoDir = await createTempRepo();
+      await commitFile(repoDir, 'file.txt', 'content');
+
+      await expect(getFileContent(repoDir, 'file.txt', 'main;evil')).rejects.toThrow(
+        'Invalid git ref',
+      );
+    });
+
+    it('[M4] getShow rejects a commitHash beginning with "-"', async () => {
+      repoDir = await createTempRepo();
+      await commitFile(repoDir, 'file.txt', 'content');
+
+      await expect(getShow(repoDir, '--exec-cmd=evil')).rejects.toThrow('Invalid git commitHash');
+    });
+
+    it('[M4] getFileContent still works with a valid commit hash ref', async () => {
+      repoDir = await createTempRepo();
+      await commitFile(repoDir, 'file.txt', 'hello from ref');
+      const git = simpleGit(repoDir);
+      const log = await git.log();
+      const hash = log.latest!.hash;
+
+      const content = await getFileContent(repoDir, 'file.txt', hash);
+      expect(content).toBe('hello from ref');
+    });
+
+    it('[M4] getFileContent still works with a valid branch ref', async () => {
+      repoDir = await createTempRepo();
+      await commitFile(repoDir, 'file.txt', 'branch content');
+      const git = simpleGit(repoDir);
+      const branch = (await git.status()).current!;
+
+      const content = await getFileContent(repoDir, 'file.txt', branch);
+      expect(content).toBe('branch content');
+    });
+  });
+
   describe('globTestFiles', () => {
     it('[FR-GIT-160] returns absolute paths for staged and unstaged test files, excluding non-test files', async () => {
       repoDir = await createTempRepo();
@@ -1107,5 +1175,26 @@ describe('git integration', () => {
         await rm(nonGitDir, { recursive: true, force: true });
       }
     });
+  });
+});
+
+describe('validateFetchRefspec', () => {
+  it('[FR-GIT-780] accepts a pull request or branch source into refs/engy', () => {
+    expect(() => validateFetchRefspec('+refs/pull/12/head:refs/engy/pr/12')).not.toThrow();
+    expect(() => validateFetchRefspec('refs/heads/feature/x:refs/engy/branch/x')).not.toThrow();
+  });
+
+  it('[FR-GIT-780] rejects destinations outside refs/engy and odd sources', () => {
+    for (const refspec of [
+      '+refs/pull/12/head:refs/heads/main',
+      '+refs/pull/12/head:refs/engy/../heads/main',
+      '+refs/pull/x/head:refs/engy/pr/1',
+      '-f',
+      '+HEAD:refs/engy/pr/1',
+      'refs/heads/main',
+      '',
+    ]) {
+      expect(() => validateFetchRefspec(refspec)).toThrow(/Invalid fetch refspec/);
+    }
   });
 });

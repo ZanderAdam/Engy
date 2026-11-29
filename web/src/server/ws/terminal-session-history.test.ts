@@ -113,9 +113,17 @@ describe('terminal session history', () => {
         .values({ workspaceId: ws.id, name: 'p', slug: 'p' })
         .returning()
         .get();
-      const task = ctx.db.insert(tasks).values({ title: 't', projectId: project.id }).returning().get();
+      const task = ctx.db
+        .insert(tasks)
+        .values({ title: 't', projectId: project.id })
+        .returning()
+        .get();
       recordSessionStart('linked-oldest', makeAgentMeta({ workspaceSlug: 'ws-prune' }));
-      linkTaskSessions([task.id], { sessionKey: 'linked-oldest', kind: 'terminal', source: 'spawn' });
+      linkTaskSessions([task.id], {
+        sessionKey: 'linked-oldest',
+        kind: 'terminal',
+        source: 'spawn',
+      });
       for (let i = 1; i <= 55; i++) {
         recordSessionStart(`sid-prune-${i}`, makeAgentMeta({ workspaceSlug: 'ws-prune' }));
       }
@@ -228,8 +236,14 @@ describe('terminal session history', () => {
     });
 
     it('[FR-TERMINAL-350] should return only the given project rows when a project is supplied', () => {
-      recordSessionStart('alpha-1', makeAgentMeta({ workspaceSlug: 'ws-proj', projectSlug: 'alpha' }));
-      recordSessionStart('beta-1', makeAgentMeta({ workspaceSlug: 'ws-proj', projectSlug: 'beta' }));
+      recordSessionStart(
+        'alpha-1',
+        makeAgentMeta({ workspaceSlug: 'ws-proj', projectSlug: 'alpha' }),
+      );
+      recordSessionStart(
+        'beta-1',
+        makeAgentMeta({ workspaceSlug: 'ws-proj', projectSlug: 'beta' }),
+      );
       recordSessionStart('ws-level', makeAgentMeta({ workspaceSlug: 'ws-proj' }));
 
       const rows = listSessionHistory('ws-proj', new Set(), 'alpha');
@@ -237,7 +251,10 @@ describe('terminal session history', () => {
     });
 
     it('[FR-TERMINAL-350] should return every project row when no project is supplied', () => {
-      recordSessionStart('alpha-2', makeAgentMeta({ workspaceSlug: 'ws-all', projectSlug: 'alpha' }));
+      recordSessionStart(
+        'alpha-2',
+        makeAgentMeta({ workspaceSlug: 'ws-all', projectSlug: 'alpha' }),
+      );
       recordSessionStart('beta-2', makeAgentMeta({ workspaceSlug: 'ws-all', projectSlug: 'beta' }));
 
       const rows = listSessionHistory('ws-all', new Set());

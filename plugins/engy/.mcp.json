@@ -1,5 +1,9 @@
 {
   "mcpServers": {
-    "Engy": { "type": "http", "url": "${ENGY_MCP_URL:-http://localhost:3000/mcp}" }
+    "Engy": {
+      "type": "http",
+      "url": "${ENGY_MCP_URL:-http://localhost:3000/mcp}",
+      "headers": { "x-engy-token": "${ENGY_MCP_TOKEN:-}" }
+    }
   }
 }

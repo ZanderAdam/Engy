@@ -14,6 +14,11 @@ web/tsconfig.tsbuildinfo
 .env
 .env.local
 .env.*.local
+# Dev-only env overrides. Tracked once by accident, while its own header and
+# CLAUDE.md both claimed it was ignored — and .env.example documents
+# ENGY_AUTH_TOKEN / ENGY_LOGIN_PASSWORD / AUTH_SECRET, so "copy and customize"
+# was one step from committing a credential.
+.dev.env
 
 # Data
 # .dev-engy/ also covers the voice ASR model cache downloaded to

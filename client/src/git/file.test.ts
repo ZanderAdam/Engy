@@ -1,9 +1,9 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { simpleGit } from 'simple-git';
-import { getFileContent, getFileBytes, writeFileContent } from './index.js';
+import { getFileContent, getFileBytes } from './index.js';
 
 describe('file operations', () => {
   let repoDir: string;
@@ -112,64 +112,6 @@ describe('file operations', () => {
       await commitFile(repoDir, 'img.png', 'content');
 
       await expect(getFileBytes(repoDir, 'img.png', 'nonexistent-ref')).rejects.toThrow();
-    });
-  });
-
-  describe('writeFileContent', () => {
-    it('writes content to a file', async () => {
-      repoDir = await createTempRepo();
-      const filePath = 'output.txt';
-
-      await writeFileContent(repoDir, filePath, 'written content');
-
-      const result = await readFile(join(repoDir, filePath), 'utf-8');
-      expect(result).toBe('written content');
-    });
-
-    it('overwrites an existing file', async () => {
-      repoDir = await createTempRepo();
-      await writeFile(join(repoDir, 'existing.txt'), 'old');
-
-      await writeFileContent(repoDir, 'existing.txt', 'new');
-
-      const result = await readFile(join(repoDir, 'existing.txt'), 'utf-8');
-      expect(result).toBe('new');
-    });
-
-    it('writes to an absolute path', async () => {
-      repoDir = await createTempRepo();
-      const absPath = join(repoDir, 'abs-write.txt');
-
-      await writeFileContent(repoDir, absPath, 'absolute write');
-
-      const result = await readFile(absPath, 'utf-8');
-      expect(result).toBe('absolute write');
-    });
-
-    it('creates missing parent directories', async () => {
-      repoDir = await createTempRepo();
-
-      await writeFileContent(repoDir, 'no/such/dir/file.txt', 'content');
-
-      const result = await readFile(join(repoDir, 'no/such/dir/file.txt'), 'utf-8');
-      expect(result).toBe('content');
-    });
-
-    it('writes a Buffer as raw bytes', async () => {
-      repoDir = await createTempRepo();
-      const bytes = Buffer.from([0x00, 0xff, 0x10, 0x80]);
-
-      await writeFileContent(repoDir, 'image.bin', bytes);
-
-      expect(await readFile(join(repoDir, 'image.bin'))).toEqual(bytes);
-    });
-
-    it('rejects a path outside the directory', async () => {
-      repoDir = await createTempRepo();
-
-      await expect(writeFileContent(repoDir, '../escape.txt', 'content')).rejects.toThrow(
-        /Path traversal/,
-      );
     });
   });
 });

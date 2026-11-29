@@ -10,6 +10,7 @@ import {
   touchSession,
   isMcpPath,
   parseMcpSessionToken,
+  resolveCallerTerminalSessionId,
 } from './index';
 import { setupTestDb, type TestContext } from '../trpc/test-helpers';
 import { getDb } from '../db/client';
@@ -3019,5 +3020,29 @@ describe('[FR-MCP-150] MCP path routing helpers', () => {
 
   it('should throw URIError on invalid percent-encoding (mapped to HTTP 400)', () => {
     expect(() => parseMcpSessionToken('/mcp/%C0%AF')).toThrow(URIError);
+  });
+});
+
+describe('[FR-MCP-160] path-token identity validation', () => {
+  it('[FR-MCP-160] should return undefined for an undefined token (anonymous caller)', () => {
+    const meta = new Map<string, unknown>();
+    expect(resolveCallerTerminalSessionId(undefined, meta)).toBeUndefined();
+  });
+
+  it('[FR-MCP-160] should return undefined for an unknown token (demoted to anonymous)', () => {
+    const meta = new Map<string, unknown>();
+    meta.set('real-session', {});
+    expect(resolveCallerTerminalSessionId('forged-session', meta)).toBeUndefined();
+  });
+
+  it('[FR-MCP-160] should return the token when it matches a live session', () => {
+    const meta = new Map<string, unknown>();
+    meta.set('live-session-id', {});
+    expect(resolveCallerTerminalSessionId('live-session-id', meta)).toBe('live-session-id');
+  });
+
+  it('[FR-MCP-160] should return undefined when the session map is empty', () => {
+    const meta = new Map<string, unknown>();
+    expect(resolveCallerTerminalSessionId('any-token', meta)).toBeUndefined();
   });
 });

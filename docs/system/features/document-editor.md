@@ -102,6 +102,7 @@ The visual flowchart editor uses a pragmatic line-based parser (`parseFlowchart`
 | FR-EDITOR-300 | WHEN the user edits a document, the system SHALL show "Unsaved changes" in the editor until the autosave runs, and SHALL then show "Saved" for two seconds. |
 | FR-EDITOR-310 | WHILE a document has any comment thread, the system SHALL keep the comments panel available and SHALL let the user switch between open and resolved threads, each with its count, so a resolved thread can be reopened. |
 | FR-EDITOR-320 | WHILE a commentable document's comments panel is hidden (the document has no threads, or the user collapsed the panel), the system SHALL show the Live comments toggle in the editor toolbar, so live mode can be turned on before the first comment. |
+| FR-EDITOR-330 | WHEN the system renders a mermaid diagram, the system SHALL draw node labels as plain SVG text, not HTML inside `foreignObject`, so the sanitizer keeps the labels while it stays strict. |
 
 ## Sources
 

@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { deriveMcpOrigin, terminalLink } from './terminal-link';
+import { deriveMcpOrigin, sessionAgentUrls, terminalLink } from './terminal-link';
 
 describe('terminal link', () => {
   const originalPort = process.env.PORT;
@@ -19,6 +19,21 @@ describe('terminal link', () => {
       process.env.PORT = '4123';
       expect(deriveMcpOrigin('bash')).toBe('http://localhost:4123');
       expect(deriveMcpOrigin(undefined)).toBe('http://localhost:4123');
+    });
+  });
+
+  describe('sessionAgentUrls', () => {
+    it('[FR-TERMINAL-1980] should build session MCP and hook URLs from the command origin', () => {
+      const command = `ENGY_MCP_URL='https://engy.example.com:8443/mcp/abc' claude`;
+      expect(sessionAgentUrls('abc', command)).toEqual({
+        mcpUrl: 'https://engy.example.com:8443/mcp/abc',
+        hookUrl: 'https://engy.example.com:8443/hooks/abc',
+      });
+    });
+
+    it('[FR-TERMINAL-1980] should fall back to the local port for a plain shell', () => {
+      process.env.PORT = '4123';
+      expect(sessionAgentUrls('abc', undefined).mcpUrl).toBe('http://localhost:4123/mcp/abc');
     });
   });
 

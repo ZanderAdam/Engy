@@ -1,7 +1,12 @@
 /**
  * Lazy mermaid runtime wrapper. Loads mermaid on first call so it never appears
  * in the document-editor initial chunk and never runs server-side.
+ *
+ * DOMPurify runs here in the browser after mermaid renders — a defence-in-depth
+ * layer in case mermaid's own securityLevel:'strict' sanitizer is bypassed.
  */
+
+import DOMPurify from 'dompurify';
 
 export type MermaidTheme = 'default' | 'dark' | 'cyberpunk';
 
@@ -52,6 +57,8 @@ async function getMermaid(theme: MermaidTheme): Promise<MermaidModule> {
     m.initialize({
       startOnLoad: false,
       securityLevel: 'strict',
+      htmlLabels: false,
+      flowchart: { htmlLabels: false },
       fontFamily: 'inherit',
       ...themeConfig(theme),
     });
@@ -79,11 +86,14 @@ export async function renderDiagram(
     // per call avoids stale-DOM collisions across re-renders of the same block.
     const safeId = `mermaid-${id.replace(/[^a-zA-Z0-9_-]/g, '_')}-${++renderCounter}`;
     const { svg } = await m.render(safeId, code);
+    // Defence-in-depth: run an explicit DOMPurify pass to neutralise any active
+    // content that might slip through mermaid's internal sanitizer.
+    const sanitized = DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true } });
     // Strip height="100%" so the SVG height comes from the viewBox aspect ratio
     // (otherwise SVG fills 100% of an undefined parent height = 0). Keep
     // width="100%" — combined with mermaid's style="max-width: <px>" this yields
     // "fill width up to intrinsic width", which is what we want.
-    const cleaned = svg.replace(/\sheight="100%"/g, '');
+    const cleaned = sanitized.replace(/\sheight="100%"/g, '');
     return { svg: cleaned };
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) };

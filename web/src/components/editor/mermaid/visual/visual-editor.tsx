@@ -5,7 +5,7 @@ import { useTheme } from 'next-themes';
 import { RiAddLine, RiSubtractLine, RiRefreshLine, RiFocus3Line } from '@remixicon/react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { MonacoCodeEditor } from '../../monaco-code-editor';
+import { DynamicMonacoCodeEditor } from '../../dynamic-monaco-editors';
 import { renderDiagram, type MermaidTheme } from '../render';
 import { zoomToPoint } from '../zoom-pan-math';
 import { parseFlowchart } from './parse';
@@ -398,7 +398,7 @@ export function MermaidVisualEditor({ code, onCodeChange, className, dismissRef 
   return (
     <div className={cn('flex h-full w-full min-h-0', className)}>
       <div className="w-2/5 min-w-[260px] max-w-[520px] border-r border-border min-h-0">
-        <MonacoCodeEditor
+        <DynamicMonacoCodeEditor
           content={code}
           filePath="diagram.mermaid"
           repoRoot="mermaid"

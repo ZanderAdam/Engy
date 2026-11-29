@@ -1,6 +1,8 @@
 import { createServer } from 'node:http';
+import path from 'node:path';
 import next from 'next';
 import { getAppState } from './src/server/trpc/context';
+import { getEngyDir } from './src/server/db/client';
 import { createWebSocketServer } from './src/server/ws/server';
 import {
   createTerminalWebSocketServer,
@@ -20,26 +22,83 @@ import {
   persistTerminalSession,
 } from './src/server/ws/terminal-session-store';
 import { attachMCP, isMcpPath } from './src/server/mcp/index';
-import { isHookPath, handleHookRequest } from './src/server/hooks/index';
+import { isHookPath, handleHookRequest, readBody } from './src/server/hooks/index';
+import {
+  rejectDaemonUpgradeWithOrigin,
+  rejectDisallowedHttpHost,
+  rejectDisallowedUpgradeHost,
+} from './src/server/lib/host-gate';
+import { isDaemonUpgrade } from './src/server/lib/daemon-secret';
 import { flushIdleSession } from './src/server/hooks/activity';
 import { runMigrations, runPostMigrationBackfills } from './src/server/db/migrate';
 import { startPrPoller, stopPrPoller } from './src/server/pr/poller';
 import { startNotificationsPoller } from './src/server/inbox/notifications-poller';
 import { refreshGithubStatus } from './src/server/github/viewer';
 import { seedUsagePricing } from './src/server/usage/pricing';
+import {
+  getNetworkConfig,
+  isRequestAuthorized,
+  isRawEndpointDenied,
+  isWildcardBind,
+  isDaemonPeerAllowed,
+  hasBrowserOrigin,
+} from './src/server/lib/network-config';
+import {
+  assertLoginPostureCoherent,
+  getLoginMode,
+  getSessionSecret,
+} from './src/server/lib/login-config';
+import { applyEnvPasswordOverride } from './src/server/lib/user-account';
 
 const dev = process.env.NODE_ENV !== 'production';
 const port = parseInt(process.env.PORT || '3000', 10);
 
-const app = next({ dev });
+// Each endpoint accepts only one type of client. Add every new WS path here:
+// a path that is absent gets the token gate only.
+const WS_CLIENT_TYPE: Record<string, 'daemon' | 'browser'> = {
+  '/ws': 'daemon',
+  '/ws/terminal-relay': 'daemon',
+  '/ws/terminal': 'browser',
+  '/ws/events': 'browser',
+  '/ws/voice': 'browser',
+};
+
+// Resolve the auth posture up front — getNetworkConfig() throws (refuses to
+// start) when the server is bound beyond loopback with authentication disabled,
+// and getLoginMode() throws on an invalid ENGY_LOGIN_MODE.
+const netConfig = getNetworkConfig();
+const loginMode = getLoginMode();
+assertLoginPostureCoherent();
+
+// Resolve the cookie-signing secret at boot so an unwritable ENGY_DIR fails
+// here rather than as a 500 on the first sign-in attempt.
+if (loginMode === 'password') getSessionSecret();
+
+if (loginMode === 'none' && process.env.ENGY_LOGIN_PASSWORD?.trim()) {
+  console.warn(
+    `[auth] ENGY_LOGIN_PASSWORD is set but ENGY_LOGIN_MODE is not 'password' — no login screen ` +
+      `will be shown and the password is ignored.`,
+  );
+}
+
+const RENAME_MAX_BODY_BYTES = 8_192;
+
+// Next adds an upgrade listener (HMR) to `httpServer`, else to the first request's server. It
+// ends every upgrade a page matches, and the catch-all page matches /ws/*.
+const nextUpgradeServer = createServer();
+const app = next({ dev, httpServer: nextUpgradeServer });
 const handle = app.getRequestHandler();
 
-app.prepare().then(() => {
+app.prepare().then(async () => {
   runMigrations();
   runPostMigrationBackfills().catch((err) =>
     console.error('[db] Post-migration backfills failed:', err),
   );
   seedUsagePricing();
+
+  // Awaited before the first request can be served, so a password reset from
+  // the environment can never race a sign-in against the stale credential.
+  if (loginMode === 'password') await applyEnvPasswordOverride();
 
   const state = getAppState();
   state.deliveryRetryFlush = flushIdleSession;
@@ -50,7 +109,26 @@ app.prepare().then(() => {
   loadPersistedTerminalSessions(state);
 
   const server = createServer((req, res) => {
-    const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
+    const url = new URL(req.url ?? '/', 'http://localhost');
+
+    // /mcp and /hooks run their own Host check, which also admits devcontainer agents.
+    const checksOwnHost = isMcpPath(url.pathname) || isHookPath(url.pathname);
+    if (!checksOwnHost && rejectDisallowedHttpHost(req, res)) return;
+
+    // MCP clients look for OAuth metadata here after a 401. The catch-all page would answer
+    // 200 with HTML, which they report as a parse error instead of an auth error.
+    if (url.pathname.startsWith('/.well-known/')) {
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Not found' }));
+      return;
+    }
+
+    // Next.js pages and the MCP transport run their own auth checks.
+    if (isRawEndpointDenied(url.pathname, req, (id) => state.terminalSessionMeta.has(id))) {
+      res.writeHead(401, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Unauthorized' }));
+      return;
+    }
 
     // Terminal session list endpoint — returns persisted sessions filtered by
     // scope, or every session when `all=1` (the command center's global view).
@@ -72,8 +150,6 @@ app.prepare().then(() => {
       return;
     }
 
-    // Spoken answers. GET-with-text (not POST) so the browser can play it
-    // with a plain `new Audio(url)` — no fetch, no blob, no Web Audio graph.
     if (req.method === 'GET' && url.pathname === '/api/voice/speak') {
       const workspace = url.searchParams.get('workspace');
       const text = url.searchParams.get('text') ?? '';
@@ -128,11 +204,26 @@ app.prepare().then(() => {
 
     // Terminal session rename endpoint
     if (req.method === 'POST' && url.pathname === '/api/terminal/sessions/rename') {
+      if (!(req.headers['content-type'] ?? '').includes('application/json')) {
+        res.writeHead(415, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Content-Type must be application/json' }));
+        return;
+      }
       let body = '';
+      let aborted = false;
       req.on('data', (chunk: Buffer) => {
+        if (aborted) return;
+        if (body.length + chunk.length > RENAME_MAX_BODY_BYTES) {
+          aborted = true;
+          res.writeHead(413, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Request body too large' }));
+          req.destroy();
+          return;
+        }
         body += chunk.toString();
       });
       req.on('end', () => {
+        if (aborted) return;
         try {
           const { sessionId, newLabel } = JSON.parse(body) as {
             sessionId: string;
@@ -168,11 +259,7 @@ app.prepare().then(() => {
     }
 
     if (req.method === 'POST' && url.pathname === '/api/terminal/sessions/group') {
-      let body = '';
-      req.on('data', (chunk: Buffer) => {
-        body += chunk.toString();
-      });
-      req.on('end', () => {
+      readBody(req, res, (body) => {
         let parsed: unknown;
         try {
           parsed = JSON.parse(body);
@@ -207,11 +294,43 @@ app.prepare().then(() => {
   const terminalRelayWss = createTerminalRelayWebSocketServer(state);
   const eventsWss = createEventsWebSocketServer(state);
   const voiceWss = createVoiceWebSocketServer();
-  const nextUpgrade = app.getUpgradeHandler();
 
   server.on('upgrade', (req, socket, head) => {
-    const upgradeUrl = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
+    if (rejectDisallowedUpgradeHost(req, socket)) return;
+
+    const upgradeUrl = new URL(req.url ?? '/', 'http://localhost');
     const { pathname } = upgradeUrl;
+    // Every Engy WS endpoint lives at /ws or under /ws/. A prefix match ensures a
+    // future sub-path can't be added without inheriting the auth gate. Next.js HMR
+    // upgrades use /_next/hmr, so this never shadows them.
+    const isEngyWsPath = pathname === '/ws' || pathname.startsWith('/ws/');
+
+    // Rejecting before the upgrade means an unauthorized peer never gets a socket.
+    // Browsers cannot forge the token (it is not a cookie), so this also closes
+    // cross-site WebSocket hijacking. The daemon sockets skip the token: they
+    // authenticate with the daemon-secret handshake after the upgrade.
+    const offersDaemonSubprotocol =
+      WS_CLIENT_TYPE[pathname] === 'daemon' &&
+      isDaemonUpgrade(req.headers['sec-websocket-protocol']);
+    if (offersDaemonSubprotocol && rejectDaemonUpgradeWithOrigin(req, socket)) return;
+    if (isEngyWsPath && !offersDaemonSubprotocol && !isRequestAuthorized(req)) {
+      socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+
+    // The token does not identify the type of client. Each endpoint accepts
+    // only one type. Thus each type gets a different additional check.
+    const clientType = WS_CLIENT_TYPE[pathname];
+    const failsPeerCheck =
+      clientType === 'daemon' && !isDaemonPeerAllowed(req.socket.remoteAddress);
+    const failsOriginCheck = clientType === 'browser' && !hasBrowserOrigin(req);
+    if (failsPeerCheck || failsOriginCheck) {
+      socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+
     if (pathname === '/ws') {
       wss.handleUpgrade(req, socket, head, (ws) => {
         wss.emit('connection', ws, req);
@@ -239,8 +358,12 @@ app.prepare().then(() => {
       voiceWss.handleUpgrade(req, socket, head, (ws) => {
         voiceWss.emit('connection', ws, req);
       });
+    } else if (nextUpgradeServer.listenerCount('upgrade') > 0) {
+      nextUpgradeServer.emit('upgrade', req, socket, head);
     } else {
-      nextUpgrade(req, socket, head);
+      // Next adds its listener on its first request. A handshake left pending until then would
+      // block every other WebSocket handshake the browser makes to this host.
+      socket.destroy();
     }
   });
 
@@ -257,7 +380,26 @@ app.prepare().then(() => {
     stopNotificationsPoller();
   });
 
-  server.listen(port, () => {
-    console.log(`> Ready on http://localhost:${port}`);
+  server.listen(port, netConfig.bindHost, () => {
+    // A password override at start can rotate the token after netConfig was read.
+    const liveConfig = getNetworkConfig();
+    console.log(
+      `> Ready on http://${liveConfig.bindHost}:${port} ` +
+        `(auth: ${liveConfig.authMode}, login: ${loginMode}` +
+        `${liveConfig.isLoopbackBind ? ', loopback' : ', exposed'})`,
+    );
+    if (liveConfig.token && loginMode === 'none') {
+      const openHost =
+        liveConfig.isLoopbackBind || isWildcardBind(liveConfig.bindHost)
+          ? 'localhost'
+          : liveConfig.bindHost;
+      const hostPart = openHost.includes(':') ? `[${openHost}]` : openHost;
+      // A production log file (PM2) can be readable by other local users.
+      const token =
+        dev || process.stdout.isTTY
+          ? liveConfig.token
+          : `<token from ${path.join(getEngyDir(), 'auth-token')} or ENGY_AUTH_TOKEN>`;
+      console.log(`> Open once to sign in: http://${hostPart}:${port}/?token=${token}`);
+    }
   });
 });

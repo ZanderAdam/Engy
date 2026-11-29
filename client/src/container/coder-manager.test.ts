@@ -42,6 +42,26 @@ describe('CoderManager', () => {
     manager = new CoderManager();
   });
 
+  describe('workspace name check', () => {
+    const flag = '--header-command=touch /tmp/pwned';
+
+    it('[FR-TERMINAL-1350] should refuse a workspace name that coder would read as a flag', async () => {
+      expect(() => manager.exec(flag, 'claude')).toThrow(/Invalid Coder workspace name/);
+      await expect(manager.execCapture(flag, 'git', ['status'])).rejects.toThrow(
+        /Invalid Coder workspace name/,
+      );
+      await expect(manager.up(flag)).rejects.toThrow(/Invalid Coder workspace name/);
+      await expect(manager.status(flag)).rejects.toThrow(/Invalid Coder workspace name/);
+      expect(mockSpawn).not.toHaveBeenCalled();
+      expect(mockExecFile).not.toHaveBeenCalled();
+    });
+
+    it('should accept owner/name.agent workspace names', () => {
+      mockSpawn.mockReturnValue(createMockProcess());
+      expect(() => manager.exec('alice/dev-box.main', 'claude')).not.toThrow();
+    });
+  });
+
   describe('up', () => {
     it('should run coder start with --yes flag', async () => {
       const proc = createMockProcess();

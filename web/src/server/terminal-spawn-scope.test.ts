@@ -3,7 +3,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { setupTestDb, type TestContext } from './trpc/test-helpers';
 import { projects, workspaces } from './db/schema';
 import { dispatchGitBranch } from './ws/server';
-import { resolveSpawnTarget } from './terminal-spawn-scope';
+import { eq } from 'drizzle-orm';
+import { isSandboxedSession, resolveSpawnTarget } from './terminal-spawn-scope';
 
 vi.mock('./ws/server', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./ws/server')>()),
@@ -113,5 +114,61 @@ describe('resolveSpawnTarget', () => {
     expect(
       await resolveSpawnTarget(path.join(worktreesRoot, '_review', 'app', 'pr-1'), ctx.state),
     ).toBeNull();
+  });
+});
+
+describe('isSandboxedSession', () => {
+  let ctx: TestContext;
+  const baseMeta = {
+    scopeType: 'workspace',
+    scopeLabel: 'WS',
+    workingDir: '/repos/app',
+    workspaceSlug: 'ws',
+    cols: 80,
+    rows: 24,
+  };
+
+  beforeEach(() => {
+    ctx = setupTestDb();
+    ctx.db
+      .insert(workspaces)
+      .values({ name: 'WS', slug: 'ws', repos: ['/repos/app'], containerEnabled: false })
+      .run();
+  });
+
+  afterEach(() => {
+    ctx.cleanup();
+  });
+
+  it('[FR-MCP-990] should stay sandboxed when workspace containers are turned off after the session spawned', () => {
+    expect(isSandboxedSession({ ...baseMeta, containerMode: 'container', sandboxed: true })).toBe(
+      true,
+    );
+  });
+
+  it('[FR-MCP-990] should not treat a host session as sandboxed when containers are turned on later', () => {
+    ctx.db
+      .update(workspaces)
+      .set({ containerEnabled: true, docsDir: '/docs' })
+      .where(eq(workspaces.slug, 'ws'))
+      .run();
+
+    expect(isSandboxedSession({ ...baseMeta, containerMode: 'container', sandboxed: false })).toBe(
+      false,
+    );
+  });
+
+  it('[FR-MCP-990] should fall back to the workspace config for a session stored without the field', () => {
+    ctx.db
+      .update(workspaces)
+      .set({ containerEnabled: true, docsDir: '/docs' })
+      .where(eq(workspaces.slug, 'ws'))
+      .run();
+
+    expect(isSandboxedSession(baseMeta)).toBe(true);
+  });
+
+  it('[FR-MCP-990] should never treat a server-spawned host session as sandboxed', () => {
+    expect(isSandboxedSession({ ...baseMeta, containerMode: 'host', sandboxed: true })).toBe(false);
   });
 });

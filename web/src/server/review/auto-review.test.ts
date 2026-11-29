@@ -215,6 +215,30 @@ describe('auto review', () => {
       expect(result).toEqual({ started: true, sessionId: 'term-1' });
     });
 
+    it('[FR-PRREVIEW-470] should start the agent in a mode that asks for approval', async () => {
+      setWorkspace({ agentSettings: { claude: { mode: 'bypassPermissions' } } });
+
+      await start();
+
+      const options = vi.mocked(spawnAgentTerminal).mock.calls[0][1];
+      expect(options.agentSettings?.claude?.mode).toBe('acceptEdits');
+    });
+
+    it('[FR-PRREVIEW-470] should load only user settings for a fork PR', async () => {
+      upsertPrs(ctx.db, REPO_PATH, [makePr({ isCrossRepository: true })]);
+      ctx.db.update(reviewWorktrees).set({ isCrossRepository: true }).run();
+
+      await start();
+
+      expect(vi.mocked(spawnAgentTerminal).mock.calls[0][1].userSettingsOnly).toBe(true);
+    });
+
+    it('[FR-PRREVIEW-470] should keep project settings for a same-repo PR', async () => {
+      await start();
+
+      expect(vi.mocked(spawnAgentTerminal).mock.calls[0][1].userSettingsOnly).toBeFalsy();
+    });
+
     it('[FR-PRMON-300] should tell the agent never to use GitHub', async () => {
       await start();
 

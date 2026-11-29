@@ -27,13 +27,33 @@ import {
   dispatchValidation,
   dispatchDevcontainerGenerate,
   dispatchCreateDir,
+  syncWorkspaceRootsToDaemon,
 } from '../../ws/server';
 import type { AppState } from '../context';
 
+// Keep in sync with client/src/container/config-generator.ts sanitization rules.
+const DEBIAN_PACKAGE_NAME_RE = /^[a-z0-9][a-z0-9+.-]*$/;
+const DOMAIN_NAME_RE = /^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$/;
+
 const containerConfigSchema = z
   .object({
-    allowedDomains: z.array(z.string()).optional(),
-    extraPackages: z.array(z.string()).optional(),
+    allowedDomains: z
+      .array(
+        z
+          .string()
+          .regex(DOMAIN_NAME_RE, 'Each domain must be a valid hostname (e.g. api.example.com)'),
+      )
+      .optional(),
+    extraPackages: z
+      .array(
+        z
+          .string()
+          .regex(
+            DEBIAN_PACKAGE_NAME_RE,
+            'Each package name must follow Debian naming rules (lowercase letters, digits, +, ., -)',
+          ),
+      )
+      .optional(),
     envVars: z.record(z.string(), z.string()).optional(),
     idleTimeout: z.number().min(1).optional(),
   })
@@ -271,6 +291,10 @@ export const workspaceRouter = router({
       } catch (err) {
         console.warn(`[workspace] Git init failed for ${slug}:`, err);
       }
+
+      // The daemon rejects file operations outside known workspace roots, so a
+      // brand-new workspace is unusable until it learns about it.
+      syncWorkspaceRootsToDaemon(ctx.state);
 
       return workspace;
     }),
@@ -525,6 +549,11 @@ export const workspaceRouter = router({
         backend === 'devcontainer' &&
         !!docsDir;
 
+      // `repos` and `docsDir` are the daemon's containment roots — a repo added
+      // here is off-limits to file operations until the daemon is told. It goes
+      // first: the generate request below targets the new docsDir.
+      syncWorkspaceRootsToDaemon(ctx.state);
+
       if (enablingDevcontainer && docsDir) {
         // Fire-and-forget: don't block the Save response on a daemon roundtrip.
         // On failure, a later terminal spawn still materializes the files via
@@ -577,6 +606,11 @@ export const workspaceRouter = router({
     } catch (err) {
       console.warn(`[workspace] Failed to remove directory for ${workspace.slug}:`, err);
     }
+
+    // Revoke the daemon's access to this workspace's repos. Without it the
+    // daemon keeps honouring file operations against a workspace that no longer
+    // exists, until it happens to restart.
+    syncWorkspaceRootsToDaemon(ctx.state);
 
     return { success: true };
   }),

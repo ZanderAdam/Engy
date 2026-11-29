@@ -29,6 +29,7 @@ import {
   settleDispatch,
   flushDispatchInbox,
   getWorkerOutputTail,
+  injectPromptToTerminal,
   injectTerminalInput,
   isTrackedWorker,
   listWorkers,
@@ -171,9 +172,12 @@ describe('terminal dispatch', () => {
       expect(entry.error).toContain('daemon');
     });
 
-    it('[FR-TERMINAL-270] should strip bracketed-paste sentinels from the message so it cannot escape the paste', () => {
+    it.each([
+      ['a plain sentinel', 'before \x1b[201~ rm -rf / \x1b[200~ after'],
+      ['a sentinel rebuilt by a one-pass strip', 'before \x1b[20\x1b[201~1~ rm -rf / after'],
+    ])('[FR-TERMINAL-1360] should keep %s from escaping the paste', (_label, message) => {
       addSession(state, 'w1', { activityState: 'idle', agentType: 'claude' });
-      createDispatch(state, 'w1', 'before \x1b[201~ rm -rf / \x1b[200~ after');
+      createDispatch(state, 'w1', message);
 
       const frame = inputFrames(sent)[0];
       // Exactly one opening and one closing sentinel — the ones we wrap with.
@@ -181,7 +185,42 @@ describe('terminal dispatch', () => {
       expect(frame.d.match(/\x1b\[201~/g)).toHaveLength(1);
       expect(frame.d.startsWith('\x1b[200~')).toBe(true);
       expect(frame.d.endsWith('\x1b[201~')).toBe(true);
-      expect(frame.d).toContain('before  rm -rf /  after');
+      expect(frame.d.slice(6, -6)).not.toMatch(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/);
+    });
+
+    it.each(['!rm -rf ~', '/exit', ' !rm -rf ~', '#memory', '\x1b!rm'])(
+      '[FR-TERMINAL-2010] should never let a dispatch message %j open the paste',
+      (message) => {
+        addSession(state, 'w1', { activityState: 'idle', agentType: 'claude' });
+        const entry = createDispatch(state, 'w1', message);
+
+        const body = inputFrames(sent)[0].d.slice('\x1b[200~'.length);
+        expect(body.startsWith(`[engy-dispatch ${entry.correlationId}]`)).toBe(true);
+      },
+    );
+
+    it.each(['!rm -rf ~', '/exit', '& x', '@file', '? help'])(
+      '[FR-TERMINAL-2010] should guard injected text %j that opens with a command character',
+      (text) => {
+        addSession(state, 'w1', { activityState: 'idle', agentType: 'claude' });
+        injectPromptToTerminal(state, 'w1', text);
+
+        expect(inputFrames(sent)[0].d.startsWith('\x1b[200~[engy] ')).toBe(true);
+      },
+    );
+
+    it('[FR-TERMINAL-2010] should leave text that opens with a marker unchanged', () => {
+      addSession(state, 'w1', { activityState: 'idle', agentType: 'claude' });
+      injectPromptToTerminal(state, 'w1', '[engy-notice x] done');
+
+      expect(inputFrames(sent)[0].d).toBe('\x1b[200~[engy-notice x] done\x1b[201~');
+    });
+
+    it('[FR-TERMINAL-1360] should keep newlines and tabs in the message', () => {
+      addSession(state, 'w1', { activityState: 'idle', agentType: 'claude' });
+      createDispatch(state, 'w1', 'line one\n\tline two\r\n');
+
+      expect(inputFrames(sent)[0].d).toContain('line one\n\tline two\n');
     });
   });
 
@@ -1169,6 +1208,21 @@ describe('terminal dispatch', () => {
       const spawn = JSON.parse(sent[0]) as { command: string };
       expect(spawn.command).not.toContain('__ENGY_SESSION__');
       expect(spawn.command).toContain(`--session-id ${result!.sessionId}`);
+    });
+
+    it('[FR-TERMINAL-1470] should pass user-settings-only to the claude command', () => {
+      spawnAgentTerminal(state, {
+        agentType: 'claude',
+        workingDir: '/tmp/proj',
+        description: 'fork review',
+        scope: { scopeType: 'project', workspaceSlug: 'ws1' },
+        mcpOrigin: 'http://localhost:3000',
+        userSettingsOnly: true,
+      });
+
+      expect((JSON.parse(sent[0]) as { command: string }).command).toContain(
+        '--setting-sources user',
+      );
     });
 
     it('[FR-TERMINAL-340] should create a history row for agent-spawned terminals', () => {

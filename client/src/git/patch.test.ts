@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { simpleGit } from 'simple-git';
@@ -138,6 +138,22 @@ describe('git patch', () => {
       expect(patch).toContain('+untracked content');
       // Repo-relative, not the absolute path `--no-index` emits by default.
       expect(patch).toContain('b/untracked.txt');
+    });
+
+    it('[FR-GIT-800] should refuse to diff an untracked path that goes through a symlink out of the repo', async () => {
+      repoDir = await createTempRepo();
+      await commitFile(repoDir, 'init.txt', 'hello\n');
+      const outside = await mkdtemp(join(tmpdir(), 'engy-patch-outside-'));
+      try {
+        await writeFile(join(outside, 'secret.txt'), 'top secret\n');
+        await symlink(outside, join(repoDir, 'link'));
+
+        await expect(getPatch(repoDir, 'link/secret.txt', { kind: 'unstaged' })).rejects.toThrow(
+          /outside the repository/,
+        );
+      } finally {
+        await rm(outside, { recursive: true, force: true });
+      }
     });
 
     it('[FR-GIT-300] should produce a patch for a staged new file', async () => {
@@ -291,6 +307,31 @@ describe('git patch', () => {
       await expect(
         getPatch(repoDir, 'file.txt', { kind: 'range', from: 'no-such-ref' }),
       ).rejects.toThrow();
+    });
+    it('[FR-GIT-560] should refuse a file path outside the repo instead of diffing it with --no-index', async () => {
+      repoDir = await createTempRepo();
+      await commitFile(repoDir, 'file.txt', 'original\n');
+
+      await expect(getPatch(repoDir, '/etc/hostname', { kind: 'unstaged' })).rejects.toThrow(
+        /outside/,
+      );
+      await expect(getPatch(repoDir, '../outside.txt', { kind: 'unstaged' })).rejects.toThrow(
+        /outside/,
+      );
+    });
+
+    it('[FR-GIT-560] should refuse a ref that git would read as an option', async () => {
+      repoDir = await createTempRepo();
+      await commitFile(repoDir, 'file.txt', 'original\n');
+      const target = join(repoDir, 'written-by-git.txt');
+
+      await expect(
+        getPatch(repoDir, 'file.txt', { kind: 'range', from: `--output=${target}` }),
+      ).rejects.toThrow(/Invalid git ref/);
+      await expect(
+        getPatch(repoDir, 'file.txt', { kind: 'commit', hash: '--output=x' }),
+      ).rejects.toThrow(/Invalid git ref/);
+      await expect(access(target)).rejects.toThrow();
     });
   });
 });

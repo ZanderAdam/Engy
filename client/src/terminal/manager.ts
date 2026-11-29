@@ -6,6 +6,8 @@ import type { ITerminalAddon } from '@xterm/headless';
 import { SerializeAddon } from '@xterm/addon-serialize';
 import type { TerminalActivityState, TerminalReconnectedEvent } from '@engy/common';
 import type { BranchWatcher } from '../git/branch-watch.js';
+import { assertCoderWorkspaceName } from '../container/coder-manager.js';
+import { devcontainerConfigPath } from '../container/config-generator.js';
 import { SessionManager } from './session-manager.js';
 import { createTerminalActivityParser, type TerminalActivityParser } from './activity-parse.js';
 import { createActivityTracker } from './activity-tracker.js';
@@ -27,13 +29,23 @@ const SNAPSHOT_SCROLLBACK_LINES = 5_000;
 // Blocks unsandboxed execution on host for any agent CLI: Claude Code's
 // --dangerously-skip-permissions and Codex's --dangerously-bypass-approvals-and-sandbox.
 const DANGEROUS_FLAG_RE =
-  /(?:^|\s)--dangerously-(?:skip-permissions|bypass-approvals-and-sandbox)(?:\s|$)/;
+  /(?:^|[\s'"])--dangerously-(?:skip-permissions|bypass-approvals-and-sandbox)(?:[\s'"]|$)/;
 const ADD_DIR_CLAUDE_MD_ENV = 'CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD';
+const MCP_TOKEN_ENV = 'ENGY_MCP_TOKEN';
+const MCP_URL_ENV = 'ENGY_MCP_URL';
+const HOOK_URL_ENV = 'ENGY_HOOK_URL';
 
 // Activity detection timings — mirror the browser tracker (terminal.tsx).
 const ACTIVITY_DEBOUNCE_MS = 3_000;
 const ACTIVITY_SUPPRESS_MS = 3_000;
 const RESIZE_SUPPRESS_MS = 1_000;
+
+function hostEnv(): NodeJS.ProcessEnv {
+  const env = { ...process.env };
+  delete env.ENGY_AUTH_TOKEN;
+  delete env.ENGY_DAEMON_SECRET;
+  return env;
+}
 
 function shellQuote(value: string): string {
   return `'${value.replace(/'/g, "'\\''")}'`;
@@ -60,6 +72,9 @@ interface SpawnOptions {
   containerWorkspaceFolder?: string;
   coderWorkspace?: string;
   serverPort?: number;
+  agentToken?: string;
+  mcpUrl?: string;
+  hookUrl?: string;
 }
 
 export class TerminalManager {
@@ -122,6 +137,15 @@ export class TerminalManager {
       this.sendToServer?.(JSON.stringify({ t: 'exit', sessionId, exitCode: 1 }));
       return;
     }
+    if (opts.coderWorkspace) {
+      try {
+        assertCoderWorkspaceName(opts.coderWorkspace);
+      } catch (err) {
+        console.error(`[terminal] SECURITY: ${(err as Error).message} (session ${sessionId})`);
+        this.sendToServer?.(JSON.stringify({ t: 'exit', sessionId, exitCode: 1 }));
+        return;
+      }
+    }
 
     console.log(
       `[terminal] Spawning session ${sessionId}: cwd=${workingDir} cols=${cols} rows=${rows} command=${command ?? '(shell)'}`,
@@ -142,14 +166,36 @@ export class TerminalManager {
     }
   }
 
+  /**
+   * The per-session agent token rides the session env, never the command: the
+   * command is persisted with the session and written to the daemon log.
+   * Devcontainer and coder sessions still carry it in the local
+   * `--remote-env` / `-e` argv. The master token never reaches a session.
+   */
+  private sessionEnv(opts: SpawnOptions): Record<string, string> {
+    const env: Record<string, string> = { [ADD_DIR_CLAUDE_MD_ENV]: '1' };
+    if (opts.agentToken) env[MCP_TOKEN_ENV] = opts.agentToken;
+    if (opts.mcpUrl) env[MCP_URL_ENV] = opts.mcpUrl;
+    if (opts.hookUrl) env[HOOK_URL_ENV] = opts.hookUrl;
+    return env;
+  }
+
+  private envFlags(opts: SpawnOptions, flag: string): string[] {
+    return Object.entries(this.sessionEnv(opts)).flatMap(([key, value]) => [
+      flag,
+      `${key}=${value}`,
+    ]);
+  }
+
   private spawnInContainer(opts: SpawnOptions): void {
     const { workingDir, command, containerWorkspaceFolder: folder = '' } = opts;
     this.spawnPty(opts, 'devcontainer', [
       'exec',
       '--workspace-folder',
       folder,
-      '--remote-env',
-      `${ADD_DIR_CLAUDE_MD_ENV}=1`,
+      '--config',
+      devcontainerConfigPath(folder),
+      ...this.envFlags(opts, '--remote-env'),
       '/bin/bash',
       '-i',
       '-c',
@@ -159,7 +205,7 @@ export class TerminalManager {
 
   private spawnInCoder(opts: SpawnOptions): void {
     const { workingDir, command, coderWorkspace: workspace = '', serverPort } = opts;
-    const sshArgs: string[] = ['ssh', '--no-wait', '-e', `${ADD_DIR_CLAUDE_MD_ENV}=1`];
+    const sshArgs: string[] = ['ssh', '--no-wait', ...this.envFlags(opts, '-e')];
     if (serverPort) {
       sshArgs.push('-R', `${serverPort}:localhost:${serverPort}`);
     }
@@ -184,7 +230,7 @@ export class TerminalManager {
         cols,
         rows,
         ...(cwd ? { cwd } : {}),
-        env: { ...process.env, [ADD_DIR_CLAUDE_MD_ENV]: '1' },
+        env: { ...hostEnv(), ...this.sessionEnv(opts) },
         handleFlowControl: true,
       });
     } catch (err) {

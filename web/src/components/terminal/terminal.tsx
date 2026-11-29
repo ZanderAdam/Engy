@@ -15,13 +15,14 @@ import { createTerminalActivityParser } from "./parse-terminal-activity";
 import { ReconnectingSocket } from "./reconnecting-socket";
 import { MobileTerminalControls } from "./mobile-terminal-controls";
 import { MobileComposer } from "./mobile-composer";
-import { toBracketedPaste } from "./bracketed-paste";
+import { stripControlChars, toBracketedPaste } from "./bracketed-paste";
 import { useTerminalImageUpload } from "./use-terminal-image-upload";
 import { canFitPane, shouldSendResize } from "./terminal-resize";
 import { applyReconnectSnapshot } from "./terminal-snapshot";
 import { attachTouchScroll } from "./touch-scroll";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useOptionalVoice } from "@/components/voice/voice-context";
+import { tokenSubprotocols } from "@/lib/client-auth";
 
 export interface TerminalActions {
   write: (data: string) => void;
@@ -271,6 +272,7 @@ export function TerminalInstance({ tab, xtermTheme, onStatusChange, onReady, onO
     let restoreOnConnect = tab.restore === true;
     const socket = new ReconnectingSocket({
       urlFactory: () => buildWsUrl(tab, restoreOnConnect),
+      protocolsFactory: () => tokenSubprotocols(),
       // Wake recovery probes the server instead of blindly force-reconnecting —
       // a healthy socket answers with pong (handled below) and keeps its state.
       sendProbe: (ws) =>
@@ -380,6 +382,19 @@ export function TerminalInstance({ tab, xtermTheme, onStatusChange, onReady, onO
       socket.send(JSON.stringify({ t: 'i', sessionId, d: data }));
     });
 
+    // xterm brackets a paste but keeps ESC, so copied text holding `\x1b[201~`
+    // would end the paste and run the rest as keystrokes.
+    const handlePaste = (event: ClipboardEvent) => {
+      const text = event.clipboardData?.getData('text/plain');
+      if (!text) return;
+      const clean = stripControlChars(text);
+      if (clean === text) return;
+      event.preventDefault();
+      event.stopPropagation();
+      term.paste(clean);
+    };
+    container.addEventListener('paste', handlePaste, true);
+
     const resizeObserver = new ResizeObserver(fitAndSyncResize);
     resizeObserver.observe(containerRef.current);
 
@@ -390,6 +405,7 @@ export function TerminalInstance({ tab, xtermTheme, onStatusChange, onReady, onO
       container.removeEventListener('wheel', handleWheel);
       detachTouchScroll();
       container.removeEventListener('focusin', handleFocusIn);
+      container.removeEventListener('paste', handlePaste, true);
       document.removeEventListener('visibilitychange', handleDocumentVisible);
       resizeObserver.disconnect();
       onReady?.(sessionId, null);

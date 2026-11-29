@@ -99,6 +99,7 @@ Auto review and manual "Review with agent" start a claude terminal session in th
 | FR-PRREVIEW-340 | WHILE the review page is active and no text field, dialog, menu, listbox or popover has focus, the system SHALL map `}` to the first file of the next change group and `{` to the first file of the previous one, with or without Shift, wrapping at both ends and starting at the first or last group when no file is current; with Ctrl, Cmd or Alt it SHALL ignore them. |
 | FR-PRREVIEW-350 | WHEN a guided-review plain-text field is shown, the system SHALL render each backtick-delimited span on one line as code and SHALL keep an unmatched backtick as text. |
 | FR-PRREVIEW-360 | WHEN the user activates the header row of a change group card, the system SHALL hide the write-up of every group card, or show it again when hidden, SHALL keep the header row visible, and SHALL keep the choice in `localStorage` so it holds across files, groups and reloads; the write-up SHALL show by default. |
+| FR-PRREVIEW-470 | WHEN the system starts an agent review (automatic, manual or local), it SHALL replace a workspace agent mode that skips approval with the agent default (FR-MCP-490); WHEN the PR comes from a fork (`isCrossRepository`), the Claude command SHALL carry `--setting-sources user`, so the fork's project settings, hooks and commands do not load. |
 
 ## Sources
 

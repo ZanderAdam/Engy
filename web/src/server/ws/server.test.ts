@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import { eq } from 'drizzle-orm';
 import { WebSocket } from 'ws';
+import { TEST_DAEMON_SECRET, connectDaemonSocket } from './daemon-handshake-test-helper';
 import { createAppState, type AppState } from '../trpc/context';
 import {
   createWebSocketServer,
@@ -39,7 +40,7 @@ let openClients: WebSocket[] = [];
 function startServer(state: AppState): Promise<{ server: Server; port: number }> {
   return new Promise((resolve) => {
     const server = createServer();
-    const wss = createWebSocketServer(state);
+    const wss = createWebSocketServer(state, { daemonSecret: TEST_DAEMON_SECRET });
     server.on('upgrade', (req, socket, head) => {
       wss.handleUpgrade(req, socket, head, (ws) => {
         wss.emit('connection', ws, req);
@@ -56,12 +57,9 @@ function startServer(state: AppState): Promise<{ server: Server; port: number }>
 }
 
 function connectClient(port: number): Promise<WebSocket> {
-  return new Promise((resolve, reject) => {
-    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
-    openClients.push(ws);
-    ws.on('open', () => resolve(ws));
-    ws.on('error', reject);
-  });
+  return connectDaemonSocket(`ws://127.0.0.1:${port}/ws`, TEST_DAEMON_SECRET, (ws) =>
+    openClients.push(ws),
+  );
 }
 
 function waitForMessage(ws: WebSocket): Promise<unknown> {
@@ -2652,6 +2650,7 @@ describe('WORKTREE_BRANCH_CHANGED_EVENT', () => {
     ctx.state.terminalSessionMeta.set('sess-1', baseMeta('/repo/main', 'old-branch'));
 
     const ws = await connectClient(port);
+    ws.send(JSON.stringify({ type: 'REGISTER', payload: {} }));
     ws.send(
       JSON.stringify({
         type: 'WORKTREE_BRANCH_CHANGED_EVENT',
@@ -2671,6 +2670,7 @@ describe('WORKTREE_BRANCH_CHANGED_EVENT', () => {
     });
 
     const ws = await connectClient(port);
+    ws.send(JSON.stringify({ type: 'REGISTER', payload: {} }));
     ws.send(
       JSON.stringify({
         type: 'WORKTREE_BRANCH_CHANGED_EVENT',
@@ -2691,6 +2691,7 @@ describe('WORKTREE_BRANCH_CHANGED_EVENT', () => {
     ctx.state.terminalSessionMeta.set('sess-home', baseMeta('/repo/main', 'main'));
 
     const ws = await connectClient(port);
+    ws.send(JSON.stringify({ type: 'REGISTER', payload: {} }));
     ws.send(
       JSON.stringify({
         type: 'WORKTREE_BRANCH_CHANGED_EVENT',
@@ -2716,6 +2717,7 @@ describe('WORKTREE_BRANCH_CHANGED_EVENT', () => {
     } as unknown as WebSocket);
 
     const ws = await connectClient(port);
+    ws.send(JSON.stringify({ type: 'REGISTER', payload: {} }));
     ws.send(
       JSON.stringify({
         type: 'WORKTREE_BRANCH_CHANGED_EVENT',
@@ -2741,6 +2743,7 @@ describe('WORKTREE_BRANCH_CHANGED_EVENT', () => {
     ctx.state.terminalSessionMeta.set('sess-other', baseMeta('/repo/other'));
 
     const ws = await connectClient(port);
+    ws.send(JSON.stringify({ type: 'REGISTER', payload: {} }));
     ws.send(
       JSON.stringify({
         type: 'WORKTREE_BRANCH_CHANGED_EVENT',
@@ -2759,6 +2762,7 @@ describe('WORKTREE_BRANCH_CHANGED_EVENT', () => {
     ctx.state.terminalSessionMeta.set('sess-persist', baseMeta('/repo/persist'));
 
     const ws = await connectClient(port);
+    ws.send(JSON.stringify({ type: 'REGISTER', payload: {} }));
     ws.send(
       JSON.stringify({
         type: 'WORKTREE_BRANCH_CHANGED_EVENT',
@@ -2790,6 +2794,7 @@ describe('WORKTREE_BRANCH_CHANGED_EVENT', () => {
     ctx.state.fileChangeListeners.add(listener);
 
     const ws = await connectClient(port);
+    ws.send(JSON.stringify({ type: 'REGISTER', payload: {} }));
     ws.send(
       JSON.stringify({
         type: 'WORKTREE_BRANCH_CHANGED_EVENT',
@@ -2812,6 +2817,7 @@ describe('WORKTREE_BRANCH_CHANGED_EVENT', () => {
     ctx.state.terminalSessionMeta.set('sess-known', baseMeta('/repo/known'));
 
     const ws = await connectClient(port);
+    ws.send(JSON.stringify({ type: 'REGISTER', payload: {} }));
     ws.send(
       JSON.stringify({
         type: 'WORKTREE_BRANCH_CHANGED_EVENT',
@@ -2835,6 +2841,7 @@ describe('WORKTREE_BRANCH_CHANGED_EVENT', () => {
     ctx.state.fileChangeListeners.add(listener);
 
     const ws = await connectClient(port);
+    ws.send(JSON.stringify({ type: 'REGISTER', payload: {} }));
     ws.send(
       JSON.stringify({
         type: 'WORKTREE_BRANCH_CHANGED_EVENT',

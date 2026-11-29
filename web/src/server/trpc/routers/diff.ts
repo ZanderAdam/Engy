@@ -17,6 +17,7 @@ import {
 import { getDb } from '../../db/client';
 import { workspaces } from '../../db/schema';
 import { resolveReviewScope } from '../../review/review-scope';
+import { assertWithinAllowedRoots } from '../../lib/path-security';
 import type { GitWorktreeEntry } from '@engy/common';
 
 type WorktreeLocation = 'local' | { coderWorkspace: string };
@@ -39,16 +40,39 @@ const worktreeInput = z.object({
   coderWorkspace: z.string().optional(),
 });
 
+/**
+ * Resolve the directory a git op should run in, refusing anything outside the
+ * registered workspace roots.
+ *
+ * `repoDir`/`worktreePath` are caller-supplied absolute paths. Without this the
+ * router would run `git log`/`git show`/`git status` against any repository
+ * readable by the daemon's user — `file.ts` and `dir.ts` have always contained
+ * their path inputs, and this router was simply missed.
+ *
+ * A `coderWorkspace` request is exempt because the path names a location on the
+ * remote Coder workspace, not this filesystem, so local roots do not describe
+ * it.
+ *
+ * TODO(security): the Coder branch is consequently unconstrained — neither
+ * `coderWorkspace` nor the path is checked against the workspace's own
+ * `coderConfig`. See "N13" in docs/projects/initial/security-audit-2026-07-26.md.
+ */
+function resolveGitDir(input: z.infer<typeof worktreeInput>): string {
+  const dir = input.worktreePath ?? input.repoDir;
+  if (!input.coderWorkspace) assertWithinAllowedRoots(dir);
+  return dir;
+}
+
 export const diffRouter = router({
   getStatus: publicProcedure.input(worktreeInput).query(async ({ input, ctx }) => {
-    const dir = input.worktreePath ?? input.repoDir;
+    const dir = resolveGitDir(input);
     return dispatchGitStatus(dir, ctx.state, input.coderWorkspace);
   }),
 
   getLog: publicProcedure
     .input(worktreeInput.extend({ maxCount: z.number().min(1).max(200).optional() }))
     .query(async ({ input, ctx }) => {
-      const dir = input.worktreePath ?? input.repoDir;
+      const dir = resolveGitDir(input);
       return dispatchGitLog(dir, ctx.state, input.maxCount, input.coderWorkspace);
     }),
 
@@ -67,7 +91,7 @@ export const diffRouter = router({
       }),
     )
     .query(async ({ input, ctx }) => {
-      const dir = input.worktreePath ?? input.repoDir;
+      const dir = resolveGitDir(input);
       return dispatchGitPatch(
         dir,
         input.filePath,
@@ -81,7 +105,7 @@ export const diffRouter = router({
   getCommitDiff: publicProcedure
     .input(worktreeInput.extend({ commitHash: z.string().min(1) }))
     .query(async ({ input, ctx }) => {
-      const dir = input.worktreePath ?? input.repoDir;
+      const dir = resolveGitDir(input);
       return dispatchGitShow(dir, input.commitHash, ctx.state, input.coderWorkspace);
     }),
 
@@ -93,7 +117,7 @@ export const diffRouter = router({
       }),
     )
     .query(async ({ input, ctx }) => {
-      const dir = input.worktreePath ?? input.repoDir;
+      const dir = resolveGitDir(input);
       try {
         const { files, mergeBase, head } = await dispatchGitBranchFiles(
           dir,
@@ -114,7 +138,7 @@ export const diffRouter = router({
   fetchBase: publicProcedure
     .input(worktreeInput.extend({ base: z.string().min(1) }))
     .mutation(async ({ input, ctx }) => {
-      const dir = input.worktreePath ?? input.repoDir;
+      const dir = resolveGitDir(input);
       return dispatchGitFetch(dir, input.base, ctx.state, input.coderWorkspace);
     }),
 
@@ -125,7 +149,7 @@ export const diffRouter = router({
   getBranch: publicProcedure
     .input(worktreeInput.extend({ forComments: z.boolean().optional() }))
     .query(async ({ input, ctx }) => {
-      const dir = input.worktreePath ?? input.repoDir;
+      const dir = resolveGitDir(input);
       const reviewScope = input.forComments ? resolveReviewScope(getDb(), dir) : null;
       if (reviewScope) return { branch: reviewScope.branch, repoRoot: reviewScope.repoDir };
       try {
@@ -140,7 +164,7 @@ export const diffRouter = router({
     }),
 
   getDefaultBase: publicProcedure.input(worktreeInput).query(async ({ input, ctx }) => {
-    const dir = input.worktreePath ?? input.repoDir;
+    const dir = resolveGitDir(input);
     return dispatchGitDefaultBase(dir, ctx.state, input.coderWorkspace);
   }),
 
@@ -167,6 +191,11 @@ export const diffRouter = router({
           : null;
 
       const results: TaggedWorktreeEntry[] = [];
+
+      // Same containment as resolveGitDir — the local branch below runs against
+      // this filesystem. The Coder branch further down builds its path from the
+      // workspace's own coderConfig, not from caller input.
+      assertWithinAllowedRoots(input.repoDir);
 
       let localError: unknown;
       try {

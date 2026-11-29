@@ -23,6 +23,7 @@ export function normalizeVirtualPath(raw: string): string {
   if (!raw) return '/';
   try {
     const url = new URL(raw, 'http://_');
+    url.searchParams.delete('token');
     const pathname = url.pathname || '/';
     const search = url.search || '';
     return `${pathname}${search}`;
@@ -310,7 +311,11 @@ export function loadPersisted(): PersistedTabsV1 | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as PersistedTabsV1;
     if (!Array.isArray(parsed.tabs)) return null;
-    return parsed;
+    const tabs = parsed.tabs.map((tab) => ({
+      ...tab,
+      virtualPath: normalizeVirtualPath(tab.virtualPath),
+    }));
+    return { ...parsed, tabs };
   } catch {
     return null;
   }

@@ -73,13 +73,14 @@ export function useThemeFlavor() {
   return useContext(ThemeFlavorContext);
 }
 
-export function ThemeProvider({ children }: { children: ReactNode }) {
+export function ThemeProvider({ children, nonce }: { children: ReactNode; nonce?: string }) {
   return (
     <NextThemesProvider
       attribute="class"
       defaultTheme="dark"
       enableSystem={false}
       disableTransitionOnChange
+      nonce={nonce}
     >
       <ThemeFlavorProvider>{children}</ThemeFlavorProvider>
     </NextThemesProvider>

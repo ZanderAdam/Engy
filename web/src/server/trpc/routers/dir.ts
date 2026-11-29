@@ -8,6 +8,9 @@ import { dispatchFileSearch } from '../../ws/server';
 import { updateAndEmbed } from '../../search/indexer';
 import { isImagePath, isTextPath } from '@/lib/file-types';
 import { readImageAsDataUri } from '../../files/image';
+import { getAllowedRoots, assertWithinAllowedRoots } from '../../lib/path-security';
+
+const MAX_SEARCH_DIRS = 100;
 
 const MAX_DEPTH = 5;
 const MAX_TEXT_BYTES = 2_000_000;
@@ -135,6 +138,7 @@ export const dirRouter = router({
   home: publicProcedure.query(() => ({ path: os.homedir() })),
 
   listFiles: publicProcedure.input(z.object({ dirPath: z.string().min(1) })).query(({ input }) => {
+    assertWithinAllowedRoots(input.dirPath);
     if (!fs.existsSync(input.dirPath)) {
       throw new TRPCError({ code: 'NOT_FOUND', message: `Directory not found: ${input.dirPath}` });
     }
@@ -150,6 +154,7 @@ export const dirRouter = router({
   }),
 
   list: publicProcedure.input(z.object({ dirPath: z.string().min(1) })).query(({ input }) => {
+    assertWithinAllowedRoots(input.dirPath);
     if (!fs.existsSync(input.dirPath)) {
       throw new TRPCError({ code: 'NOT_FOUND', message: `Directory not found: ${input.dirPath}` });
     }
@@ -163,6 +168,7 @@ export const dirRouter = router({
   read: publicProcedure
     .input(z.object({ dirPath: z.string().min(1), filePath: z.string().min(1) }))
     .query(({ input }) => {
+      assertWithinAllowedRoots(input.dirPath);
       if (!isTextPath(input.filePath)) {
         throw new TRPCError({ code: 'BAD_REQUEST', message: `File is not a readable text file` });
       }
@@ -185,6 +191,7 @@ export const dirRouter = router({
   readImage: publicProcedure
     .input(z.object({ dirPath: z.string().min(1), filePath: z.string().min(1) }))
     .query(({ input }) => {
+      assertWithinAllowedRoots(input.dirPath);
       if (!isImagePath(input.filePath)) {
         throw new TRPCError({
           code: 'BAD_REQUEST',
@@ -210,12 +217,13 @@ export const dirRouter = router({
       z.object({
         dirPath: z.string().min(1),
         filePath: z.string().min(1),
-        content: z.string(),
+        content: z.string().max(10_000_000), // 10 MB cap, matches file.write
         workspaceSlug: z.string().optional(),
         createOnly: z.boolean().optional(),
       }),
     )
     .mutation(async ({ input }) => {
+      assertWithinAllowedRoots(input.dirPath);
       if (!isTextPath(input.filePath)) {
         throw new TRPCError({ code: 'BAD_REQUEST', message: `File is not a writable text file` });
       }
@@ -246,6 +254,7 @@ export const dirRouter = router({
   mkdir: publicProcedure
     .input(z.object({ dirPath: z.string().min(1), subDir: z.string().min(1) }))
     .mutation(({ input }) => {
+      assertWithinAllowedRoots(input.dirPath);
       const resolved = validatePath(input.dirPath, input.subDir);
       fs.mkdirSync(resolved, { recursive: true });
       return { success: true };
@@ -260,6 +269,7 @@ export const dirRouter = router({
       }),
     )
     .mutation(async ({ input }) => {
+      assertWithinAllowedRoots(input.dirPath);
       const resolved = validatePath(input.dirPath, input.filePath);
       if (!fs.existsSync(resolved)) {
         throw new TRPCError({ code: 'NOT_FOUND', message: `File not found: ${input.filePath}` });
@@ -280,6 +290,7 @@ export const dirRouter = router({
   deleteDir: publicProcedure
     .input(z.object({ dirPath: z.string().min(1), subDir: z.string().min(1) }))
     .mutation(({ input }) => {
+      assertWithinAllowedRoots(input.dirPath);
       const resolved = validatePath(input.dirPath, input.subDir);
       if (resolved === path.resolve(input.dirPath)) {
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'Cannot delete root directory' });
@@ -304,6 +315,7 @@ export const dirRouter = router({
       }),
     )
     .mutation(({ input }) => {
+      assertWithinAllowedRoots(input.dirPath);
       const resolvedOld = validatePath(input.dirPath, input.oldPath);
       const resolvedNew = validatePath(input.dirPath, input.newPath);
       if (!fs.existsSync(resolvedOld)) {
@@ -329,6 +341,7 @@ export const dirRouter = router({
       }),
     )
     .mutation(({ input }) => {
+      assertWithinAllowedRoots(input.dirPath);
       const resolvedOld = validatePath(input.dirPath, input.oldSubDir);
       const resolvedNew = validatePath(input.dirPath, input.newSubDir);
       if (!fs.existsSync(resolvedOld)) {
@@ -358,12 +371,16 @@ export const dirRouter = router({
   searchRepoFiles: publicProcedure
     .input(
       z.object({
-        dirs: z.array(z.string().min(1)).min(1),
+        dirs: z.array(z.string().min(1)).min(1).max(MAX_SEARCH_DIRS),
         query: z.string(),
         limit: z.number().min(1).max(50).default(20),
       }),
     )
     .query(async ({ input, ctx }) => {
+      const roots = getAllowedRoots();
+      for (const dir of input.dirs) {
+        assertWithinAllowedRoots(dir, roots);
+      }
       const results = await dispatchFileSearch(input.dirs, input.query, input.limit, ctx.state);
       return { results };
     }),

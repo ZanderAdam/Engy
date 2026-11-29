@@ -31,12 +31,18 @@ Use `this.sendToServer?.(JSON.stringify({...}))` — no helper today, but if you
 
 - Local shell: `spawnLocal` via `node-pty`.
 - Every mode passes the spawn `command` to the shell as an argument (`runThenShell`). Never write it into the PTY: a shell startup prompt (oh-my-zsh's update `[Y/n]`) reads the typed bytes and the command loses its first character.
-- Devcontainer: `spawnInContainer` shells out via `devcontainer exec --workspace-folder <folder>`.
+- Devcontainer: `spawnInContainer` shells out via `devcontainer exec --workspace-folder <folder> --config <devcontainerConfigPath(folder)>`, the same config path `ContainerManager.up()` used.
 - Coder workspace: `spawnInCoder` uses `coder ssh --no-wait` with optional reverse port (`-R`) for server callback.
 
 Every mode sets `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1` (PTY env locally, `--remote-env`/`-e` for devcontainer/coder) so CLAUDE.md, rules, and skills from `--add-dir` dirs — notably the project docs dir — load into agent context. Mirrored in the runner's `agent-spawner.ts`.
 
-**Security**: the permission-bypass guard (`DANGEROUS_FLAG_RE`) runs at the top of `spawn()` for **every** mode, gated on `!isIsolated` where `isIsolated = !!containerWorkspaceFolder || !!opts.coderWorkspace`. It blocks Claude Code's `--dangerously-skip-permissions` and Codex's `--dangerously-bypass-approvals-and-sandbox` on host; devcontainer and coder are considered isolated and pass. Any new spawn mode must either set one of those isolation flags or stay blocked; any new agent CLI's bypass flag must be added to the regex.
+In token mode the server sends a per-session `agentToken` in the `spawn` frame (also on respawn), and every mode sets `ENGY_MCP_TOKEN` to it the same way. It is not the master token: it opens only that session's `/mcp/<id>` and `/hooks/<id>`. The daemon's own `/ws` and `/ws/terminal-relay` sockets use the daemon secret handshake, not a token. The daemon strips `ENGY_AUTH_TOKEN` and `ENGY_DAEMON_SECRET` from the session env. Stripping does not scope host sessions: a host shell runs as the same user and can read `ENGY_DIR/auth-token`. Only container and coder sessions are limited to the agent token. The Engy plugin's `.mcp.json`, its hook mod and Codex's `env_http_headers` read `ENGY_MCP_TOKEN`. Never put the token in the spawn `command`: the server stores the command with the session and `manager.ts` logs it. For devcontainer and coder the token is still in the local `devcontainer`/`coder` argv.
+
+The `spawn` frame also carries `mcpUrl` and `hookUrl` (the session's own `/mcp/<id>` and `/hooks/<id>`). Every mode sets them as `ENGY_MCP_URL` and `ENGY_HOOK_URL`, so a plain shell or a hand-run `claude` in an Engy terminal connects to its session; without them the plugin's `.mcp.json` falls back to plain `/mcp`, which needs the master token.
+
+`spawn()` refuses a `coderWorkspace` that `assertCoderWorkspaceName` (`../container/coder-manager.ts`) rejects, because `coder` reads a value that starts with `-` as its own flag (`--header-command=<cmd>` runs a command on the host).
+
+**Security**: the permission-bypass guard (`DANGEROUS_FLAG_RE`) runs at the top of `spawn()` for **every** mode, gated on `!isIsolated` where `isIsolated = !!containerWorkspaceFolder || !!opts.coderWorkspace`. It blocks Claude Code's `--dangerously-skip-permissions` and Codex's `--dangerously-bypass-approvals-and-sandbox` on host; devcontainer and coder are considered isolated and pass. Any new spawn mode must either set one of those isolation flags or stay blocked; any new agent CLI's bypass flag must be added to the regex. The regex is not a complete policy: it does not catch `--permission-mode bypassPermissions`, Codex `--sandbox danger-full-access` / `--ask-for-approval never`, or `--yolo`, and the UI offers the first two on host as agent modes.
 
 ## Screen mirror (replay source)
 

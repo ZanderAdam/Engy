@@ -12,6 +12,7 @@ import {
   type ActivitySnapshot,
   type ProjectActivityCounts,
 } from './project-activity-store';
+import { authFetch } from '@/lib/client-auth';
 
 export function useProjectActivity(
   workspaceSlug: string | undefined,
@@ -26,7 +27,7 @@ export function useProjectActivity(
 }
 
 function seedFromSnapshot(): void {
-  fetch('/api/terminal/activity')
+  authFetch('/api/terminal/activity')
     .then((r) => (r.ok ? r.json() : { sessions: [] }))
     .then((d: { sessions?: ActivitySnapshot[] }) => {
       seed(d.sessions ?? []);

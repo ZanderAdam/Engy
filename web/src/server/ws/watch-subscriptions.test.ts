@@ -56,10 +56,7 @@ describe('watch-subscriptions', () => {
 
       ctx.db.insert(workspaces).values({ name: 'WS', slug: 'ws', docsDir }).run();
 
-      state.watchSubscriptions.set(
-        ws1,
-        new Map([['ws', new Set([`${docsDir}/a.md`])]]),
-      );
+      state.watchSubscriptions.set(ws1, new Map([['ws', new Set([`${docsDir}/a.md`])]]));
       state.watchSubscriptions.set(
         ws2,
         new Map([['ws', new Set([`${docsDir}/b.md`, `${docsDir}/a.md`])]]),
@@ -103,11 +100,7 @@ describe('watch-subscriptions', () => {
       );
 
       const union = computeWatchUnion(state);
-      expect(union[0].paths).toEqual([
-        `${docsDir}/a.md`,
-        `${docsDir}/m.md`,
-        `${docsDir}/z.md`,
-      ]);
+      expect(union[0].paths).toEqual([`${docsDir}/a.md`, `${docsDir}/m.md`, `${docsDir}/z.md`]);
     });
   });
 
@@ -221,7 +214,7 @@ describe('watch-subscriptions', () => {
 
     it('should recompute the union after socket drop (schedules sync)', () => {
       const ws = makeFakeSocket();
-      state.watchSubscriptions.set(ws, new Map([['ws', new Set(['/some/path'])]]) );
+      state.watchSubscriptions.set(ws, new Map([['ws', new Set(['/some/path'])]]));
 
       dropWatchSocket(state, ws);
 
@@ -236,10 +229,7 @@ describe('watch-subscriptions', () => {
       const docsDir = ctx.tmpDir;
       ctx.db.insert(workspaces).values({ name: 'WS', slug: 'ws', docsDir }).run();
 
-      state.watchSubscriptions.set(
-        ws,
-        new Map([['ws', new Set([`${docsDir}/file.md`])]]),
-      );
+      state.watchSubscriptions.set(ws, new Map([['ws', new Set([`${docsDir}/file.md`])]]));
 
       sendWatchPathsSync(state);
       expect(state.lastSentWatchPaths).toBeNull();

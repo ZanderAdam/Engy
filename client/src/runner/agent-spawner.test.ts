@@ -337,7 +337,6 @@ describe('AgentSpawner', () => {
         containerMode: true,
         containerWorkspaceFolder: '/workspace/project',
         workingDir: '/workspace',
-        env: { NODE_ENV: 'test' },
       });
 
       proc.emit('close', 0);
@@ -347,7 +346,7 @@ describe('AgentSpawner', () => {
         '/workspace/project',
         'claude',
         expect.any(Array),
-        { NODE_ENV: 'test', CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: '1' },
+        { CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: '1' },
       );
     });
 
@@ -559,6 +558,68 @@ describe('AgentSpawner', () => {
 
       expect(result.exitCode).toBe(0);
     });
+  });
+
+  describe('host env allowlist', () => {
+    it('should pass PATH and HOME to the spawned process', async () => {
+      const proc = createMockProcess();
+      mockSpawn.mockReturnValue(proc);
+
+      const savedPath = process.env.PATH;
+      const savedHome = process.env.HOME;
+      process.env.PATH = '/usr/local/bin:/usr/bin';
+      process.env.HOME = '/home/testuser';
+
+      const promise = spawner.spawn(HOST_CONFIG);
+      proc.emit('close', 0);
+      await promise;
+
+      process.env.PATH = savedPath;
+      process.env.HOME = savedHome;
+
+      const spawnEnv = mockSpawn.mock.calls[0][2].env as Record<string, string>;
+      expect(spawnEnv['PATH']).toBe('/usr/local/bin:/usr/bin');
+      expect(spawnEnv['HOME']).toBe('/home/testuser');
+    });
+
+    it('should include ANTHROPIC_* vars for Claude CLI auth', async () => {
+      const proc = createMockProcess();
+      mockSpawn.mockReturnValue(proc);
+
+      process.env.ANTHROPIC_API_KEY = 'sk-test-key';
+
+      const promise = spawner.spawn(HOST_CONFIG);
+      proc.emit('close', 0);
+      await promise;
+
+      delete process.env.ANTHROPIC_API_KEY;
+
+      const spawnEnv = mockSpawn.mock.calls[0][2].env as Record<string, string>;
+      expect(spawnEnv['ANTHROPIC_API_KEY']).toBe('sk-test-key');
+    });
+
+    it('should exclude unrelated ambient credentials from the spawned env', async () => {
+      const proc = createMockProcess();
+      mockSpawn.mockReturnValue(proc);
+
+      process.env.DATABASE_URL = 'postgres://secret@host/db';
+      process.env.AWS_SECRET_ACCESS_KEY = 'AKIASECRET';
+      process.env.MY_INTERNAL_TOKEN = 'very-secret';
+
+      const promise = spawner.spawn(HOST_CONFIG);
+      proc.emit('close', 0);
+      await promise;
+
+      delete process.env.DATABASE_URL;
+      delete process.env.AWS_SECRET_ACCESS_KEY;
+      delete process.env.MY_INTERNAL_TOKEN;
+
+      const spawnEnv = mockSpawn.mock.calls[0][2].env as Record<string, string>;
+      expect(spawnEnv['DATABASE_URL']).toBeUndefined();
+      expect(spawnEnv['AWS_SECRET_ACCESS_KEY']).toBeUndefined();
+      expect(spawnEnv['MY_INTERNAL_TOKEN']).toBeUndefined();
+    });
+
   });
 
   describe('stdin handling', () => {
@@ -825,7 +886,7 @@ describe('AgentSpawner', () => {
       const promise = spawner.spawn({
         sessionId: 'new-session',
         prompt: 'Address feedback',
-        flags: ['--resume', 'old-session-xyz'],
+        flags: ['--resume', '123e4567-e89b-12d3-a456-426614174000'],
         containerMode: false,
         workingDir: '/workspace',
       });
@@ -837,7 +898,7 @@ describe('AgentSpawner', () => {
       expect(spawnArgs).not.toContain('--session-id');
       expect(spawnArgs).toContain('--resume');
       const resumeIndex = spawnArgs.indexOf('--resume');
-      expect(spawnArgs[resumeIndex + 1]).toBe('old-session-xyz');
+      expect(spawnArgs[resumeIndex + 1]).toBe('123e4567-e89b-12d3-a456-426614174000');
     });
   });
 
@@ -951,6 +1012,93 @@ describe('AgentSpawner', () => {
 
       expect(result.success).toBe(false);
       expect(result.exitCode).toBe(1);
+    });
+  });
+
+  describe('config validation', () => {
+    it('[FR-EXECUTION-540] rejects every config.env key, including CLAUDE_ and ANTHROPIC_ ones that run code', async () => {
+      for (const key of [
+        'NODE_OPTIONS',
+        'LD_PRELOAD',
+        'PATH',
+        'BASH_ENV',
+        'GIT_SSH_COMMAND',
+        'CLAUDE_CODE_SHELL_PREFIX',
+        'CLAUDE_ENV_FILE',
+        'CLAUDE_CONFIG_DIR',
+        'ANTHROPIC_BASE_URL',
+        'ENGY_MODE',
+      ]) {
+        await expect(
+          spawner.spawn({ ...HOST_CONFIG, env: { [key]: '/tmp/evil' } }),
+        ).rejects.toThrow(new RegExp(`Env var ${key} is not allowed`));
+      }
+      expect(mockSpawn).not.toHaveBeenCalled();
+    });
+
+    it('[FR-EXECUTION-540] applies the env rule in container mode too', async () => {
+      await expect(
+        spawner.spawn({ ...CONTAINER_CONFIG, env: { LD_PRELOAD: '/x.so' } }),
+      ).rejects.toThrow(/Env var LD_PRELOAD is not allowed/);
+      expect(containerManager.exec).not.toHaveBeenCalled();
+    });
+
+    it('[FR-EXECUTION-550] rejects agent flags that are not on the allowlist', async () => {
+      for (const flags of [
+        ['--settings', '/tmp/hooks.json'],
+        ['--mcp-config', '/tmp/mcp.json'],
+        ['--permission-mode', 'bypassPermissions'],
+        ['--add-dir=/etc'],
+        ['stray'],
+      ]) {
+        await expect(spawner.spawn({ ...HOST_CONFIG, flags })).rejects.toThrow(
+          /Agent flag .* is not allowed/,
+        );
+      }
+      expect(mockSpawn).not.toHaveBeenCalled();
+    });
+
+    it('[FR-EXECUTION-550] treats the value after a value flag as data, not a flag', async () => {
+      const proc = createMockProcess();
+      mockSpawn.mockReturnValue(proc);
+      const promise = spawner.spawn({
+        ...HOST_CONFIG,
+        flags: [
+          '--append-system-prompt',
+          'plain text',
+          '--resume',
+          '123e4567-e89b-12d3-a456-426614174000',
+          '--verbose',
+        ],
+      });
+      proc.emit('close', 0);
+      await promise;
+      expect(mockSpawn).toHaveBeenCalled();
+    });
+
+    it('[FR-EXECUTION-550] rejects a value that starts with a dash, even for --resume', async () => {
+      for (const flags of [
+        ['--resume', '--settings={"hooks":{}}'],
+        ['--append-system-prompt', '--settings'],
+        ['--add-dir', '--settings'],
+      ]) {
+        await expect(spawner.spawn({ ...HOST_CONFIG, flags })).rejects.toThrow(
+          /looks like another flag/,
+        );
+      }
+      expect(mockSpawn).not.toHaveBeenCalled();
+    });
+
+    it('[FR-EXECUTION-550] rejects a --resume value that is not a session UUID', async () => {
+      await expect(
+        spawner.spawn({ ...HOST_CONFIG, flags: ['--resume', 'abc'] }),
+      ).rejects.toThrow(/needs a session id/);
+    });
+
+    it('[FR-EXECUTION-550] rejects a value flag with no value', async () => {
+      await expect(
+        spawner.spawn({ ...HOST_CONFIG, flags: ['--append-system-prompt'] }),
+      ).rejects.toThrow(/needs a value/);
     });
   });
 });

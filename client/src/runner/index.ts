@@ -2,7 +2,6 @@ import { randomBytes } from 'node:crypto';
 import { join, basename, posix as pathPosix } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { simpleGit } from 'simple-git';
 import type {
   ClientToServerMessage,
   ExecutionStatusEventMessage,
@@ -11,6 +10,7 @@ import type {
 } from '@engy/common';
 import type { SpawnConfig, SpawnResult } from './agent-spawner.js';
 import { shellQuote } from '../container/coder-manager.js';
+import { safeSimpleGit } from '../git/index.js';
 
 export type { SpawnConfig, SpawnResult };
 
@@ -138,7 +138,7 @@ export class Runner {
       const branchName = `engy/session-${shortId}`;
       worktreePath = join(config.repoPath, WORKTREE_DIR, `engy-session-${shortId}`);
       console.log(`[runner] Creating worktree: ${worktreePath} branch=${branchName}`);
-      const git = simpleGit(config.repoPath);
+      const git = safeSimpleGit(config.repoPath);
       await git.raw(['worktree', 'add', worktreePath, '-b', branchName, 'main']);
       console.log(`[runner] Worktree created`);
     }

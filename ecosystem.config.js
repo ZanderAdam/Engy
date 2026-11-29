@@ -7,13 +7,15 @@
 //
 // Env contract mirrors `.env.example`:
 //   PORT             web listen port (default 3000)
-//   ENGY_SERVER_URL  client → web URL (default http://localhost:<PORT>)
+//   ENGY_SERVER_URL  client → web URL (default derived from ENGY_BIND_HOST + PORT)
 //   ENGY_DIR         data directory (default ~/.engy, resolved by each process)
 //   ENGY_GITHUB_TOKEN  GitHub token, engy-web only
 const path = require('node:path');
+const { daemonHost } = require('./scripts/daemon-host.cjs');
 
 const PORT = process.env.PORT || '3000';
-const ENGY_SERVER_URL = process.env.ENGY_SERVER_URL || `http://localhost:${PORT}`;
+const ENGY_SERVER_URL =
+  process.env.ENGY_SERVER_URL || `http://${daemonHost(process.env.ENGY_BIND_HOST)}:${PORT}`;
 
 // Forward ENGY_DIR only when set, so PM2 never injects the literal string
 // "undefined" (which would defeat each process's own default resolution).

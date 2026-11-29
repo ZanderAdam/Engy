@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
+import { resolveEngyDir } from './engy-dir.js';
 import { WsClient } from './ws/client.js';
 import { SpecWatcher } from './watcher.js';
 import { BranchWatcher } from './git/branch-watch.js';
@@ -9,7 +9,7 @@ import { TerminalManager } from './terminal/manager.js';
 import { SessionManager } from './terminal/session-manager.js';
 
 const SERVER_URL = process.env.ENGY_SERVER_URL ?? 'http://localhost:3000';
-const ENGY_DIR = process.env.ENGY_DIR ?? path.join(os.homedir(), '.engy');
+const ENGY_DIR = resolveEngyDir();
 const PID_FILE = path.join(ENGY_DIR, 'daemon.pid');
 
 function isProcessRunning(pid: number): boolean {

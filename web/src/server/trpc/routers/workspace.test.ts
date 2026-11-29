@@ -182,6 +182,35 @@ describe('workspace router', () => {
       expect(parsed.name).toBe('YAML Check');
       expect(parsed.slug).toBe('yaml-check');
     });
+
+    it('[SEC-M1] should reject invalid package names in containerConfig.extraPackages', async () => {
+      await expect(
+        caller.workspace.create({
+          name: 'Pkg Injection',
+          containerConfig: { extraPackages: ['valid-pkg', 'bad\nRUN evil'] },
+        }),
+      ).rejects.toThrow('Debian naming rules');
+    });
+
+    it('[SEC-M2] should reject malicious domains in containerConfig.allowedDomains', async () => {
+      await expect(
+        caller.workspace.create({
+          name: 'Domain Injection',
+          containerConfig: { allowedDomains: ['$(id>/tmp/x)'] },
+        }),
+      ).rejects.toThrow('valid hostname');
+    });
+
+    it('should accept valid containerConfig package names and domains', async () => {
+      const ws = await caller.workspace.create({
+        name: 'Valid Container Config',
+        containerConfig: {
+          extraPackages: ['python3-dev', 'libssl-dev', 'man-db'],
+          allowedDomains: ['api.example.com', 'pkg.myservice.io'],
+        },
+      });
+      expect(ws.containerConfig).toBeDefined();
+    });
   });
 
   describe('create with docsDir', () => {

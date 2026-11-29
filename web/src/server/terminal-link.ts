@@ -5,6 +5,14 @@ export function deriveMcpOrigin(callerCommand: string | undefined): string {
   return match ? match[1] : `http://localhost:${process.env.PORT ?? '3000'}`;
 }
 
+export function sessionAgentUrls(
+  sessionId: string,
+  command: string | undefined,
+): { mcpUrl: string; hookUrl: string } {
+  const origin = deriveMcpOrigin(command);
+  return { mcpUrl: `${origin}/mcp/${sessionId}`, hookUrl: `${origin}/hooks/${sessionId}` };
+}
+
 export function terminalLink(origin: string, sessionId: string): string {
   return `${origin}/t/${encodeURIComponent(sessionId)}`;
 }

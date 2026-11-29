@@ -92,6 +92,22 @@ export function listWorkerDispatches(
     .map(rowToEntry);
 }
 
+export function hasDispatchFromTo(originSessionId: string, workerSessionId: string): boolean {
+  return (
+    getDb()
+      .select({ id: dispatches.correlationId })
+      .from(dispatches)
+      .where(
+        and(
+          eq(dispatches.originSessionId, originSessionId),
+          eq(dispatches.workerSessionId, workerSessionId),
+        ),
+      )
+      .limit(1)
+      .get() !== undefined
+  );
+}
+
 export function hasQueuedDispatch(workerSessionId: string): boolean {
   return (
     getDb()

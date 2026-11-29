@@ -8,7 +8,7 @@ order: 8
 Container management provides two backend implementations — `ContainerManager`
 (local Docker via the `devcontainer` CLI) and `CoderManager` (remote Coder
 cloud workspaces via the `coder` CLI) — plus a pure config-generation layer
-that scaffolds the `.devcontainer` directory for a workspace. All three live
+that generates a workspace's devcontainer config into `<ENGY_DIR>/.devcontainers/<hash>/`. All three live
 under `client/src/container/`.
 
 The daemon receives `CONTAINER_UP/DOWN/STATUS_*` and
@@ -75,10 +75,10 @@ otherwise.
 
 ## Config generator (`client/src/container/config-generator.ts`)
 
-`generateDevcontainerConfig(options)` is the entry point: it checks for an
-existing `.devcontainer` directory via `fs.access` and returns immediately if
-found (idempotent). Otherwise it creates the directory and writes three files:
-`devcontainer.json`, `Dockerfile`, and `init-firewall.sh`.
+`generateDevcontainerConfig(options)` is the entry point: on every call it
+writes three files, `devcontainer.json`, `Dockerfile` and `init-firewall.sh`,
+into the daemon-owned `devcontainerConfigDir()` under `ENGY_DIR`, outside every
+bind mount. `ContainerManager` passes that config with `--config`.
 
 `devcontainerJsonContent({ docsDir, repos, containerConfig })` produces the
 JSON object. Repo bind-mounts are deduplicated and any repo path equal to or
@@ -117,9 +117,9 @@ self-test after applying rules and fails if `example.com` is reachable or
 A Claude terminal gets its Engy MCP server and session hooks from the `engy`
 plugin (see terminal-relay), not from spawn flags, so the plugin must load
 wherever Claude runs. A devcontainer uses the host's installed plugins through
-the plugins mount above. `generateDevcontainerConfig()` never rewrites an
-existing `.devcontainer` directory, so one scaffolded before that mount needs
-deleting to pick it up. A Coder workspace does not share the host's
+the plugins mount above. The config is rewritten on every
+generate, so a container started from an older `<docsDir>/.devcontainer` must
+be stopped and started again to pick it up. A Coder workspace does not share the host's
 `~/.claude`: the `engy` plugin (Claude Code 2.1.287 or later) must be installed
 in the workspace itself and kept at the server's Engy version. Without it the
 terminal starts with no Engy tools and no hooks, and nothing reports it.
@@ -138,11 +138,16 @@ terminal starts with no Engy tools and no hooks, and nothing reports it.
 | FR-CONTAINER-080 | WHEN `CoderManager.up()` is called and `coder start` exits with a non-zero code, the system SHALL reject with `"coder start failed (exit N): <first 500 chars of stderr>"`. |
 | FR-CONTAINER-090 | WHEN `CoderManager.exec()` is called, the system SHALL shell-quote every command and argument by wrapping them in single quotes with `'\''` for embedded single quotes, preserving a leading `~/` outside the quotes; WHERE `serverPort` is provided, the system SHALL prepend a `-R <port>:localhost:<port>` reverse-forwarding flag to the `coder ssh` arguments; WHERE `env` is provided, the system SHALL inject each entry as a `-e KEY=VAL` flag after any port-forwarding flag and before the workspace name. |
 | FR-CONTAINER-100 | WHEN `CoderManager.status()` is called, the system SHALL run `coder show <workspace> --output json` and return `{ running: true }` if any agent under `latest_build.resources[*].agents` has `status === "connected"`, or `{ running: false }` on any other outcome including parse and exec errors. |
-| FR-CONTAINER-110 | WHEN `generateDevcontainerConfig()` is called and the `.devcontainer` directory already exists, the system SHALL return immediately without writing any files. |
+| FR-CONTAINER-110 | WHEN `generateDevcontainerConfig()` is called, the system SHALL write `devcontainer.json`, `Dockerfile` and `init-firewall.sh` again, replacing any earlier copy. |
 | FR-CONTAINER-120 | WHEN `devcontainerJsonContent()` is called, the system SHALL exclude from bind-mounts any repo path equal to or under `docsDir` and SHALL deduplicate the remaining repo paths so each appears at most once. |
 | FR-CONTAINER-130 | WHEN `devcontainerJsonContent()` is called with `containerConfig.envVars`, the system SHALL rewrite `http(s)://localhost:<port>` values to `host.docker.internal:<port>` and SHALL merge the rewritten vars on top of the default container environment. |
 | FR-CONTAINER-140 | WHEN `firewallScriptContent()` is called with `hostPorts`, the system SHALL emit an IPv4 `HOST_PORTS` iptables block placed after the host-network ESTABLISHED rule and before the default DROP policies, and SHALL emit per-port IPv6 ACCEPT rules for `host.docker.internal`; WHERE no `hostPorts` are given, both blocks SHALL be omitted while the IPv6 lockdown block is always emitted. |
 | FR-CONTAINER-150 | WHEN `devcontainerJsonContent()` is called, the system SHALL bind-mount the host's `~/.claude/plugins` read-only at the same absolute path, so plugin `installPath`s recorded on the host resolve inside the container. |
+| FR-CONTAINER-310 | WHEN `generateDevcontainerConfig()` runs, the system SHALL write the three files to a daemon-owned directory `<ENGY_DIR>/.devcontainers/<hash of docsDir>/` (outside every container bind mount, never under `docsDir`; the leading dot keeps the name clear of every workspace slug), and SHALL refuse to write when that directory is inside `docsDir` or a mounted repo; WHEN `ContainerManager.up()` or `exec()` runs, the system SHALL pass `--config <that directory>/devcontainer.json` to `devcontainer`. |
+| FR-CONTAINER-320 | WHEN `devcontainerJsonContent()` is called, the system SHALL bind-mount the host `~/.claude` read-only at `/home/node/.claude-host` and SHALL NOT mount it at `/home/node/.claude`; the `postStartCommand` SHALL copy it into the container's own `/home/node/.claude` (excluding `projects`, `todos`, `shell-snapshots`, `statsig`, `debug`, `session-env`, `file-history`, `ide`, `cache`, `paste-cache`, `plugins/cache`, `plugins/marketplaces`) before the firewall starts. |
+| FR-CONTAINER-330 | WHEN `devcontainerJsonContent()` is called with a repo path or `docsDir` that contains a comma, the system SHALL throw an error that names the path. |
+| FR-CONTAINER-340 | WHEN `firewallScriptContent()` is called, the system SHALL NOT emit a rule that allows outbound or inbound TCP port 22 to or from any host; SSH to the GitHub ranges in the `allowed-domains` set stays allowed through the set rule. |
+| FR-CONTAINER-370 | WHEN `devcontainerJsonContent()` is called for a repo or `docsDir` whose `.git` is a directory, the system SHALL add read-only bind mounts for its `.git/config` and `.git/hooks` (those that exist) on top of the read-write mount; WHEN `.git` is a file (a worktree), the system SHALL add none. |
 
 ## Sources
 

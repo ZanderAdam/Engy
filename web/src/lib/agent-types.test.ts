@@ -12,6 +12,7 @@ import {
   resolveAgentSkills,
   toClaudeResumeCommand,
   MCP_SESSION_PLACEHOLDER,
+  withApprovalRequiredModes,
 } from './agent-types';
 
 describe('agent types', () => {
@@ -244,7 +245,9 @@ describe('agent types', () => {
 
     it('should register the Engy MCP server via -c config override when mcpUrl provided', () => {
       expect(buildAgentCommand('codex', { mcpUrl: 'http://localhost:3123/mcp' })).toBe(
-        `codex -c 'mcp_servers.Engy.url="http://localhost:3123/mcp"' --sandbox workspace-write`,
+        `codex -c 'mcp_servers.Engy.url="http://localhost:3123/mcp"'` +
+          ` -c 'mcp_servers.Engy.env_http_headers={"x-engy-token"="ENGY_MCP_TOKEN"}'` +
+          ' --sandbox workspace-write',
       );
     });
 
@@ -253,7 +256,7 @@ describe('agent types', () => {
         mcpUrl: 'http://localhost:3123/mcp',
         agentSettings: { claude: { memoryCapture: true } },
       });
-      expect(cmd).not.toContain('ENGY_');
+      expect(cmd).not.toMatch(/ENGY_[A-Z_]+=/);
     });
 
     it('should use --dangerously-bypass-approvals-and-sandbox instead of the sandbox flag when skip set', () => {
@@ -334,6 +337,30 @@ describe('agent types', () => {
             agentSettings: { codex: { mode: 'read-only' } },
           }),
         ).toBe('codex --sandbox read-only');
+      });
+    });
+
+    describe('approval-required modes', () => {
+      it.each([
+        ['claude', 'bypassPermissions', 'acceptEdits'],
+        ['claude', 'auto', 'acceptEdits'],
+        ['codex', 'full-auto', 'workspace-write'],
+        ['codex', 'danger-full-access', 'workspace-write'],
+        ['claude', 'plan', 'plan'],
+        ['codex', 'read-only', 'read-only'],
+      ])('[FR-MCP-490] should map %s mode %s to %s', (agent, mode, expected) => {
+        const safe = withApprovalRequiredModes({ [agent]: { mode, memoryCapture: true } });
+        expect(safe[agent]).toEqual({ mode: expected, memoryCapture: true });
+      });
+
+      it('[FR-MCP-490] should return an object for null settings', () => {
+        expect(withApprovalRequiredModes(null)).toEqual({});
+      });
+
+      it('[FR-TERMINAL-1470] should limit claude to user settings when asked', () => {
+        expect(buildAgentCommand('claude', { userSettingsOnly: true })).toBe(
+          `claude --permission-mode acceptEdits --setting-sources user --session-id ${MCP_SESSION_PLACEHOLDER}`,
+        );
       });
     });
 

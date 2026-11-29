@@ -32,6 +32,7 @@ async function readEngySession($: EngineInterface): Promise<EngySession> {
 
   const session: EngySession = {
     hookUrl: (await $.env.get('ENGY_HOOK_URL')) ?? null,
+    hookToken: (await $.env.get('ENGY_MCP_TOKEN')) ?? null,
     memoryCapture: (await $.env.get('ENGY_MEMORY_CAPTURE')) === '1',
   };
   latched = session;
@@ -44,14 +45,16 @@ async function readEngySession($: EngineInterface): Promise<EngySession> {
 }
 
 async function postToEngy($: EngineInterface, body: unknown): Promise<string | undefined> {
-  const { hookUrl } = await readEngySession($);
+  const { hookUrl, hookToken } = await readEngySession($);
   if (!hookUrl) return undefined;
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (hookToken) headers['x-engy-token'] = hookToken;
 
   const timeout = new AbortController();
   const request = $.http
     .fetch(hookUrl, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify(body),
     })
     .then(

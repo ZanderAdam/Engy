@@ -28,6 +28,8 @@ All control messages between server and daemon are typed in `@engy/common` as a 
 
 ## Connections
 
+- `/ws` and `/ws/terminal-relay` are daemon sockets. A new socket is not the daemon until `authenticateDaemonSocket` (`../lib/daemon-secret.ts`) finishes the challenge-response with `{ENGY_DIR}/daemon-secret`; until then it cannot `REGISTER`, replace the relay or change `state`. The upgrade gate in `web/server.ts` skips the master token only for these two paths with the `engy-daemon` subprotocol. That upgrade must carry no `Origin` header (`lib/host-gate.ts`): the daemon sends none, a browser always does. A failed handshake terminates the socket; `authenticateDaemonSocket` keeps a permanent `error` listener and caps unauthenticated sockets per endpoint at 4. Browser endpoints never accept the handshake. Pass `{ daemonSecret }` to `createWebSocketServer` / `createTerminalRelayWebSocketServer` in tests and connect with `connectDaemonSocket` (`daemon-handshake-test-helper.ts`).
+- Every `WebSocketServer` sets `maxPayload` (daemon `/ws` 64 MiB, relay 16 MiB, browser terminal and voice 1 MiB, events 64 KiB). Keep it when adding an endpoint.
 - One daemon at a time. `REGISTER` from a second connection replaces the first; `state.daemon = null` on close. Routers must check `state.daemon` (or rely on `dispatchDaemonOp`'s built-in check) before sending.
 - Browser event listeners (`state.fileChangeListeners`) are many; iterate-and-send with `readyState === WebSocket.OPEN` filter. `broadcast.ts` already does this — use it.
 

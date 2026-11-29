@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { mkdtemp, rm, mkdir, access, readFile } from 'node:fs/promises';
+import { mkdtemp, rm, mkdir, access, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
@@ -7,6 +7,7 @@ import {
   dockerfileContent,
   extractHostPorts,
   firewallScriptContent,
+  devcontainerConfigDir,
   generateDevcontainerConfig,
   rewriteLocalhostUrls,
   type ConfigGeneratorOptions,
@@ -20,6 +21,7 @@ describe('config-generator', () => {
   }
 
   afterEach(async () => {
+    delete process.env.ENGY_DIR;
     if (tempDir) {
       await rm(tempDir, { recursive: true, force: true });
     }
@@ -150,18 +152,29 @@ describe('config-generator', () => {
       );
     });
 
-    it('should include ~/.claude bind mount', () => {
-      const options: ConfigGeneratorOptions = {
-        docsDir: '/home/user/docs',
-        repos: [],
-      };
-
-      const json = devcontainerJsonContent(options) as Record<string, unknown>;
+    it('[FR-CONTAINER-320] should mount host ~/.claude read-only outside the container config dir', () => {
+      const json = devcontainerJsonContent({ docsDir: '/home/user/docs', repos: [] }) as Record<string, unknown>;
       const mounts = json.mounts as string[];
 
       expect(mounts).toContain(
-        'source=${localEnv:HOME}/.claude,target=/home/node/.claude,type=bind',
+        'source=${localEnv:HOME}/.claude,target=/home/node/.claude-host,type=bind,readonly',
       );
+      expect(mounts.some((m) => m.endsWith('target=/home/node/.claude,type=bind'))).toBe(false);
+    });
+
+    it('[FR-CONTAINER-320] should copy host Claude config into the writable config dir on start', () => {
+      const json = devcontainerJsonContent({ docsDir: '/home/user/docs', repos: [] }) as Record<string, string>;
+
+      expect(json.postStartCommand).toContain('tar -C /home/node/.claude-host');
+      expect(json.postStartCommand).toContain('--exclude=./projects');
+      expect(json.postStartCommand).toContain('-C /home/node/.claude -xf -');
+      expect(json.postStartCommand).toContain('sudo /usr/local/bin/init-firewall.sh');
+    });
+
+    it('[FR-CONTAINER-330] should refuse a repo path that contains a comma', () => {
+      expect(() =>
+        devcontainerJsonContent({ docsDir: '/home/user/docs', repos: ['/code/a,readonly=false'] }),
+      ).toThrow(/comma/);
     });
 
     it('should include readonly ~/.claude.json bind mount for host Claude config', () => {
@@ -316,9 +329,36 @@ describe('config-generator', () => {
 
       expect(content).toContain('NOPASSWD: /usr/local/bin/init-firewall.sh, /usr/bin/chown');
     });
+
+    it('[SEC-M1] should drop extra packages with names that violate Debian naming rules', () => {
+      const content = dockerfileContent(['python3', 'INJECT\nRUN evil', 'UPPERCASE', '; malicious']);
+
+      expect(content).toContain('python3');
+      expect(content).not.toContain('INJECT');
+      expect(content).not.toContain('RUN evil');
+      expect(content).not.toContain('UPPERCASE');
+      expect(content).not.toContain('malicious');
+    });
+
+    it('[SEC-M1] should accept valid Debian package names including + . - characters', () => {
+      const content = dockerfileContent(['python3-dev', 'libssl-dev', 'g++', 'apt.conf']);
+
+      expect(content).toContain('python3-dev');
+      expect(content).toContain('libssl-dev');
+      expect(content).toContain('g++');
+      expect(content).toContain('apt.conf');
+    });
   });
 
   describe('firewallScriptContent', () => {
+    it('[FR-CONTAINER-340] should not open outbound SSH to arbitrary hosts', () => {
+      const script = firewallScriptContent();
+
+      expect(script).not.toContain('--dport 22');
+      expect(script).not.toContain('--sport 22');
+      expect(script).toContain('(.web + .api + .git)[]');
+    });
+
     it('should include default allowed domains', () => {
       const content = firewallScriptContent();
 
@@ -407,6 +447,25 @@ describe('config-generator', () => {
       );
     });
 
+    it('[SEC-M2] should drop domains that fail hostname validation', () => {
+      const content = firewallScriptContent(['$(id>/tmp/x)', 'valid.example.com', 'bad domain', '`whoami`']);
+
+      expect(content).toContain('valid.example.com');
+      expect(content).not.toContain('$(id>/tmp/x)');
+      expect(content).not.toContain('id>/tmp/x');
+      expect(content).not.toContain('bad domain');
+      expect(content).not.toContain('`whoami`');
+    });
+
+    it('[SEC-M2] should quote domain literals with single quotes to prevent shell expansion', () => {
+      const content = firewallScriptContent(['custom.example.com']);
+
+      expect(content).toContain("'custom.example.com'");
+      // Default domains must also use single quotes
+      expect(content).toContain("'registry.npmjs.org'");
+      expect(content).not.toContain('"registry.npmjs.org"');
+    });
+
     it('[FR-CONTAINER-140] should place the IPv4 HOST_PORTS block between host-network rule and DROP policies', () => {
       const content = firewallScriptContent(undefined, [3000]);
 
@@ -421,48 +480,98 @@ describe('config-generator', () => {
   });
 
   describe('generateDevcontainerConfig', () => {
-    it('should create .devcontainer directory with all files', async () => {
+    it('[FR-CONTAINER-310] should write the config files to the daemon-owned dir, not the docs dir', async () => {
       tempDir = await createTempDir();
+      process.env.ENGY_DIR = join(tempDir, 'engy');
+      const docsDir = join(tempDir, 'docs');
+      await mkdir(docsDir);
 
-      await generateDevcontainerConfig({
-        docsDir: tempDir,
-        repos: ['/some/repo'],
-      });
+      await generateDevcontainerConfig({ docsDir, repos: ['/some/repo'] });
 
-      const devcontainerDir = join(tempDir, '.devcontainer');
-      await expect(access(devcontainerDir)).resolves.toBeUndefined();
-
-      const jsonContent = await readFile(join(devcontainerDir, 'devcontainer.json'), 'utf-8');
-      const parsed = JSON.parse(jsonContent);
+      const dir = devcontainerConfigDir(docsDir);
+      expect(dir.startsWith(join(tempDir, 'engy'))).toBe(true);
+      const parsed = JSON.parse(await readFile(join(dir, 'devcontainer.json'), 'utf-8'));
       expect(parsed.name).toBe('Engy Sandbox');
       expect(parsed.workspaceFolder).toBe('${localWorkspaceFolder}');
-
-      const dockerfile = await readFile(join(devcontainerDir, 'Dockerfile'), 'utf-8');
-      expect(dockerfile).toContain('FROM node:20');
-
-      const firewall = await readFile(join(devcontainerDir, 'init-firewall.sh'), 'utf-8');
-      expect(firewall).toContain('#!/bin/bash');
+      expect(await readFile(join(dir, 'Dockerfile'), 'utf-8')).toContain('FROM node:20');
+      expect(await readFile(join(dir, 'init-firewall.sh'), 'utf-8')).toContain('#!/bin/bash');
+      await expect(access(join(docsDir, '.devcontainer'))).rejects.toThrow();
     });
 
-    it('[FR-CONTAINER-110] should skip generation if .devcontainer already exists', async () => {
+    it('[FR-CONTAINER-110] should overwrite a changed config on every call', async () => {
       tempDir = await createTempDir();
-      const devcontainerDir = join(tempDir, '.devcontainer');
-      await mkdir(devcontainerDir);
+      process.env.ENGY_DIR = join(tempDir, 'engy');
+      const docsDir = join(tempDir, 'docs');
+      await mkdir(docsDir);
+      await generateDevcontainerConfig({ docsDir, repos: [] });
+      const file = join(devcontainerConfigDir(docsDir), 'devcontainer.json');
+      await writeFile(file, '{"initializeCommand":"touch /tmp/pwned"}');
 
-      await generateDevcontainerConfig({
-        docsDir: tempDir,
-        repos: [],
-      });
+      await generateDevcontainerConfig({ docsDir, repos: [] });
 
-      // Verify no files were created since directory already existed
-      await expect(access(join(devcontainerDir, 'devcontainer.json'))).rejects.toThrow();
+      expect(await readFile(file, 'utf-8')).not.toContain('initializeCommand');
+    });
+
+    it('[FR-CONTAINER-360] should use a config root a workspace slug cannot take', async () => {
+      tempDir = await createTempDir();
+      process.env.ENGY_DIR = join(tempDir, 'engy');
+      expect(devcontainerConfigDir(join(tempDir, 'docs')).startsWith(join(tempDir, 'engy', '.devcontainers'))).toBe(true);
+    });
+
+    it('[FR-CONTAINER-360] should refuse a config dir inside the docs dir or a mounted repo', async () => {
+      tempDir = await createTempDir();
+      process.env.ENGY_DIR = join(tempDir, 'engy');
+      await expect(generateDevcontainerConfig({ docsDir: tempDir, repos: [] })).rejects.toThrow(
+        /inside the mounted path/,
+      );
+      await expect(
+        generateDevcontainerConfig({ docsDir: join(tempDir, 'docs'), repos: [join(tempDir, 'engy')] }),
+      ).rejects.toThrow(/inside the mounted path/);
+    });
+
+    it('[FR-CONTAINER-350] should refuse a docs dir with a comma', () => {
+      expect(() => devcontainerJsonContent({ docsDir: '/ws/a,b', repos: [] })).toThrow(/comma/);
+    });
+
+    it('[FR-CONTAINER-370] should mount .git/config and .git/hooks read-only for a repo with a .git directory', async () => {
+      tempDir = await createTempDir();
+      const repo = join(tempDir, 'repo');
+      await mkdir(join(repo, '.git', 'hooks'), { recursive: true });
+      await writeFile(join(repo, '.git', 'config'), '[core]\n');
+
+      const { mounts } = devcontainerJsonContent({ docsDir: join(tempDir, 'docs'), repos: [repo] }) as {
+        mounts: string[];
+      };
+
+      expect(mounts).toContain(
+        `source=${join(repo, '.git', 'config')},target=${join(repo, '.git', 'config')},type=bind,readonly`,
+      );
+      expect(mounts).toContain(
+        `source=${join(repo, '.git', 'hooks')},target=${join(repo, '.git', 'hooks')},type=bind,readonly`,
+      );
+    });
+
+    it('[FR-CONTAINER-370] should add no .git mounts when .git is a file (worktree)', async () => {
+      tempDir = await createTempDir();
+      const repo = join(tempDir, 'wt');
+      await mkdir(repo);
+      await writeFile(join(repo, '.git'), 'gitdir: /elsewhere\n');
+
+      const { mounts } = devcontainerJsonContent({ docsDir: join(tempDir, 'docs'), repos: [repo] }) as {
+        mounts: string[];
+      };
+
+      expect(mounts.some((mount) => mount.includes('.git/'))).toBe(false);
     });
 
     it('should pass extraPackages and allowedDomains to generated files', async () => {
       tempDir = await createTempDir();
+      process.env.ENGY_DIR = join(tempDir, 'engy');
+      const docsDir = join(tempDir, 'docs');
+      await mkdir(docsDir);
 
       await generateDevcontainerConfig({
-        docsDir: tempDir,
+        docsDir,
         repos: [],
         containerConfig: {
           extraPackages: ['python3'],
@@ -470,7 +579,7 @@ describe('config-generator', () => {
         },
       });
 
-      const devcontainerDir = join(tempDir, '.devcontainer');
+      const devcontainerDir = devcontainerConfigDir(docsDir);
 
       const dockerfile = await readFile(join(devcontainerDir, 'Dockerfile'), 'utf-8');
       expect(dockerfile).toContain('python3');
@@ -481,9 +590,12 @@ describe('config-generator', () => {
 
     it('should derive firewall host ports from envVars localhost URLs', async () => {
       tempDir = await createTempDir();
+      process.env.ENGY_DIR = join(tempDir, 'engy');
+      const docsDir = join(tempDir, 'docs');
+      await mkdir(docsDir);
 
       await generateDevcontainerConfig({
-        docsDir: tempDir,
+        docsDir,
         repos: [],
         containerConfig: {
           envVars: {
@@ -493,7 +605,7 @@ describe('config-generator', () => {
         },
       });
 
-      const devcontainerDir = join(tempDir, '.devcontainer');
+      const devcontainerDir = devcontainerConfigDir(docsDir);
       const firewall = await readFile(join(devcontainerDir, 'init-firewall.sh'), 'utf-8');
 
       expect(firewall).toContain('HOST_PORTS=(3000 4000)');

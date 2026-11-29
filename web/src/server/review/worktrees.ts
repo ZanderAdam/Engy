@@ -427,6 +427,31 @@ function touchRow(id: number, pr: PrInfo, values: { headSha?: string }): ReviewW
     .get();
 }
 
+async function canonicalPath(state: AppState, repoPath: string, target: string): Promise<string> {
+  const { resolvedPath } = await dispatchGitWorktreeList(repoPath, state, undefined, target);
+  return resolvedPath ?? target;
+}
+
+/**
+ * A fork PR's checkout holds files its author controls, agent config included.
+ * Both paths are canonicalised by the daemon, so a symlink into the checkout counts.
+ */
+export async function isForkReviewWorktreePath(dir: string, state: AppState): Promise<boolean> {
+  const forkRows = getDb()
+    .select({ repoPath: reviewWorktrees.repoPath, worktreePath: reviewWorktrees.worktreePath })
+    .from(reviewWorktrees)
+    .where(eq(reviewWorktrees.isCrossRepository, true))
+    .all();
+  if (forkRows.length === 0) return false;
+
+  const realDir = await canonicalPath(state, forkRows[0].repoPath, dir);
+  for (const row of forkRows) {
+    const realRow = await canonicalPath(state, row.repoPath, row.worktreePath);
+    if (isPathInside(realRow, realDir) || isPathInside(row.worktreePath, dir)) return true;
+  }
+  return false;
+}
+
 async function deleteReviewWorktree(
   state: AppState,
   row: ReviewWorktreeRow,

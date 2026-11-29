@@ -7,6 +7,7 @@ import { InboxButton } from '@/components/inbox/inbox-button';
 import { DesktopHeaderMenu } from '@/components/layout/header/desktop-header-menu';
 import { useAgentNotifications } from '@/components/notifications/use-agent-notifications';
 import { HeaderActionDialogs, useHeaderActionState } from '@/components/header-action-state';
+import { SignOutButton } from '@/components/auth/sign-out-button';
 import { shortcutText } from '@/lib/shortcuts';
 import { RiQuestionLine, RiSearchLine } from '@remixicon/react';
 
@@ -54,6 +55,7 @@ export function HeaderActions() {
         </Popover>
       )}
       <DesktopHeaderMenu onOpenHelp={() => state.setHelpOpen(true)} notifications={notifications} />
+      <SignOutButton />
       <HeaderActionDialogs state={state} />
     </div>
   );

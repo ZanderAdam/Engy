@@ -28,6 +28,17 @@ function quoteInner(s: string): string {
   return `'${s.replace(/'/g, `'\\''`)}'`;
 }
 
+const CODER_WORKSPACE_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
+
+/** `coder` reads a value that starts with `-` as its own flag, e.g. `--header-command=<cmd>`. */
+export function assertCoderWorkspaceName(workspace: string): void {
+  if (!CODER_WORKSPACE_RE.test(workspace)) {
+    throw new Error(
+      `Invalid Coder workspace name ${JSON.stringify(workspace)}: use letters, digits, '.', '_', '-' or '/', starting with a letter or digit.`,
+    );
+  }
+}
+
 export class CoderManager {
   /**
    * Start a Coder workspace. Runs `coder start <workspace> --yes`.
@@ -37,6 +48,7 @@ export class CoderManager {
     workspace: string,
     onProgress?: (line: string) => void,
   ): Promise<void> {
+    assertCoderWorkspaceName(workspace);
     return new Promise((resolve, reject) => {
       const proc = spawn('coder', ['start', workspace, '--yes']);
 
@@ -82,6 +94,7 @@ export class CoderManager {
     env?: Record<string, string>,
     serverPort?: number,
   ): ChildProcess {
+    assertCoderWorkspaceName(workspace);
     const sshArgs: string[] = ['ssh', '--no-wait'];
 
     if (serverPort) {
@@ -108,6 +121,7 @@ export class CoderManager {
     command: string,
     args: string[] = [],
   ): Promise<{ stdout: string; stderr: string }> {
+    assertCoderWorkspaceName(workspace);
     return execFileAsync(
       'coder',
       ['ssh', '--no-wait', workspace, '--', shellQuote(command), ...args.map(shellQuote)],
@@ -119,6 +133,7 @@ export class CoderManager {
    * Stop a Coder workspace.
    */
   async down(workspace: string): Promise<void> {
+    assertCoderWorkspaceName(workspace);
     const status = await this.status(workspace);
     if (!status.running) return;
 
@@ -132,6 +147,7 @@ export class CoderManager {
    * Uses `coder show <workspace> --output json` and parses agent status.
    */
   async status(workspace: string): Promise<{ running: boolean }> {
+    assertCoderWorkspaceName(workspace);
     try {
       const { stdout } = await execFileAsync(
         'coder',

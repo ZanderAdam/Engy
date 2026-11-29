@@ -3,7 +3,7 @@ import type { AppState } from '../trpc/context';
 import { handleWatchSubscribe, dropWatchSocket } from './watch-subscriptions';
 
 export function createEventsWebSocketServer(state: AppState): WebSocketServer {
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
 
   wss.on('connection', (ws: WebSocket) => {
     state.fileChangeListeners.add(ws);

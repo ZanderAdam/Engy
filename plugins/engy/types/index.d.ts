@@ -1,4 +1,8 @@
-export type EngySession = { hookUrl: string | null; memoryCapture: boolean };
+export type EngySession = {
+  hookUrl: string | null;
+  hookToken: string | null;
+  memoryCapture: boolean;
+};
 
 declare module 'claude-code' {
   interface PluginState {

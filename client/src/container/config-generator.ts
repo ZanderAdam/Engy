@@ -1,5 +1,13 @@
-import { mkdir, writeFile, access } from 'node:fs/promises';
-import { join, resolve, relative } from 'node:path';
+import { createHash } from 'node:crypto';
+import { statSync } from 'node:fs';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { isAbsolute, join, resolve, relative } from 'node:path';
+import { resolveEngyDir } from '../engy-dir.js';
+
+// Debian package naming rules: lowercase letters, digits, +, ., -
+const DEBIAN_PACKAGE_NAME_RE = /^[a-z0-9][a-z0-9+.-]*$/;
+// RFC-compliant hostname: labels of alphanumeric + hyphens, dot-separated, TLD >= 2 chars
+const DOMAIN_NAME_RE = /^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$/;
 
 export interface ConfigGeneratorOptions {
   docsDir: string;
@@ -11,6 +19,41 @@ export interface ConfigGeneratorOptions {
     idleTimeout?: number;
   };
 }
+
+// A workspace slug is [a-z0-9-], so the leading dot keeps this clear of every slug directory in ENGY_DIR.
+const CONFIG_ROOT_NAME = '.devcontainers';
+
+/**
+ * Daemon-owned directory for the generated devcontainer files. It sits outside
+ * every bind mount, so a sandboxed agent cannot edit the config the host runs.
+ */
+export function devcontainerConfigDir(docsDir: string): string {
+  const key = createHash('sha256').update(resolve(docsDir)).digest('hex').slice(0, 16);
+  return join(resolveEngyDir(), CONFIG_ROOT_NAME, key);
+}
+
+export function devcontainerConfigPath(docsDir: string): string {
+  return join(devcontainerConfigDir(docsDir), 'devcontainer.json');
+}
+
+const HOST_CLAUDE_MOUNT = '/home/node/.claude-host';
+const CLAUDE_CONFIG_DIR = '/home/node/.claude';
+const CLAUDE_COPY_EXCLUDES = [
+  './projects',
+  './todos',
+  './shell-snapshots',
+  './statsig',
+  './debug',
+  './session-env',
+  './file-history',
+  './ide',
+  './cache',
+  './paste-cache',
+  './plugins/cache',
+  './plugins/marketplaces',
+]
+  .map((entry) => `--exclude=${entry}`)
+  .join(' ');
 
 export function rewriteLocalhostUrls(envVars: Record<string, string>): Record<string, string> {
   const result: Record<string, string> = {};
@@ -30,8 +73,47 @@ export function extractHostPorts(envVars: Record<string, string> | undefined): n
   return [...ports].sort((a, b) => a - b);
 }
 
+function isInside(parent: string, child: string): boolean {
+  const rel = relative(parent, child);
+  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+}
+
+function isDirectory(target: string): boolean {
+  try {
+    return statSync(target).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The agent could write hooks or config the host daemon runs on its next git call.
+ * A worktree has a `.git` file, not a directory, and is skipped.
+ */
+function readOnlyGitMounts(repo: string): string[] {
+  const gitDir = join(repo, '.git');
+  if (!isDirectory(gitDir)) return [];
+  return [join(gitDir, 'config'), join(gitDir, 'hooks')]
+    .filter((target) => {
+      try {
+        statSync(target);
+        return true;
+      } catch {
+        return false;
+      }
+    })
+    .map((target) => `source=${target},target=${target},type=bind,readonly`);
+}
+
 export function devcontainerJsonContent(options: ConfigGeneratorOptions): object {
   const { docsDir, repos, containerConfig } = options;
+
+  const commaPath = [...repos, docsDir].find((mountPath) => mountPath.includes(','));
+  if (commaPath) {
+    throw new Error(
+      `Cannot bind-mount '${commaPath}': a comma in the path would inject mount options. Rename or move it, then try again.`,
+    );
+  }
 
   const resolvedDocsDir = resolve(docsDir);
   const repoMounts = repos
@@ -45,9 +127,14 @@ export function devcontainerJsonContent(options: ConfigGeneratorOptions): object
     })
     .map((repo) => `source=${repo},target=${repo},type=bind`);
 
+  const protectedGitMounts = [...new Set([docsDir, ...repos].map((dir) => resolve(dir)))].flatMap(
+    readOnlyGitMounts,
+  );
+
   const mounts = [
     ...repoMounts,
-    'source=${localEnv:HOME}/.claude,target=/home/node/.claude,type=bind',
+    ...protectedGitMounts,
+    `source=\${localEnv:HOME}/.claude,target=${HOST_CLAUDE_MOUNT},type=bind,readonly`,
     // installed_plugins.json records each plugin's installPath as an absolute host path.
     'source=${localEnv:HOME}/.claude/plugins,target=${localEnv:HOME}/.claude/plugins,type=bind,readonly',
     'source=${localEnv:HOME}/.claude.json,target=/tmp/host-claude.json,type=bind,readonly',
@@ -79,6 +166,7 @@ export function devcontainerJsonContent(options: ConfigGeneratorOptions): object
     mounts,
     containerEnv,
     postStartCommand:
+      `tar -C ${HOST_CLAUDE_MOUNT} ${CLAUDE_COPY_EXCLUDES} -cf - . | tar -C ${CLAUDE_CONFIG_DIR} -xf - 2>/dev/null || true && ` +
       "sed 's|localhost|host.docker.internal|g' /tmp/host-claude.json > /home/node/.claude.json 2>/dev/null || true && sudo /usr/local/bin/init-firewall.sh",
     waitFor: 'postStartCommand',
   };
@@ -106,7 +194,8 @@ export function dockerfileContent(extraPackages?: string[]): string {
     'vim',
   ];
 
-  const allPackages = extraPackages ? [...basePackages, ...extraPackages] : basePackages;
+  const safeExtra = (extraPackages ?? []).filter((p) => DEBIAN_PACKAGE_NAME_RE.test(p));
+  const allPackages = [...basePackages, ...safeExtra];
   const packageList = allPackages.map((p) => `  ${p}`).join(' \\\n');
 
   return `FROM node:20
@@ -196,9 +285,10 @@ export function firewallScriptContent(allowedDomains?: string[], hostPorts?: num
     'update.code.visualstudio.com',
   ];
 
-  const allDomains = allowedDomains ? [...defaultDomains, ...allowedDomains] : defaultDomains;
+  const safeDomains = (allowedDomains ?? []).filter((d) => DOMAIN_NAME_RE.test(d));
+  const allDomains = [...defaultDomains, ...safeDomains];
 
-  const domainEntries = allDomains.map((d) => `    "${d}"`).join(' \\\n');
+  const domainEntries = allDomains.map((d) => `    '${d}'`).join(' \\\n');
 
   const ports = hostPorts ?? [];
   const hostPortsIPv4Block =
@@ -258,10 +348,6 @@ fi
 iptables -A OUTPUT -p udp --dport 53 -j ACCEPT
 # Allow inbound DNS responses
 iptables -A INPUT -p udp --sport 53 -j ACCEPT
-# Allow outbound SSH
-iptables -A OUTPUT -p tcp --dport 22 -j ACCEPT
-# Allow inbound SSH responses
-iptables -A INPUT -p tcp --sport 22 -m state --state ESTABLISHED -j ACCEPT
 # Allow localhost
 iptables -A INPUT -i lo -j ACCEPT
 iptables -A OUTPUT -o lo -j ACCEPT
@@ -377,16 +463,16 @@ fi
 }
 
 export async function generateDevcontainerConfig(options: ConfigGeneratorOptions): Promise<void> {
-  const devcontainerDir = join(options.docsDir, '.devcontainer');
-
-  try {
-    await access(devcontainerDir);
-    return;
-  } catch {
-    // expected when directory doesn't exist yet
+  const devcontainerDir = devcontainerConfigDir(options.docsDir);
+  const mounted = [options.docsDir, ...options.repos].find((dir) =>
+    isInside(resolve(dir), devcontainerDir),
+  );
+  if (mounted) {
+    throw new Error(
+      `The devcontainer config directory ${devcontainerDir} is inside the mounted path ${mounted}, so the sandbox could edit it. Set ENGY_DIR to a directory outside every workspace and repo.`,
+    );
   }
-
-  await mkdir(devcontainerDir, { recursive: true });
+  await mkdir(devcontainerDir, { recursive: true, mode: 0o700 });
 
   const json = devcontainerJsonContent(options);
   const dockerfile = dockerfileContent(options.containerConfig?.extraPackages);

@@ -17,6 +17,7 @@ import { applyOscTitle } from "./osc-title";
 import { useOptionalTab } from "@/components/tabs/tab-context";
 import { randomId } from "@/lib/random-id";
 import { trpc } from "@/lib/trpc";
+import { authFetch } from "@/lib/client-auth";
 import { sessionToTab, type SessionListItem } from "./session-to-tab";
 import { publishTerminalSessions, clearTerminalSessions, terminalRailKey } from "./terminal-session-store";
 import { orderTabsByPanelIds, reorderIndex } from "./tab-order";
@@ -443,7 +444,7 @@ export function TerminalManager({ onCollapse, onReveal, defaultScope, extraDropd
   const renameTerminal = useCallback((sessionId: string, newLabel: string) => {
     updateTabLabel(sessionId, newLabel);
 
-    fetch('/api/terminal/sessions/rename', {
+    authFetch('/api/terminal/sessions/rename', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sessionId, newLabel }),
@@ -598,7 +599,7 @@ export function TerminalManager({ onCollapse, onReveal, defaultScope, extraDropd
       const { sessionIds, group, tabId } = (e as CustomEvent<TerminalGroupEvent>).detail;
       if (tabId !== undefined && tabId !== myTabId) return;
       for (const sessionId of sessionIds) applyRailGroup(sessionId, group);
-      fetch('/api/terminal/sessions/group', {
+      authFetch('/api/terminal/sessions/group', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ sessionIds, group }),
@@ -637,7 +638,7 @@ export function TerminalManager({ onCollapse, onReveal, defaultScope, extraDropd
         const liveApi = dockviewApiRef.current;
         const url = buildSessionsUrl();
         if (!liveApi || !url) return;
-        fetch(url)
+        authFetch(url)
           .then((res) => res.json())
           .then((data: { sessions: SessionListItem[] }) => {
             seedActivityStore(data.sessions);
@@ -696,7 +697,7 @@ export function TerminalManager({ onCollapse, onReveal, defaultScope, extraDropd
 
     const url = buildSessionsUrl();
     if (!url) return;
-    fetch(url)
+    authFetch(url)
       .then((res) => res.json())
       .then((data: { sessions: SessionListItem[] }) => {
         const s = data.sessions.find((x) => x.sessionId === payload.sessionId);
@@ -712,7 +713,7 @@ export function TerminalManager({ onCollapse, onReveal, defaultScope, extraDropd
   useOnEventsConnect(useCallback(() => {
     const url = buildSessionsUrl();
     if (!url) return;
-    fetch(url)
+    authFetch(url)
       .then((res) => res.json())
       .then((data: { sessions: SessionListItem[] }) => {
         seedActivityStore(data.sessions);
@@ -796,7 +797,7 @@ export function TerminalManager({ onCollapse, onReveal, defaultScope, extraDropd
       const url = buildSessionsUrl();
       if (!url) return;
 
-      fetch(url)
+      authFetch(url)
         .then((res) => {
           if (!res.ok) throw new Error(`Failed to fetch sessions: ${res.status}`);
           return res.json();

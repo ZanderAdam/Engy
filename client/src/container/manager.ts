@@ -1,5 +1,6 @@
 import { spawn, execFile, type ChildProcess } from 'node:child_process';
 import { promisify } from 'node:util';
+import { devcontainerConfigPath } from './config-generator.js';
 
 const execFileAsync = promisify(execFile);
 const EXEC_MAX_BUFFER = 10 * 1024 * 1024;
@@ -15,7 +16,13 @@ export class ContainerManager {
     onProgress?: (line: string) => void,
   ): Promise<{ containerId: string }> {
     return new Promise((resolve, reject) => {
-      const proc = spawn('devcontainer', ['up', '--workspace-folder', workspaceFolder]);
+      const proc = spawn('devcontainer', [
+        'up',
+        '--workspace-folder',
+        workspaceFolder,
+        '--config',
+        devcontainerConfigPath(workspaceFolder),
+      ]);
 
       let stdout = '';
       let settled = false;
@@ -68,7 +75,13 @@ export class ContainerManager {
     args: string[] = [],
     env?: Record<string, string>,
   ): ChildProcess {
-    const execArgs = ['exec', '--workspace-folder', workspaceFolder];
+    const execArgs = [
+      'exec',
+      '--workspace-folder',
+      workspaceFolder,
+      '--config',
+      devcontainerConfigPath(workspaceFolder),
+    ];
     if (env) {
       for (const [key, value] of Object.entries(env)) {
         execArgs.push('--remote-env', `${key}=${value}`);

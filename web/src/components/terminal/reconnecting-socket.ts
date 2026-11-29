@@ -22,6 +22,8 @@ interface ReconnectingSocketCallbacks {
 
 interface ReconnectingSocketOptions {
   urlFactory: () => string;
+  /** Subprotocols for the handshake — carries the auth token in token mode. */
+  protocolsFactory?: () => string[] | undefined;
   callbacks: ReconnectingSocketCallbacks;
   /**
    * Liveness probe sent on wake while the socket looks OPEN. When provided,
@@ -44,6 +46,7 @@ export class ReconnectingSocket {
   private isClosed = false;
   private probeTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly urlFactory: () => string;
+  private readonly protocolsFactory?: () => string[] | undefined;
   private readonly callbacks: ReconnectingSocketCallbacks;
   private readonly WebSocketImpl: typeof WebSocket;
   private readonly backoff: (attempt: number) => number;
@@ -54,6 +57,7 @@ export class ReconnectingSocket {
 
   constructor(opts: ReconnectingSocketOptions) {
     this.urlFactory = opts.urlFactory;
+    this.protocolsFactory = opts.protocolsFactory;
     this.callbacks = opts.callbacks;
     this.WebSocketImpl = opts.WebSocketImpl ?? WebSocket;
     this.backoff = opts.computeBackoff ?? computeBackoff;
@@ -122,7 +126,10 @@ export class ReconnectingSocket {
   private connect(): void {
     if (this.isClosed || this.isFinal) return;
 
-    const ws = new this.WebSocketImpl(this.urlFactory());
+    const protocols = this.protocolsFactory?.();
+    const ws = protocols
+      ? new this.WebSocketImpl(this.urlFactory(), protocols)
+      : new this.WebSocketImpl(this.urlFactory());
     this.ws = ws;
 
     ws.onopen = () => {

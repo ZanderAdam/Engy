@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { eq, and, desc, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import path from 'node:path';
 import { getDb } from '../db/client';
+import { isRequestAuthorized, isSessionRequestAuthorized } from '../lib/network-config';
 import {
   tasks,
   taskDependencies,
@@ -448,11 +449,26 @@ export function parseMcpSessionToken(pathname: string): string | undefined {
   return decodeURIComponent(pathname.slice('/mcp/'.length)) || undefined;
 }
 
+/**
+ * Validate a parsed path token against the live terminal session map.
+ * Returns the token only when it corresponds to a known live session.
+ * An unrecognised token is silently demoted to anonymous (undefined) —
+ * a benign misconfiguration should not be a hard failure, but an unverified
+ * token must never grant identified-caller privileges.
+ */
+export function resolveCallerTerminalSessionId(
+  token: string | undefined,
+  terminalSessionMeta: Map<string, unknown>,
+): string | undefined {
+  if (token === undefined) return undefined;
+  return terminalSessionMeta.has(token) ? token : undefined;
+}
+
 export function attachMCP(server: HttpServer): void {
   startSessionReaper();
 
   server.on('request', (req: IncomingMessage, res: ServerResponse) => {
-    const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
+    const url = new URL(req.url ?? '/', 'http://localhost');
 
     // Agents registered by Engy get a per-session endpoint `/mcp/<terminalSessionId>`
     // so the server can attribute their tool calls to a specific terminal (and thus
@@ -460,13 +476,35 @@ export function attachMCP(server: HttpServer): void {
     // The path token is the ONLY identity channel that every MCP client honors,
     // because a client always POSTs to the endpoint URL it was configured with.
     if (!isMcpPath(url.pathname)) return;
-    let callerTerminalSessionId: string | undefined;
+
+    let rawToken: string | undefined;
     try {
-      callerTerminalSessionId = parseMcpSessionToken(url.pathname);
+      rawToken = parseMcpSessionToken(url.pathname);
     } catch {
       res.writeHead(400).end(JSON.stringify({ error: 'Invalid percent-encoding in MCP path' }));
       return;
     }
+
+    // MCP tools mutate project state and can dispatch prompts into live agents.
+    const authorized =
+      rawToken === undefined
+        ? isRequestAuthorized(req)
+        : isSessionRequestAuthorized(req, rawToken, (id) =>
+            getAppState().terminalSessionMeta.has(id),
+          );
+    if (!authorized) {
+      res.writeHead(401, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Unauthorized' }));
+      return;
+    }
+
+    // M3: Validate the path token against live terminal sessions before trusting
+    // it as the caller's identity. An unknown token is demoted to anonymous so
+    // a forged or stale session id cannot impersonate a real agent.
+    const callerTerminalSessionId = resolveCallerTerminalSessionId(
+      rawToken,
+      getAppState().terminalSessionMeta,
+    );
 
     const sessionId = req.headers['mcp-session-id'] as string | undefined;
 
@@ -641,6 +679,9 @@ function registerWorkspaceTools(mcp: McpServer): void {
       const projectRows = db.select().from(projects).where(eq(projects.workspaceId, workspaceId)).all();
 
       const wsPaths = resolveWorkspacePaths(ws);
+      // L2: Absolute filesystem paths (workspaceDir, specsDir, docsDir, memoryDir,
+      // systemDir, projectDir) are intentionally exposed — agents need them to
+      // navigate and read workspace files. This is a localhost-only tool endpoint.
       return mcpResult({
         ...ws,
         paths: wsPaths,
@@ -756,6 +797,9 @@ function registerWorkspaceTools(mcp: McpServer): void {
           taskGroupId: s.taskGroupId,
         }));
 
+      // L2: Absolute filesystem paths (workspaceDir, projectDir, worktree paths)
+      // are intentionally exposed — agents need real paths to cd into repos and
+      // read spec/plan files. This is a localhost-only tool endpoint.
       return mcpResult({
         ...project,
         workspace: { id: ws.id, name: ws.name, slug: ws.slug },

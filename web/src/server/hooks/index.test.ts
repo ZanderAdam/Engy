@@ -6,6 +6,7 @@ import { setupTestDb, type TestContext } from '../trpc/test-helpers';
 import { appRouter } from '../trpc/root';
 import {
   isHookPath,
+  readBody,
   handleHookRequest,
   buildHookRegistry,
   dispatchHookEvent,
@@ -337,6 +338,43 @@ describe('hooks/index', () => {
           HOOK_HANDLERS.Stop.indexOf(handleStopActivity),
         );
       });
+    });
+  });
+
+  describe('readBody', () => {
+    let server: Server;
+    let port: number;
+
+    beforeEach(async () => {
+      server = createServer((req, res) => {
+        readBody(req, res, (body) => {
+          res.writeHead(200);
+          res.end(String(body.length));
+        });
+      });
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      port = (server.address() as { port: number }).port;
+    });
+
+    afterEach(async () => {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    });
+
+    it('[FR-WS-1570] answers 413 to a body over 1,000,000 bytes', async () => {
+      const res = await fetch(`http://127.0.0.1:${port}/`, {
+        method: 'POST',
+        body: 'a'.repeat(1_000_001),
+      });
+      expect(res.status).toBe(413);
+    });
+
+    it('[FR-WS-1570] reads a body at the limit', async () => {
+      const res = await fetch(`http://127.0.0.1:${port}/`, {
+        method: 'POST',
+        body: 'a'.repeat(1_000_000),
+      });
+      expect(res.status).toBe(200);
+      expect(await res.text()).toBe('1000000');
     });
   });
 });

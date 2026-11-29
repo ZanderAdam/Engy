@@ -4,6 +4,7 @@ import os from 'node:os';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { appRouter } from '../root';
 import { setupTestDb, type TestContext } from '../test-helpers';
+import { workspaces } from '../../db/schema';
 
 const PNG_1X1_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
@@ -18,6 +19,12 @@ describe('dir router', () => {
     caller = appRouter.createCaller({ state: ctx.state });
 
     testDir = fs.mkdtempSync(path.join(os.tmpdir(), 'engy-dir-test-'));
+    // Register testDir as a workspace repo so all dir router procedures pass
+    // the workspace-root containment check (testDir lives outside ENGY_DIR).
+    ctx.db
+      .insert(workspaces)
+      .values({ name: 'test', slug: 'test', repos: [testDir] })
+      .run();
     // Create test structure:
     // testDir/
     //   readme.md
@@ -409,6 +416,84 @@ describe('dir router', () => {
           newPath: '../../escape.md',
         }),
       ).rejects.toThrow('traversal');
+    });
+  });
+
+  describe('[H1] workspace-root containment', () => {
+    it('list rejects a dirPath outside any workspace root', async () => {
+      await expect(caller.dir.list({ dirPath: '/etc' })).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+      });
+    });
+
+    it('listFiles rejects a dirPath outside any workspace root', async () => {
+      await expect(caller.dir.listFiles({ dirPath: '/etc' })).rejects.toMatchObject({
+        code: 'FORBIDDEN',
+      });
+    });
+
+    it('read rejects a dirPath outside any workspace root', async () => {
+      await expect(
+        caller.dir.read({ dirPath: '/etc', filePath: 'passwd' }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    });
+
+    it('readImage rejects a dirPath outside any workspace root', async () => {
+      await expect(
+        caller.dir.readImage({ dirPath: '/etc', filePath: 'logo.png' }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    });
+
+    it('write rejects a dirPath outside any workspace root', async () => {
+      await expect(
+        caller.dir.write({ dirPath: '/etc', filePath: 'evil.md', content: 'bad' }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    });
+
+    it('mkdir rejects a dirPath outside any workspace root', async () => {
+      await expect(
+        caller.dir.mkdir({ dirPath: '/etc', subDir: 'evil' }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    });
+
+    it('deleteFile rejects a dirPath outside any workspace root', async () => {
+      await expect(
+        caller.dir.deleteFile({ dirPath: '/etc', filePath: 'passwd' }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    });
+
+    it('deleteDir rejects a dirPath outside any workspace root', async () => {
+      await expect(
+        caller.dir.deleteDir({ dirPath: '/etc', subDir: 'cron.d' }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    });
+
+    it('renameFile rejects a dirPath outside any workspace root', async () => {
+      await expect(
+        caller.dir.renameFile({ dirPath: '/etc', oldPath: 'hosts', newPath: 'evil' }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    });
+
+    it('renameDir rejects a dirPath outside any workspace root', async () => {
+      await expect(
+        caller.dir.renameDir({ dirPath: '/etc', oldSubDir: 'cron.d', newSubDir: 'evil' }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    });
+
+    it('allows paths within testDir which is registered as a workspace repo', async () => {
+      // Should NOT throw FORBIDDEN — testDir is registered as a workspace repo.
+      // Will throw NOT_FOUND instead since 'no-such-file.md' does not exist.
+      await expect(
+        caller.dir.read({ dirPath: testDir, filePath: 'no-such-file.md' }),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    });
+
+    it('allows paths within ENGY_DIR without explicit workspace registration', async () => {
+      // ctx.tmpDir is the ENGY_DIR for this test — should pass containment.
+      const engySubDir = path.join(ctx.tmpDir, 'some-ws');
+      fs.mkdirSync(engySubDir, { recursive: true });
+      const result = await caller.dir.list({ dirPath: engySubDir });
+      expect(result).toBeDefined();
     });
   });
 

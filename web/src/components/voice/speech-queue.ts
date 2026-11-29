@@ -1,3 +1,4 @@
+import { authFetch } from '@/lib/client-auth';
 import { readPlaybackRate } from './voice-prefs';
 
 /**
@@ -33,14 +34,26 @@ function defaultWait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export function playViaAudio(url: string): Promise<void> {
+function playSource(src: string): Promise<void> {
   return new Promise((resolve, reject) => {
-    const audio = new Audio(url);
+    const audio = new Audio(src);
     audio.playbackRate = readPlaybackRate();
     audio.onended = () => resolve();
     audio.onerror = () => reject(new Error('Could not play the spoken reply.'));
     void audio.play().catch(reject);
   });
+}
+
+/** Fetched rather than handed to `<audio>`, which cannot send the auth header. */
+export async function playViaAudio(url: string): Promise<void> {
+  const res = await authFetch(url);
+  if (!res.ok) throw new Error(`Could not load the spoken reply (${res.status}).`);
+  const objectUrl = URL.createObjectURL(await res.blob());
+  try {
+    await playSource(objectUrl);
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
 }
 
 export class SpeechQueue {

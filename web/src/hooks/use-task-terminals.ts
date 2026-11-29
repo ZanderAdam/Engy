@@ -2,6 +2,7 @@
 
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { authFetch } from '@/lib/client-auth';
 
 export interface TaskTerminalSession {
   sessionId: string;
@@ -27,7 +28,7 @@ export function useTaskTerminals(groupKey: string | undefined) {
     queryKey: ['terminal-sessions', groupKey],
     queryFn: async () => {
       const params = new URLSearchParams({ groupKey: groupKey! });
-      const res = await fetch(`/api/terminal/sessions?${params}`);
+      const res = await authFetch(`/api/terminal/sessions?${params}`);
       if (!res.ok) return [];
       const data = (await res.json()) as { sessions: SessionResponse[] };
       return data.sessions;

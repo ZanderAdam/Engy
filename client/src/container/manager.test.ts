@@ -18,6 +18,9 @@ vi.mock('node:child_process', () => {
 // Must import after vi.mock
 const { spawn } = await import('node:child_process');
 const { ContainerManager } = await import('./manager.js');
+const { devcontainerConfigPath } = await import('./config-generator.js');
+
+const CONFIG = devcontainerConfigPath('/workspace/project');
 
 const mockSpawn = spawn as unknown as ReturnType<typeof vi.fn>;
 
@@ -40,7 +43,7 @@ describe('ContainerManager', () => {
   });
 
   describe('up', () => {
-    it('[FR-CONTAINER-010] should return containerId on success', async () => {
+    it('[FR-CONTAINER-010] [FR-CONTAINER-310] should return containerId on success', async () => {
       const proc = createMockProcess();
       mockSpawn.mockReturnValue(proc);
 
@@ -54,7 +57,7 @@ describe('ContainerManager', () => {
       expect(result).toEqual({ containerId: 'abc123' });
       expect(mockSpawn).toHaveBeenCalledWith(
         'devcontainer',
-        ['up', '--workspace-folder', '/workspace/project'],
+        ['up', '--workspace-folder', '/workspace/project', '--config', CONFIG],
       );
     });
 
@@ -124,7 +127,7 @@ describe('ContainerManager', () => {
   });
 
   describe('exec', () => {
-    it('[FR-CONTAINER-070] should spawn devcontainer exec with correct args', () => {
+    it('[FR-CONTAINER-070] [FR-CONTAINER-310] should spawn devcontainer exec with correct args', () => {
       const fakeProcess = { pid: 123 } as ChildProcess;
       mockSpawn.mockReturnValue(fakeProcess);
 
@@ -133,7 +136,7 @@ describe('ContainerManager', () => {
       expect(result).toBe(fakeProcess);
       expect(mockSpawn).toHaveBeenCalledWith(
         'devcontainer',
-        ['exec', '--workspace-folder', '/workspace/project', 'bash', '-c', 'echo hello'],
+        ['exec', '--workspace-folder', '/workspace/project', '--config', CONFIG, 'bash', '-c', 'echo hello'],
         { stdio: ['pipe', 'pipe', 'pipe'] },
       );
     });
@@ -153,6 +156,8 @@ describe('ContainerManager', () => {
           'exec',
           '--workspace-folder',
           '/workspace/project',
+          '--config',
+          CONFIG,
           '--remote-env',
           'NODE_ENV=production',
           '--remote-env',
@@ -172,7 +177,7 @@ describe('ContainerManager', () => {
 
       expect(mockSpawn).toHaveBeenCalledWith(
         'devcontainer',
-        ['exec', '--workspace-folder', '/workspace/project', 'ls'],
+        ['exec', '--workspace-folder', '/workspace/project', '--config', CONFIG, 'ls'],
         { stdio: ['pipe', 'pipe', 'pipe'] },
       );
     });

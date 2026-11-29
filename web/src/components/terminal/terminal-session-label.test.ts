@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from 'vitest';
-import { createElement } from 'react';
+import { createElement, type ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { trpc, getTrpcClientOptions } from '@/lib/trpc';
@@ -31,10 +31,13 @@ function render(t: TerminalTab): string {
   return renderToStaticMarkup(
     createElement(
       trpc.Provider,
-      { client: trpc.createClient(getTrpcClientOptions()), queryClient },
+      {
+        client: trpc.createClient(getTrpcClientOptions()),
+        queryClient,
+      } as ComponentProps<typeof trpc.Provider>,
       createElement(
         QueryClientProvider,
-        { client: queryClient },
+        { client: queryClient } as ComponentProps<typeof QueryClientProvider>,
         createElement(TerminalSessionLabel, { tab: t }),
       ),
     ),

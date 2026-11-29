@@ -11,6 +11,7 @@ import {
 } from 'react';
 import type { TerminalActivityState } from '@engy/common';
 import { isEventForWorkspace } from './event-scope';
+import { tokenSubprotocols } from '@/lib/client-auth';
 
 // ── Event Types ─────────────────────────────────────────────────────
 
@@ -216,7 +217,9 @@ export function EventsProvider({ children }: EventsProviderProps) {
       if (disposed) return;
 
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const ws = new WebSocket(`${protocol}//${window.location.host}/ws/events`);
+      const url = `${protocol}//${window.location.host}/ws/events`;
+      const protocols = tokenSubprotocols();
+      const ws = protocols ? new WebSocket(url, protocols) : new WebSocket(url);
       wsRef.current = ws;
 
       // Deltas broadcast while the socket was down are gone for good, so

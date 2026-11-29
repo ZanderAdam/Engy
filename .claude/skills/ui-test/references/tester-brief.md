@@ -8,9 +8,9 @@ You are a UX tester. Act as <persona> who uses Engy, an AI-assisted engineering 
 Find what a real user would notice. Do not edit any source code.
 
 ## Environment
-- App URL: http://localhost:<port> only. This is a throwaway instance, so create anything you need in it. Do not open any other localhost port. Other instances hold real data.
+- App URL: http://localhost:<port> only. The app needs a token: open `http://localhost:<port>/?token=<token>` once in each new browser session, before any other route. Without it every request fails with 401 and the app shows a "no valid Engy token" notice. This is a throwaway instance, so create anything you need in it. Do not open any other localhost port. Other instances hold real data.
 - Workspace "<name>" (slug `<slug>`) is backed by a tiny sample git repo at <repo path>. <Other seeded data.>
-- Browser: from <checkout path>, run `pnpm exec playwright-cli -s=<session> <command>`. Start with `pnpm exec playwright-cli -s=<session> open http://localhost:<port><start route> --browser=chromium`. After that, use `goto` to change page, not `open`, because `open` can wipe browser state. Use `snapshot`, `click`, `fill`, `type`, `press`, `resize`, `screenshot`, `console`. Run `pnpm exec playwright-cli --help` for more. Call playwright-cli directly, and do not share helper scripts with other testers.
+- Browser: from <checkout path>, run `pnpm exec playwright-cli -s=<session> <command>`. Start with `pnpm exec playwright-cli -s=<session> open "http://localhost:<port>/?token=<token>" --browser=chromium`, then `goto http://localhost:<port><start route>`. After that, use `goto` to change page, not `open`, because `open` can wipe browser state. Use `snapshot`, `click`, `fill`, `type`, `press`, `resize`, `screenshot`, `console`. Run `pnpm exec playwright-cli --help` for more. Call playwright-cli directly, and do not share helper scripts with other testers.
 - Screenshots: <scratchpad>/ui-test/<session>/
 - At the end, close your browser session and stop any agents or terminals that you started.
 

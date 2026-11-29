@@ -28,6 +28,7 @@ import {
 } from './ws/terminal-session-history';
 import { linkSpawnedTerminal, listSessionTaskIds } from './tasks/sessions';
 import { clearLiveTargetsForSession } from './live-comment-targets';
+import { agentTokenFor } from './lib/network-config';
 import { AUTO_REVIEW_SPAWNER } from './review/auto-review-spawner';
 import {
   SETTLED_STATUSES,
@@ -61,10 +62,16 @@ const OUTSIDE_PROJECT_REASON =
   'That terminal is outside your project — an orchestrator reaches only terminals in the project it runs in.';
 const BRACKETED_PASTE_START = '\x1b[200~';
 const BRACKETED_PASTE_END = '\x1b[201~';
-// A message containing either paste sentinel would break out of the bracketed
-// paste region and deliver the remainder as raw keystrokes. Strip both so the
-// caller-supplied prompt can never escape the paste.
-const PASTE_SENTINEL_RE = /\x1b\[20[01]~/g;
+// A paste sentinel in the text would end the bracketed paste early and deliver
+// the rest as raw keystrokes. Removing only the sentinels is not enough: a
+// one-pass strip of `\x1b[20\x1b[201~1~` leaves a new sentinel. With every
+// control character gone, ESC is gone and no sentinel can form.
+const CONTROL_CHARS_RE = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
+// Claude Code reads a first character of `!` (bash mode) or `/` (slash command),
+// even inside a bracketed paste. Text that does not open with a letter, digit or
+// `[` gets this prefix so a caller never controls the first character.
+const SAFE_FIRST_CHAR_RE = /^[\p{L}\p{N}[]/u;
+const PASTE_GUARD_PREFIX = '[engy] ';
 
 /**
  * Both contracts carry `[engy-dispatch <id>]` so the UserPromptSubmit hook can
@@ -222,7 +229,10 @@ function writtenHoldRemainingMs(sessionId: string): number {
 }
 
 export function scheduleHoldRetry(state: AppState, sessionId: string): void {
-  const delayMs = Math.max(metaHoldRemainingMs(state, sessionId), writtenHoldRemainingMs(sessionId));
+  const delayMs = Math.max(
+    metaHoldRemainingMs(state, sessionId),
+    writtenHoldRemainingMs(sessionId),
+  );
   if (delayMs <= 0) return;
   const fireAt = Date.now() + delayMs + 1;
   const pending = state.deliveryRetries.get(sessionId);
@@ -330,7 +340,9 @@ export function injectPromptToTerminal(state: AppState, sessionId: string, text:
     meta?.agentType && isAgentTypeId(meta.agentType) ? meta.agentType : undefined;
   const paste = getAgentType(agentTypeId).paste;
 
-  const pasted = `${BRACKETED_PASTE_START}${text.replace(PASTE_SENTINEL_RE, '')}${BRACKETED_PASTE_END}`;
+  const clean = text.replace(CONTROL_CHARS_RE, '');
+  const guarded = SAFE_FIRST_CHAR_RE.test(clean) ? clean : `${PASTE_GUARD_PREFIX}${clean}`;
+  const pasted = `${BRACKETED_PASTE_START}${guarded}${BRACKETED_PASTE_END}`;
   if (!injectTerminalInput(state, sessionId, pasted)) return false;
   if (meta) meta.lastPasteAt = Date.now();
 
@@ -354,7 +366,7 @@ function deliverDispatch(state: AppState, entry: DispatchEntry): void {
     entry.correlationId,
     hasSessionEndpoint(state, entry.workerSessionId),
   );
-  if (!injectPromptToTerminal(state, entry.workerSessionId, `${entry.message}\n\n${contract}`)) {
+  if (!injectPromptToTerminal(state, entry.workerSessionId, `${contract}\n\n${entry.message}`)) {
     settleDispatch(state, entry, 'failed', { error: 'No daemon connected' });
     return;
   }
@@ -697,6 +709,7 @@ interface SpawnAgentTerminalOptions {
   mcpOrigin: string;
   /** Workspace per-agent overrides — the spawn command applies the agent's configured mode. */
   agentSettings?: WorkspaceAgentSettings | null;
+  userSettingsOnly?: boolean;
 }
 
 /**
@@ -720,6 +733,7 @@ export function spawnAgentTerminal(
     prompt: opts.prompt,
     mcpUrl: `${opts.mcpOrigin}/mcp/${sessionId}`,
     agentSettings: opts.agentSettings,
+    userSettingsOnly: opts.userSettingsOnly,
   }).replaceAll(MCP_SESSION_PLACEHOLDER, sessionId);
 
   const { scope } = opts;
@@ -733,6 +747,9 @@ export function spawnAgentTerminal(
       rows: SPAWNED_TERMINAL_ROWS,
       scopeType: scope.scopeType,
       scopeLabel: opts.description,
+      agentToken: agentTokenFor(sessionId) ?? undefined,
+      mcpUrl: `${opts.mcpOrigin}/mcp/${sessionId}`,
+      hookUrl: `${opts.mcpOrigin}/hooks/${sessionId}`,
     } satisfies TerminalSpawnCmd),
   );
 
