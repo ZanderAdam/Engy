@@ -71,6 +71,8 @@ Typed discriminated union in `@engy/common` (~40 message types spanning registra
 | `ENGY_DAEMON_SECRET` | web, client | `{ENGY_DIR}/daemon-secret` | Secret the daemon and server use to prove each other on `/ws` and `/ws/terminal-relay`. The server creates the file (0600). Set the same value on both sides when the server runs remotely |
 | `ENGY_AUTH_MODE` | web | `token` | `token` or `none`. Token mode is the default on every bind host; `none` is an explicit opt-in for loopback only |
 
+The bind host, login, origin and remote-daemon settings are in the README table and in `.env.example`.
+
 Dev overrides go in `.dev.env` (gitignored, optional). `pnpm dev` (`scripts/dev.mjs`) sets `ENGY_DIR` to the absolute `web/.dev-engy/` for both web and client, or resolves a relative `ENGY_DIR` from `.dev.env` against `web/`, so dev never falls back to the prod `~/.engy`. `pnpm dev` always picks a free port — no need to edit `.dev.env` for worktrees. Read the running URL from the startup log line: `[dev] web + client running on http://localhost:<port>`.
 
 The server generates `$ENGY_DIR/auth-token` on first start and logs `> Open once to sign in: http://<host>:<port>/?token=<token>`. Open that link once per browser (and per fresh `.dev-engy/`). The daemon does not use it: it reads `$ENGY_DIR/daemon-secret` on every connect attempt. `ENGY_MCP_TOKEN` in an agent terminal is a per-session token derived from it, not the master token. Playwright runs open `/?token=<token>` the same way.
@@ -81,6 +83,20 @@ The server generates `$ENGY_DIR/auth-token` on first start and logs `> Open once
 
 A worktree's `.dev-engy/` starts empty, so its app has no workspaces. Seed it by copying the main checkout's `.dev-engy/` before starting, or create one in the fresh instance (`workspace.create` over tRPC is quicker than clicking through the UI). Never run a dev server against the prod `~/.engy` (a port-3000 instance with no `ENGY_DIR` override is prod — leave it alone).
 
+
+## Security
+
+Anyone who can reach Engy can run commands on the host through the daemon. Treat every change to a request surface, a daemon handler or an agent spawn as security work. The operator guide is the README section "Network access & security".
+
+- **Gate every new surface.** tRPC and MCP are gated for you. A Next route handler under `web/src/app/api/` must call `isFetchRequestAuthorized` itself; only the sign-in routes (`auth`, `session-token`) do not. A raw route in `web/server.ts` is gated only when `isRawEndpointDenied` in `web/src/server/lib/network-config.ts` covers its path, so add its prefix to `RAW_GATED_PREFIXES`. A new WebSocket path must go through the `isRequestAuthorized` check in the upgrade handler.
+- **Keep the Host check on.** Only `/mcp` and `/hooks` skip `rejectDisallowedHttpHost`, because they run their own Host check, which also admits `host.docker.internal` in token mode. Do not add skips.
+- **Tokens travel in headers only.** Use the `x-engy-token` header, or the `engy-token.<t>` subprotocol for a browser WebSocket. Never put a token in a URL, an agent command line or a log. The one exception is the one-time `?token=` sign-in link, which the app strips.
+- **Agents get the session token only.** An agent terminal gets `ENGY_MCP_TOKEN`, which opens only its own `/mcp/<id>` and `/hooks/<id>`. Never pass the master token or the daemon secret to an agent. `client/src/terminal/manager.ts` removes both from the terminal env.
+- **Contain every path.** Each daemon file, git and watcher handler checks its path with `assertDaemonRootAllowed` in `client/src/ws/client.ts`, and writes through the helpers in `client/src/ws/path-guard.ts`. The server checks with `assertWithinAllowedRoots` in `web/src/server/lib/path-security.ts`. Add the check to each new handler. Do not loosen a root to fix an "outside allowed workspace roots" error.
+- **No shell strings.** Spawn processes with an argument array. An agent terminal command is the one shell string, so quote every value in it. Refuse a user value that starts with `-` where it becomes a CLI argument (git refs, names, agent flags), or put it after `--`.
+- **No bypass modes on the host.** `--dangerously-skip-permissions` and `--dangerously-bypass-approvals-and-sandbox` run only inside a devcontainer or Coder workspace, and never for an agent-started session.
+- **Keep the CSP strict.** No inline script without the nonce, no `eval`, and no new script origins (`web/src/lib/csp.ts`). Load new assets from the app itself.
+- **Prove each refusal with a test.** A new gate or guard needs a test that the bad request is refused, plus the FR row in its area doc.
 
 ## Subagents
 When spawning implementation subagents, pass `model: 'sonnet'` (Opus reserved for orchestration).

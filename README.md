@@ -184,6 +184,7 @@ The `web/` server runs on the configured port. The `client/` daemon connects to 
 | `ENGY_DAEMON_SECRET` | auto-generated | Secret the daemon and server use to prove each other on the daemon sockets; auto-written to `{ENGY_DIR}/daemon-secret` (mode 0600). Set the same value on a remote server and its daemon |
 | `ENGY_AUTH_TOKEN` | auto-generated | Shared secret; auto-written to `{ENGY_DIR}/auth-token` (mode 0600) in token mode, or set to pin it |
 | `ENGY_ALLOWED_ORIGINS` | — | Comma-separated extra browser origins (only needed for `0.0.0.0` or a reverse proxy) |
+| `ENGY_DAEMON_REMOTE` | — | Set to `1` only when the daemon runs on a different machine than the server. Without it, only same-machine peers can open the daemon sockets |
 | `ENGY_LOGIN_MODE` | `none` | `none` or `password` — require a sign-in before the web UI renders |
 | `ENGY_LOGIN_PASSWORD` | — | Recovery hatch / headless bootstrap. Resets the account password from the environment on start |
 | `ENGY_LOGIN_USER` | `engy` | Username paired with `ENGY_LOGIN_PASSWORD` |
@@ -285,6 +286,14 @@ Use `{ENGY_DIR}/auth-token` if you changed `ENGY_DIR`. Inside an Engy terminal t
 File and git operations run in the client daemon, and both it and the server refuse paths outside a fixed set of roots: `{ENGY_DIR}`, each workspace's configured repository paths and docs directory, and `~/.claude/plans` (the plan files the Claude Code CLI writes, which the Claude Plans tab reads). The server compares paths as text. The daemon also resolves symlinks before it compares, so a symlink inside a repo that points outside the roots is refused. The daemon also refuses to write, rename, delete or create anything inside a `.git` directory.
 
 If a surface reports **"Path is outside allowed workspace roots"**, the fix is to add that directory to the workspace's repository paths rather than to loosen the guard. The roots are pushed to the daemon when it connects and whenever a workspace is created, updated, or deleted — deleting a workspace revokes access to its repos immediately.
+
+### Keeping it secure
+
+- Keep token mode on. To reach Engy from other devices, bind to your Tailscale IP.
+- Never use `ENGY_AUTH_MODE=none` behind a reverse proxy or on a shared machine.
+- Keep `{ENGY_DIR}` private. If the token leaks, delete `auth-token` (or change `ENGY_AUTH_TOKEN` if you set it), restart, and enroll each browser again.
+- Run agents in a devcontainer when you want bypass modes. Engy refuses them on the host.
+- To run the daemon on another machine, give both sides the same `ENGY_DAEMON_SECRET`, set `ENGY_DAEMON_REMOTE=1` on the server, and use an `https://` `ENGY_SERVER_URL`.
 
 ## Usage
 
