@@ -15,7 +15,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useTabsList } from './tab-context';
-import { deriveTabTitle } from './tab-state';
+import { deriveTabTitle, TERMINALS_TAB_ID } from './tab-state';
 import { cn } from '@/lib/utils';
 
 interface OpenTabsPickerProps {
@@ -75,19 +75,21 @@ export function OpenTabsPicker({ children, align = 'start' }: OpenTabsPickerProp
                     </span>
                   ))}
                 </span>
-                <button
-                  type="button"
-                  aria-label={`Close ${tab.title}`}
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    e.preventDefault();
-                    closeTab(tab.id);
-                  }}
-                  className="flex size-4 shrink-0 items-center justify-center opacity-60 hover:bg-muted hover:opacity-100"
-                >
-                  <RiCloseLine className="size-3" />
-                </button>
+                {tab.id !== TERMINALS_TAB_ID && (
+                  <button
+                    type="button"
+                    aria-label={`Close ${tab.title}`}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      e.preventDefault();
+                      closeTab(tab.id);
+                    }}
+                    className="flex size-4 shrink-0 items-center justify-center opacity-60 hover:bg-muted hover:opacity-100"
+                  >
+                    <RiCloseLine className="size-3" />
+                  </button>
+                )}
               </div>
               {worktree && (
                 <span className="flex w-full min-w-0 items-center gap-0.5 font-mono text-[10px] text-muted-foreground">
@@ -103,7 +105,10 @@ export function OpenTabsPicker({ children, align = 'start' }: OpenTabsPickerProp
           <RiAddLine className="size-3" />
           <span>New tab</span>
         </DropdownMenuItem>
-        <DropdownMenuItem disabled={tabs.length <= 1} onSelect={closeAllTabs}>
+        <DropdownMenuItem
+          disabled={tabs.filter((t) => t.id !== TERMINALS_TAB_ID).length <= 1}
+          onSelect={closeAllTabs}
+        >
           <RiCloseCircleLine className="size-3" />
           <span>Close all tabs</span>
         </DropdownMenuItem>

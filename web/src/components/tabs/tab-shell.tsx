@@ -2,7 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
-import { RiAddLine, RiArrowDownSLine, RiCloseLine, RiGitBranchLine } from '@remixicon/react';
+import {
+  RiAddLine,
+  RiArrowDownSLine,
+  RiCloseLine,
+  RiGitBranchLine,
+  RiTerminalBoxLine,
+} from '@remixicon/react';
 import { cn } from '@/lib/utils';
 import { isSelfActivation } from '@/lib/keyboard';
 import { HeaderActions } from '@/components/header-actions';
@@ -27,6 +33,7 @@ import {
   deriveDocumentTitle,
   deriveTabTitle,
   findReusableProjectTab,
+  isTerminalsPath,
   loadPersisted,
   makeTab,
   navigateOrReuseTab,
@@ -35,6 +42,8 @@ import {
   parseVirtualPath,
   redirectTab,
   savePersisted,
+  TERMINALS_TAB_ID,
+  withTerminalsTab,
   type Tab,
   type TabsState,
 } from './tab-state';
@@ -92,7 +101,7 @@ function GoToChords({ onNavigate }: { onNavigate: (path: string) => void }) {
 
 function TabShellClient({ initialUrlPath }: TabShellClientProps) {
   const [state, setState] = useState<TabsState>(() =>
-    computeInitialTabs(initialUrlPath, loadPersisted()?.tabs ?? []),
+    withTerminalsTab(computeInitialTabs(initialUrlPath, loadPersisted()?.tabs ?? [])),
   );
   const { tabs, activeTabId } = state;
   const isMobile = useIsMobile();
@@ -185,6 +194,10 @@ function TabShellClient({ initialUrlPath }: TabShellClientProps) {
 
   const openNewTab = useCallback((rawPath: string, activate = true): string => {
     const path = normalizeVirtualPath(rawPath);
+    if (isTerminalsPath(path)) {
+      if (activate) setState((s) => ({ ...s, activeTabId: TERMINALS_TAB_ID }));
+      return TERMINALS_TAB_ID;
+    }
     const newTab = makeTab(path);
     let openedId = newTab.id;
     setState((s) => {
@@ -216,15 +229,12 @@ function TabShellClient({ initialUrlPath }: TabShellClientProps) {
   }, []);
 
   const closeTab = useCallback((id: string) => {
+    if (id === TERMINALS_TAB_ID) return;
     setState((s) => {
       const idx = s.tabs.findIndex((t) => t.id === id);
       if (idx < 0) return s;
       const closingActive = s.activeTabId === id;
       const remaining = s.tabs.filter((t) => t.id !== id);
-      if (remaining.length === 0) {
-        replaceNextRef.current = true;
-        return collapseToFreshTab();
-      }
       if (closingActive) {
         const next = remaining[Math.min(idx, remaining.length - 1)];
         replaceNextRef.current = true;
@@ -236,7 +246,7 @@ function TabShellClient({ initialUrlPath }: TabShellClientProps) {
 
   const closeOthers = useCallback((id: string) => {
     setState((s) => {
-      const next = closeOtherTabs(s, id);
+      const next = withTerminalsTab(closeOtherTabs(s, id));
       if (next !== s) replaceNextRef.current = true;
       return next;
     });
@@ -253,7 +263,7 @@ function TabShellClient({ initialUrlPath }: TabShellClientProps) {
   const closeAllTabs = useCallback(() => {
     setState(() => {
       replaceNextRef.current = true;
-      return collapseToFreshTab();
+      return withTerminalsTab(collapseToFreshTab());
     });
   }, []);
 
@@ -357,6 +367,32 @@ function TabPanel({ tab, isActive, onPushVirtual, onReplaceVirtual, onOpenNewTab
   );
 }
 
+function TerminalsTab({ isActive, onActivate }: { isActive: boolean; onActivate: () => void }) {
+  return (
+    <div
+      role="tab"
+      aria-selected={isActive}
+      tabIndex={0}
+      title="All terminals"
+      onClick={onActivate}
+      onKeyDown={(e) => {
+        if (!isSelfActivation(e)) return;
+        e.preventDefault();
+        onActivate();
+      }}
+      className={cn(
+        'flex shrink-0 cursor-pointer items-center gap-1.5 border-r border-border px-3 text-xs font-semibold transition-all',
+        isActive
+          ? 'bg-secondary text-foreground shadow-[inset_0_-1px_0_0_var(--foreground)]'
+          : 'text-muted-foreground/50 opacity-60 hover:bg-muted/40 hover:text-foreground hover:opacity-100',
+      )}
+    >
+      <RiTerminalBoxLine className="size-3.5" />
+      Terminals
+    </div>
+  );
+}
+
 interface TabStripProps {
   tabs: Tab[];
   activeTabId: string | null;
@@ -392,16 +428,18 @@ function TabStrip({
     return () => el.removeEventListener('wheel', onWheel);
   }, []);
 
+  const closableTabs = useMemo(() => tabs.filter((t) => t.id !== TERMINALS_TAB_ID), [tabs]);
+
   // Build a map of derived title → count so duplicate tabs get ordinal suffixes.
   // When count > 1, all duplicates get a suffix: (1), (2), etc.
   const titleCounts = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const tab of tabs) {
+    for (const tab of closableTabs) {
       const base = deriveDefaultTitle(tab.virtualPath);
       counts.set(base, (counts.get(base) ?? 0) + 1);
     }
     return counts;
-  }, [tabs]);
+  }, [closableTabs]);
   const titleOrdinals = new Map<string, number>();
 
   return (
@@ -410,11 +448,15 @@ function TabStrip({
       role="tablist"
       aria-label="Workspace tabs"
     >
+      <TerminalsTab
+        isActive={activeTabId === TERMINALS_TAB_ID}
+        onActivate={() => onActivate(TERMINALS_TAB_ID)}
+      />
       <div
         ref={scrollRef}
         className="flex flex-1 items-stretch overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
-        {tabs.map((tab) => {
+        {closableTabs.map((tab) => {
           const isActive = tab.id === activeTabId;
           const { segments, worktree } = deriveTabTitle(tab.virtualPath);
           const { workspace: workspaceSlug, project: projectSlug } = parseVirtualPath(
@@ -428,11 +470,11 @@ function TabStrip({
             titleOrdinals.set(base, ordinal);
             ordinalSuffix = ` (${ordinal})`;
           }
-          const isLast = tab.id === tabs[tabs.length - 1].id;
+          const isLast = tab.id === closableTabs[closableTabs.length - 1].id;
           return (
             <TabCloseMenu
               key={tab.id}
-              tabCount={tabs.length}
+              tabCount={closableTabs.length}
               isLast={isLast}
               closeShortcut={isActive ? '⌥⌘W' : undefined}
               onClose={() => onClose(tab.id)}

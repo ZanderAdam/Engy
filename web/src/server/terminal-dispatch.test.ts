@@ -764,6 +764,19 @@ describe('terminal dispatch', () => {
       expect(state.terminalSessionMeta.get(result!.sessionId)?.containerMode).toBe('host');
     });
 
+    it('[FR-TERMINAL-2080] should stamp activityStateAt on a server-spawned terminal', () => {
+      const before = Date.now();
+      const result = spawnAgentTerminal(state, {
+        agentType: 'claude',
+        workingDir: '/tmp/proj',
+        description: 'd',
+        scope: { scopeType: 'workspace', workspaceSlug: 'ws' },
+        mcpOrigin: 'http://localhost:3000',
+      });
+      const meta = state.terminalSessionMeta.get(result!.sessionId);
+      expect(meta?.activityStateAt).toBeGreaterThanOrEqual(before);
+    });
+
     it('[FR-TERMINAL-280] should not let a settled-notice flush paste twice before the delayed Enter', () => {
       addSession(state, 'orig', { activityState: 'idle', agentType: 'claude' });
       addSession(state, 'w1', { activityState: 'idle', agentType: 'codex' });

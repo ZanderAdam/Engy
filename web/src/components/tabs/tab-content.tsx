@@ -6,6 +6,7 @@ import { parseVirtualPath } from './tab-state';
 import HomePage from '@/app/(app)/page';
 import OpenPage from '@/app/(app)/open/page';
 import InboxRoute from '@/app/(app)/inbox/page';
+import TerminalsRoute from '@/app/(app)/terminals/page';
 import { TerminalLinkPage } from '@/components/terminal/terminal-link-page';
 import { decodeSessionId } from '@/components/terminal/terminal-link';
 import WorkspaceLayout from '@/app/(app)/w/[workspace]/layout';
@@ -86,6 +87,7 @@ export const TabContent = memo(function TabContent({ virtualPath }: { virtualPat
 
   if (path.startsWith('/open')) return <OpenPage />;
   if (path === '/inbox') return <InboxRoute />;
+  if (path === '/terminals') return <TerminalsRoute />;
   if (path === '/' || path === '') return <HomePage />;
   if (path.startsWith('/t/')) {
     return <TerminalLinkPage sessionId={decodeSessionId(path.slice('/t/'.length))} />;

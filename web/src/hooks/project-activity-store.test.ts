@@ -24,7 +24,7 @@ describe('project-activity-store', () => {
       expect(getProjectCounts('ws', 'proj-a')).toEqual({ active: 0, waiting: 0, done: 0 });
     });
 
-    it('[FR-TERMINAL-1070] keeps same-slug projects in different workspaces apart', () => {
+    it('[FR-TERMINAL-2020] keeps same-slug projects in different workspaces apart', () => {
       seed([
         { sessionId: 's1', workspaceSlug: 'ws-a', projectSlug: 'default', state: 'done' },
         { sessionId: 's2', workspaceSlug: 'ws-b', projectSlug: 'default', state: 'active' },
@@ -48,7 +48,7 @@ describe('project-activity-store', () => {
       expect(getProjectCounts('ws', 'proj-a')).toEqual({ active: 0, waiting: 0, done: 0 });
     });
 
-    it('[FR-TERMINAL-1070] rolls live deltas up per workspace', () => {
+    it('[FR-TERMINAL-2020] rolls live deltas up per workspace', () => {
       apply('s1', 'ws-a', 'default', 'done');
       apply('s2', 'ws-b', 'default', 'done');
 

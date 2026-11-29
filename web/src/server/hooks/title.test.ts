@@ -336,6 +336,45 @@ describe('hooks/title', () => {
     });
   });
 
+  describe('attentionMessage', () => {
+    it('[FR-TERMINAL-2080] stores the notification message while attention is set', () => {
+      const meta = baseMeta();
+      const state = makeState('sess-msg', meta);
+
+      handleNotificationAttention(
+        notificationPayload({ message: 'Claude needs your permission to use Bash' }),
+        meta,
+        state,
+        'sess-msg',
+      );
+
+      expect(meta.attentionMessage).toBe('Claude needs your permission to use Bash');
+    });
+
+    it('[FR-TERMINAL-2080] replaces the message on a later prompt while attention stays set', () => {
+      const meta = baseMeta({ needsAttention: true, attentionMessage: 'first' });
+      const state = makeState('sess-msg', meta);
+
+      handleNotificationAttention(
+        notificationPayload({ message: 'second' }),
+        meta,
+        state,
+        'sess-msg',
+      );
+
+      expect(meta.attentionMessage).toBe('second');
+    });
+
+    it('[FR-TERMINAL-2080] clears the message when attention clears', () => {
+      const meta = baseMeta({ needsAttention: true, attentionMessage: 'Allow Bash?' });
+      const state = makeState('sess-msg', meta);
+
+      handleClearAttention(userPromptSubmitPayload(), meta, state, 'sess-msg');
+
+      expect(meta.attentionMessage).toBeUndefined();
+    });
+  });
+
   describe('handleClearAttention', () => {
     it('[FR-TERMINAL-730] clears needsAttention on Stop', () => {
       const sessionId = 'sess-14';

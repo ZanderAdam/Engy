@@ -408,6 +408,23 @@ describe('terminal router', () => {
       expect(ctx.db.select().from(terminalSessionHistory).all()).toEqual([]);
     });
 
+    it('[FR-TERMINAL-2080] should clear the attention message and stamp the state change', async () => {
+      connectFakeDaemon();
+      addSession(state, 's1');
+      const meta = state.terminalSessionMeta.get('s1')!;
+      meta.transcriptPath = '/home/me/.claude/projects/repo/conv.jsonl';
+      meta.lastReply = 'Last reply';
+      meta.activityState = 'waiting';
+      meta.needsAttention = true;
+      meta.attentionMessage = 'Allow Bash?';
+      meta.activityStateAt = 1;
+
+      await caller.terminal.parkSession({ sessionId: 's1' });
+
+      expect(meta.attentionMessage).toBeUndefined();
+      expect(meta.activityStateAt).toBeGreaterThan(1);
+    });
+
     it('[FR-TERMINAL-1085] should prefer a current recap over the last reply', async () => {
       connectFakeDaemon();
       transcript = JSON.stringify({

@@ -1,11 +1,9 @@
 'use client';
 
-import { useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useOnEventsConnect, useOnServerEvent } from '@/contexts/events-context';
 import { authFetch } from '@/lib/client-auth';
 import type { SessionListItem } from '@/components/terminal/session-to-tab';
-import { projectTerminals } from '@/components/terminal/terminal-board-model';
 
 const ALL_SESSIONS_KEY = ['terminal-sessions', 'all'];
 
@@ -16,10 +14,7 @@ async function fetchAllSessions(): Promise<SessionListItem[]> {
   return data.sessions;
 }
 
-export function useProjectTerminals(
-  workspaceSlug: string,
-  projectSlug: string,
-): SessionListItem[] | undefined {
+export function useAllTerminals(): SessionListItem[] | undefined {
   const queryClient = useQueryClient();
   const { data: sessions } = useQuery({
     queryKey: ALL_SESSIONS_KEY,
@@ -28,19 +23,14 @@ export function useProjectTerminals(
     staleTime: 0,
   });
 
-  // needsAttention has no broadcast of its own, so an activity event also refetches the list.
+  // needsAttention and lastFailure have no broadcast of their own, so an activity event also
+  // refetches the list.
   const refetch = () => {
     void queryClient.invalidateQueries({ queryKey: ALL_SESSIONS_KEY });
   };
   useOnServerEvent('TERMINAL_SESSIONS_CHANGE', refetch);
-  useOnServerEvent('TERMINAL_ACTIVITY_CHANGE', (payload) => {
-    if (payload.projectSlug && payload.projectSlug !== projectSlug) return;
-    refetch();
-  });
+  useOnServerEvent('TERMINAL_ACTIVITY_CHANGE', refetch);
   useOnEventsConnect(refetch);
 
-  return useMemo(
-    () => sessions && projectTerminals(sessions, workspaceSlug, projectSlug),
-    [sessions, workspaceSlug, projectSlug],
-  );
+  return sessions;
 }

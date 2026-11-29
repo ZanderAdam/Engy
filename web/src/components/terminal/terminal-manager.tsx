@@ -5,6 +5,7 @@ import { DockviewReact, type DockviewApi, type SerializedDockview } from "dockvi
 import type { TerminalActions } from "./terminal";
 import { focusWhenFocusable } from "./focus-when-focusable";
 import { createPendingFocus } from "./pending-focus";
+import { canServeTerminalOpen, takeTerminalOpen } from "./pending-terminal-open";
 import { isStoppedTerminal, type TerminalActivityState, type TerminalTab, type TerminalScope, type TerminalPanelParams, type SplitPosition, type TerminalDropdownGroup, type TerminalRailGroup } from "./types";
 import { TerminalDockContext, type TerminalDockContextValue } from "./terminal-dock-context";
 import { TerminalDockPanel } from "./terminal-dock-panel";
@@ -223,6 +224,7 @@ export function TerminalManager({ onCollapse, onReveal, defaultScope, extraDropd
   // Bumped whenever the tab set or active panel changes, to re-publish the
   // snapshot for the rail (see the publish effect below).
   const [tabsVersion, setTabsVersion] = useState(0);
+  const [sessionsRestored, setSessionsRestored] = useState(false);
   const bumpTabs = useCallback(() => setTabsVersion((v) => v + 1), []);
 
   const openTerminal = useCallback((scope?: TerminalScope, position?: SplitPosition) => {
@@ -849,6 +851,7 @@ export function TerminalManager({ onCollapse, onReveal, defaultScope, extraDropd
 
                 scheduleLayoutSave();
                 pendingFocus.flush(api);
+                setSessionsRestored(true);
                 return;
               } catch (err) {
                 restoringRef.current = false;
@@ -873,8 +876,12 @@ export function TerminalManager({ onCollapse, onReveal, defaultScope, extraDropd
             });
           }
           pendingFocus.flush(api);
+          setSessionsRestored(true);
         })
-        .catch((err: unknown) => console.error('Failed to restore terminal sessions:', err));
+        .catch((err: unknown) => {
+          console.error('Failed to restore terminal sessions:', err);
+          setSessionsRestored(true);
+        });
     },
     [
       pendingFocus,
@@ -886,6 +893,17 @@ export function TerminalManager({ onCollapse, onReveal, defaultScope, extraDropd
       getLayoutKey,
     ],
   );
+
+  const tabActive = tabCtx?.isActive ?? true;
+  useEffect(() => {
+    const dock = {
+      receivesExternalEvents: !disableExternalEvents,
+      sessionsRestored,
+      tabActive,
+      scope: defaultScope,
+    };
+    if (canServeTerminalOpen(dock) && takeTerminalOpen(dock.scope.groupKey)) openTerminal();
+  }, [disableExternalEvents, sessionsRestored, tabActive, defaultScope, openTerminal]);
 
   // Publish the live tab snapshot for the terminal rail whenever tabs or the
   // active panel change. Keyed by tab + scope and cleared on unmount so a scope

@@ -162,6 +162,25 @@ describe('terminal relay', () => {
       expect(s2.lastFailure).toBeUndefined();
     });
 
+    it('[FR-TERMINAL-2080] surfaces attentionMessage and activityStateAt', () => {
+      const state = makeState([
+        [
+          's1',
+          meta({ needsAttention: true, attentionMessage: 'Allow Edit?', activityStateAt: 42 }),
+        ],
+      ]);
+
+      const [item] = listTerminalSessions(state, {
+        all: true,
+        groupKey: null,
+        scopeType: '',
+        scopeLabel: '',
+      });
+
+      expect(item.attentionMessage).toBe('Allow Edit?');
+      expect(item.activityStateAt).toBe(42);
+    });
+
     it('[FR-TERMINAL-800] surfaces hookDriven, defaulting to false when unset', () => {
       const state = makeState([
         ['s1', meta({ hookDriven: true })],

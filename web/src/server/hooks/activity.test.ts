@@ -52,6 +52,27 @@ describe('hooks/activity', () => {
     ctx.cleanup();
   });
 
+  describe('activityStateAt', () => {
+    it('[FR-TERMINAL-2080] stamps the time of a state change', () => {
+      const meta = baseMeta({ activityState: 'idle' });
+      ctx.state.terminalSessionMeta.set('sess-at', meta);
+      const before = Date.now();
+
+      applyActivityState(ctx.state, 'sess-at', 'active', 'hook');
+
+      expect(meta.activityStateAt).toBeGreaterThanOrEqual(before);
+    });
+
+    it('[FR-TERMINAL-2080] keeps the stamp when the state does not change', () => {
+      const meta = baseMeta({ activityState: 'active', activityStateAt: 1 });
+      ctx.state.terminalSessionMeta.set('sess-at', meta);
+
+      applyActivityState(ctx.state, 'sess-at', 'active', 'hook');
+
+      expect(meta.activityStateAt).toBe(1);
+    });
+  });
+
   describe('FR-TERMINAL-760 mappings', () => {
     it('UserPromptSubmit sets active', () => {
       const meta = baseMeta();
@@ -247,7 +268,7 @@ describe('hooks/activity', () => {
       expect(change?.payload.hookDriven).toBeUndefined();
     });
 
-    it('[FR-TERMINAL-1070] broadcasts the workspace in a field the events scope does not filter', () => {
+    it('[FR-TERMINAL-2020] broadcasts the workspace in a field the events scope does not filter', () => {
       const meta = { ...baseMeta(), workspaceSlug: 'ws-b', projectSlug: 'default' };
       ctx.state.terminalSessionMeta.set('sess-broadcast-workspace', meta);
       const { events } = captureBroadcasts(ctx);

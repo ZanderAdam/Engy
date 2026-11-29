@@ -214,7 +214,10 @@ function respawnLostSession(
     delete meta.brief;
   }
   const wasQuiet = meta.activityState !== 'active';
-  if (meta.agentType) meta.activityState = 'active';
+  if (meta.agentType) {
+    if (wasQuiet) meta.activityStateAt = Date.now();
+    meta.activityState = 'active';
+  }
   if (wasDormant || trackedDirReset || wasQuiet) persistTerminalSession(sessionId, meta);
   broadcastTerminalSessionsChange('created', sessionId, meta.groupKey);
 }
@@ -538,6 +541,7 @@ async function handleTerminalConnection(
   // command is stored resolved (MCP session placeholder → real sessionId) so
   // the per-session endpoint in the meta matches what the PTY actually runs.
   const metaFromParams: TerminalSessionMeta = {
+    activityStateAt: Date.now(),
     scopeType,
     scopeLabel,
     workingDir,

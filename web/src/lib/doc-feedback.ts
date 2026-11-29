@@ -56,7 +56,7 @@ function bodyStartLine(mdLines: string[]): number {
   return close === -1 ? 0 : close + 1;
 }
 
-export interface QuoteInText {
+interface QuoteInText {
   exact: string;
   prefix?: string;
   suffix?: string;

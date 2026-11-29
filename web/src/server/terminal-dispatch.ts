@@ -771,6 +771,7 @@ export function spawnAgentTerminal(
     // message queues in the inbox and flushes on the CLI's first idle/done
     // settle, instead of being pasted into a half-booted TUI and lost.
     activityState: 'active',
+    activityStateAt: Date.now(),
     cols: SPAWNED_TERMINAL_COLS,
     rows: SPAWNED_TERMINAL_ROWS,
   };
@@ -851,6 +852,7 @@ export function markSessionDormant(sessionId: string, meta: TerminalSessionMeta)
   meta.dormant = true;
   // The PTY is gone; a leftover waiting/done badge would keep asking for
   // attention no restore will ever satisfy.
+  if (meta.activityState !== 'idle') meta.activityStateAt = Date.now();
   meta.activityState = 'idle';
   persistTerminalSession(sessionId, meta);
   if (meta.projectSlug) {
@@ -881,6 +883,7 @@ export function parkTerminalSession(
   meta.brief = brief;
   meta.activeSubagents = undefined;
   meta.needsAttention = false;
+  meta.attentionMessage = undefined;
   markSessionDormant(sessionId, meta);
   daemon.send(JSON.stringify({ t: 'kill', sessionId } satisfies TerminalKillCmd));
   state.daemonTerminalSessions.ids.delete(sessionId);

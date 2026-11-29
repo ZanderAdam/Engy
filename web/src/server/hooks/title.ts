@@ -52,6 +52,7 @@ export const handleStopTitle: HookHandler = (payload, meta, state, sessionId) =>
 function setAttention(sessionId: string, meta: TerminalSessionMeta, value: boolean): void {
   if (Boolean(meta.needsAttention) === value) return;
   meta.needsAttention = value;
+  if (!value) meta.attentionMessage = undefined;
   persistTerminalSession(sessionId, meta);
 }
 
@@ -76,7 +77,14 @@ export const handleNotificationAttention: HookHandler = (payload, meta, _state, 
 
   const type = resolveNotificationType(payload);
   if (!type || !ATTENTION_NOTIFICATION_TYPES.has(type)) return;
-  if (meta.needsAttention) return;
+
+  const message =
+    typeof payload.message === 'string' && payload.message ? payload.message : undefined;
+  meta.attentionMessage = message;
+  if (meta.needsAttention) {
+    persistTerminalSession(sessionId, meta);
+    return;
+  }
 
   setAttention(sessionId, meta, true);
   broadcastTerminalAttention({
@@ -84,7 +92,7 @@ export const handleNotificationAttention: HookHandler = (payload, meta, _state, 
     sessionWorkspaceSlug: meta.workspaceSlug,
     projectSlug: meta.projectSlug,
     label: meta.renamedLabel ?? meta.lastTitle ?? meta.scopeLabel,
-    message: typeof payload.message === 'string' && payload.message ? payload.message : undefined,
+    message,
   });
 };
 

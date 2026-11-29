@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import type { WebSocket } from 'ws';
 import type { AppState } from '../trpc/context';
 import { setupTestDb, type TestContext } from '../trpc/test-helpers';
 import { connectWorker, createDispatch } from '../terminal-dispatch';
@@ -76,6 +77,30 @@ describe('hooks/failure', () => {
         'w1',
       );
       expect(meta.lastFailure).toBeUndefined();
+    });
+
+    it('[FR-TERMINAL-2080] broadcasts an activity change so open boards refresh', () => {
+      const meta = addSession(state, 'w1');
+      const events: Array<{ type: string; payload: { sessionId: string } }> = [];
+      state.fileChangeListeners.add({
+        readyState: 1,
+        OPEN: 1,
+        send: (data: string) => events.push(JSON.parse(data)),
+      } as unknown as WebSocket);
+
+      recordStopFailure(
+        hookPayload('StopFailure', { error_type: 'rate_limit' }),
+        meta,
+        state,
+        'w1',
+      );
+
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          type: 'TERMINAL_ACTIVITY_CHANGE',
+          payload: expect.objectContaining({ sessionId: 'w1' }),
+        }),
+      );
     });
   });
 

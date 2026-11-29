@@ -19,6 +19,10 @@ interface PersistedTabsV1 {
 
 const PERSIST_KEY = 'engy:tabs:v1';
 
+export const TERMINALS_TAB_ID = 'terminals';
+export const TERMINALS_PATH = '/terminals';
+const TERMINALS_TITLE = 'Terminals';
+
 export function normalizeVirtualPath(raw: string): string {
   if (!raw) return '/';
   try {
@@ -75,6 +79,7 @@ function deriveTitleSegments(virtualPath: string): string[] {
       return dirName ? ['open', dirName] : ['open'];
     }
     if (section === 'inbox') return ['Inbox'];
+    if (section === 'terminals') return [TERMINALS_TITLE];
     return [section ?? 'engy'];
   }
   const parts: string[] = [workspace];
@@ -113,6 +118,7 @@ export function deriveDocumentTitle(virtualPath: string): string {
       return dirName ? `${dirName} · Open · Engy` : 'Open · Engy';
     }
     if (section === 'inbox') return 'Inbox · Engy';
+    if (section === 'terminals') return `${TERMINALS_TITLE} · Engy`;
     return 'Engy';
   }
   const parts: string[] = [];
@@ -244,6 +250,10 @@ export function navigateTab(tabs: Tab[], tabId: string, path: string): Tab[] {
  * in place so it can never steal focus from the visible tab.
  */
 export function navigateOrReuseTab(state: TabsState, tabId: string, path: string): TabsState {
+  if (isTerminalsPath(path)) {
+    return tabId === state.activeTabId ? { ...state, activeTabId: TERMINALS_TAB_ID } : state;
+  }
+  if (tabId === TERMINALS_TAB_ID) return openFromTerminalsTab(state, path);
   if (tabId === state.activeTabId) {
     const existing = findReusableProjectTab(state.tabs, path);
     if (existing && existing.id !== tabId) {
@@ -263,6 +273,7 @@ function withSearchParam(virtualPath: string, name: string, value: string): stri
 }
 
 export function redirectTab(state: TabsState, tabId: string, path: string): TabsState {
+  if (tabId === TERMINALS_TAB_ID) return openFromTerminalsTab(state, path);
   const terminal = searchParam(path, 'terminal');
   const current = state.tabs.find((t) => t.id === tabId);
   const existing = findReusableProjectTab(state.tabs, path);
@@ -280,6 +291,55 @@ export function redirectTab(state: TabsState, tabId: string, path: string): Tabs
     tabs: navigateTab(remaining, existing.id, target),
     activeTabId: state.activeTabId === tabId ? existing.id : state.activeTabId,
   };
+}
+
+export function isTerminalsPath(virtualPath: string): boolean {
+  return virtualPath.split('?')[0] === TERMINALS_PATH;
+}
+
+function makeTerminalsTab(): Tab {
+  return {
+    id: TERMINALS_TAB_ID,
+    virtualPath: TERMINALS_PATH,
+    title: TERMINALS_TITLE,
+    lastActiveAt: Date.now(),
+  };
+}
+
+/**
+ * Keeps the Terminals tab first and unique. Any other tab on its path folds into it, and
+ * focus moves to it when the focused tab is gone.
+ */
+export function withTerminalsTab(state: TabsState): TabsState {
+  const existing = state.tabs.find((t) => t.id === TERMINALS_TAB_ID);
+  const pinned =
+    existing && existing.virtualPath === TERMINALS_PATH ? existing : makeTerminalsTab();
+  const rest = state.tabs.filter(
+    (t) => t.id !== TERMINALS_TAB_ID && !isTerminalsPath(t.virtualPath),
+  );
+  const activeTabId = rest.some((t) => t.id === state.activeTabId)
+    ? state.activeTabId
+    : TERMINALS_TAB_ID;
+  const unchanged =
+    state.tabs[0] === pinned &&
+    rest.length === state.tabs.length - 1 &&
+    activeTabId === state.activeTabId;
+  if (unchanged) return state;
+  return { tabs: [pinned, ...rest], activeTabId };
+}
+
+/**
+ * The Terminals tab never leaves its board: a navigation from it opens the target in a
+ * project tab (an open one when it shows the same project and worktree) and focuses it.
+ */
+function openFromTerminalsTab(state: TabsState, path: string): TabsState {
+  if (isTerminalsPath(path)) return state;
+  const existing = findReusableProjectTab(state.tabs, path);
+  if (existing) {
+    return { tabs: navigateTab(state.tabs, existing.id, path), activeTabId: existing.id };
+  }
+  const opened = makeTab(path);
+  return { tabs: [...state.tabs, opened], activeTabId: opened.id };
 }
 
 /**

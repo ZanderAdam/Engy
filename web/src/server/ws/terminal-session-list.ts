@@ -19,8 +19,10 @@ interface TerminalSessionListItem {
   railGroup?: TerminalRailGroup;
   lastTitle?: string;
   needsAttention: boolean;
+  attentionMessage?: string;
   orchestrator: boolean;
   activityState: string;
+  activityStateAt?: number;
   status: 'active' | 'suspended';
   browserCount: number;
   /** PTY lost on a daemon restart — the tab is restorable, not live. */
@@ -92,8 +94,10 @@ export function listTerminalSessions(
         railGroup: m.railGroup,
         lastTitle: m.lastTitle,
         needsAttention: m.needsAttention === true,
+        attentionMessage: m.attentionMessage,
         orchestrator: m.orchestrator === true,
         activityState: m.activityState ?? 'idle',
+        activityStateAt: m.activityStateAt,
         status: browserCount > 0 ? ('active' as const) : ('suspended' as const),
         browserCount,
         dormant: m.dormant === true,

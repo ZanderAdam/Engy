@@ -44,6 +44,7 @@ export function applyActivityState(
   if (!meta || meta.dormant) return;
   if (source === 'relay' && isWithinHookTrustWindow(meta)) return;
 
+  if (meta.activityState !== next) meta.activityStateAt = Date.now();
   meta.activityState = next;
   persistTerminalSession(sessionId, meta);
   broadcastTerminalActivityChange({

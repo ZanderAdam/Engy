@@ -1,4 +1,4 @@
-export type LiveToggleSlot = 'toolbar' | 'panel' | null;
+type LiveToggleSlot = 'toolbar' | 'panel' | null;
 
 interface LiveToggleSlotInput {
   commentable: boolean;

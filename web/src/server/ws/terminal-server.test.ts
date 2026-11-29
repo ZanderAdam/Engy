@@ -360,6 +360,19 @@ describe('Terminal WebSocket Server', () => {
       expect(state.terminalSessionMeta.get('sess-agent')?.agentType).toBe('codex');
     });
 
+    it('[FR-TERMINAL-2080] should stamp activityStateAt when a browser spawns a session', async () => {
+      const daemonWs = await connectDaemonRelay(port);
+      const spawnPromise = waitForMessage(daemonWs);
+      const before = Date.now();
+
+      await connectBrowser(port, { sessionId: 'sess-stamp', workingDir: '/tmp' });
+      await spawnPromise;
+
+      expect(state.terminalSessionMeta.get('sess-stamp')?.activityStateAt).toBeGreaterThanOrEqual(
+        before,
+      );
+    });
+
     it('[FR-TERMINAL-280] should deliver a queued dispatch when the worker transitions to idle', async () => {
       const daemonWs = await connectDaemonRelay(port);
       const spawnPromise = waitForMessage(daemonWs);

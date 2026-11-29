@@ -1,15 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionListItem } from './session-to-tab';
 import {
-  groupTerminalsByLane,
-  holdLanes,
-  LANE_HOLD_MS,
-  msUntilNextLaneChange,
-  projectTerminals,
-  shownLane,
-  terminalLaneOf,
-  type LaneHolds,
-  type TerminalLane,
+  buildBoardRows,
+  cardDetails,
+  COLUMN_HOLD_MS,
+  countByColumn,
+  holdColumns,
+  msUntilNextColumnChange,
+  projectColor,
+  shownColumn,
+  terminalColumnOf,
+  type BoardProject,
+  type ColumnHolds,
 } from './terminal-board-model';
 
 function session(overrides: Partial<SessionListItem> = {}): SessionListItem {
@@ -27,189 +29,247 @@ function session(overrides: Partial<SessionListItem> = {}): SessionListItem {
   };
 }
 
+function project(overrides: Partial<BoardProject> = {}): BoardProject {
+  return {
+    workspaceSlug: 'engy',
+    workspaceName: 'Engy',
+    projectSlug: 'initial',
+    projectName: 'initial',
+    isDefault: false,
+    archived: false,
+    ...overrides,
+  };
+}
+
 describe('terminal board model', () => {
-  describe('terminalLaneOf', () => {
+  describe('terminalColumnOf', () => {
     it.each([
-      ['idle', 'idle'],
-      ['active', 'active'],
-      ['waiting', 'waiting'],
+      ['waiting', 'needs'],
+      ['active', 'running'],
       ['done', 'done'],
-    ] as const)('[FR-TERMINAL-1040] should put a %s session in the %s lane', (state, lane) => {
-      expect(terminalLaneOf(session({ activityState: state }))).toBe(lane);
+      ['idle', 'done'],
+    ] as const)('[FR-TERMINAL-2040] should put a %s session in the %s column', (state, column) => {
+      expect(terminalColumnOf(session({ activityState: state }))).toBe(column);
     });
 
-    it('[FR-TERMINAL-1040] should put a session with no state in the idle lane', () => {
-      expect(terminalLaneOf(session({ activityState: undefined }))).toBe('idle');
+    it('[FR-TERMINAL-2040] should put a session that needs attention in needs you', () => {
+      expect(terminalColumnOf(session({ activityState: 'active', needsAttention: true }))).toBe(
+        'needs',
+      );
     });
 
-    it('[FR-TERMINAL-1040] should put a dormant session in backlog whatever its state', () => {
-      expect(terminalLaneOf(session({ dormant: true, activityState: 'idle' }))).toBe('backlog');
-      expect(terminalLaneOf(session({ dormant: true, activityState: 'done' }))).toBe('backlog');
-    });
-  });
-
-  describe('projectTerminals', () => {
-    it('[FR-TERMINAL-1030] should keep the sessions of every worktree of the project', () => {
-      const sessions = [
-        session({ sessionId: 'main' }),
-        session({ sessionId: 'wt', worktreeBranch: 'feature' }),
-      ];
-
-      const ids = projectTerminals(sessions, 'engy', 'initial').map((s) => s.sessionId);
-
-      expect(ids).toEqual(['main', 'wt']);
-    });
-
-    it('[FR-TERMINAL-1030] should drop sessions of other projects and scopes', () => {
-      const sessions = [
-        session({ sessionId: 'other', projectSlug: 'other' }),
-        session({ sessionId: 'workspace', projectSlug: undefined }),
-      ];
-
-      expect(projectTerminals(sessions, 'engy', 'initial')).toEqual([]);
-    });
-
-    it('[FR-TERMINAL-1030] should drop a same-slug project of another workspace', () => {
-      const sessions = [session({ workspaceSlug: 'other', projectSlug: 'default' })];
-
-      expect(projectTerminals(sessions, 'engy', 'default')).toEqual([]);
+    it('[FR-TERMINAL-2040] should put a failed session in error whatever its activity', () => {
+      const lastFailure = { type: 'rate_limit', message: '', at: 1 };
+      expect(terminalColumnOf(session({ activityState: 'active', lastFailure }))).toBe('error');
+      expect(terminalColumnOf(session({ activityState: 'done', lastFailure }))).toBe('error');
     });
   });
 
-  describe('groupTerminalsByLane', () => {
-    it('[FR-TERMINAL-1040] should list each session in exactly one lane', () => {
-      const lanes = groupTerminalsByLane([
-        session({ sessionId: 'a', activityState: 'active' }),
-        session({ sessionId: 'b', activityState: 'waiting' }),
-        session({ sessionId: 'c', dormant: true }),
+  describe('buildBoardRows', () => {
+    it('[FR-TERMINAL-2040] should give every listed project a row, sessions or not', () => {
+      const rows = buildBoardRows(
+        [
+          project(),
+          project({
+            workspaceSlug: 'carry',
+            workspaceName: 'carry',
+            projectSlug: 'mono',
+            projectName: 'monorepo',
+          }),
+        ],
+        [],
+      );
+
+      expect(rows.map((r) => [r.label, r.sessionCount])).toEqual([
+        ['Engy / initial', 0],
+        ['carry / monorepo', 0],
       ]);
-
-      expect(lanes.active.map((s) => s.sessionId)).toEqual(['a']);
-      expect(lanes.waiting.map((s) => s.sessionId)).toEqual(['b']);
-      expect(lanes.backlog.map((s) => s.sessionId)).toEqual(['c']);
-      expect(lanes.idle).toEqual([]);
-      expect(lanes.done).toEqual([]);
     });
 
-    it('[FR-TERMINAL-1170] should place sessions by the lane function it is given', () => {
-      const lanes = groupTerminalsByLane([session({ activityState: 'active' })], () => 'done');
+    it('[FR-TERMINAL-2040] should name a default project by its workspace', () => {
+      const [row] = buildBoardRows([project({ isDefault: true, projectName: 'Default' })], []);
+      expect(row.label).toBe('Engy');
+    });
 
-      expect(lanes.done.map((s) => s.sessionId)).toEqual(['s1']);
-      expect(lanes.active).toEqual([]);
+    it('[FR-TERMINAL-2040] should place sessions of every workspace in their own project row', () => {
+      const rows = buildBoardRows(
+        [project(), project({ workspaceSlug: 'other', workspaceName: 'Other' })],
+        [
+          session({ sessionId: 'a', activityState: 'active' }),
+          session({ sessionId: 'b', activityState: 'waiting' }),
+          session({ sessionId: 'c', workspaceSlug: 'other' }),
+        ],
+      );
+
+      expect(rows[0].cells.running.map((s) => s.sessionId)).toEqual(['a']);
+      expect(rows[0].cells.needs.map((s) => s.sessionId)).toEqual(['b']);
+      expect(rows[0].sessionCount).toBe(2);
+      expect(rows[1].cells.done.map((s) => s.sessionId)).toEqual(['c']);
+    });
+
+    it('[FR-TERMINAL-2040] should leave out parked sessions and sessions without a project', () => {
+      const [row] = buildBoardRows(
+        [project()],
+        [
+          session({ sessionId: 'parked', dormant: true }),
+          session({ sessionId: 'workspace-only', projectSlug: undefined }),
+        ],
+      );
+      expect(row.sessionCount).toBe(0);
+    });
+
+    it('[FR-TERMINAL-2040] should hide an archived project without live sessions', () => {
+      const rows = buildBoardRows([project({ archived: true })], []);
+      expect(rows).toEqual([]);
+    });
+
+    it('[FR-TERMINAL-2040] should keep an archived project that still has a live session', () => {
+      const rows = buildBoardRows([project({ archived: true })], [session()]);
+      expect(rows).toHaveLength(1);
+    });
+
+    it('[FR-TERMINAL-2040] should add a row for a session whose project is not listed', () => {
+      const rows = buildBoardRows([], [session({ workspaceSlug: 'ws', projectSlug: 'gone' })]);
+      expect(rows.map((r) => r.label)).toEqual(['ws / gone']);
+    });
+
+    it('[FR-TERMINAL-2070] should place sessions by the column function it is given', () => {
+      const [row] = buildBoardRows(
+        [project()],
+        [session({ activityState: 'active' })],
+        () => 'error',
+      );
+      expect(row.cells.error).toHaveLength(1);
     });
   });
 
-  describe('lane hold', () => {
-    const working = session({ activityState: 'active' });
-    const done = session({ activityState: 'done' });
-    const waiting = session({ activityState: 'waiting' });
+  describe('countByColumn', () => {
+    it('[FR-TERMINAL-2040] should count sessions per column over all rows', () => {
+      const rows = buildBoardRows(
+        [project(), project({ projectSlug: 'b' })],
+        [
+          session({ sessionId: 'a', activityState: 'waiting' }),
+          session({ sessionId: 'b', projectSlug: 'b', activityState: 'waiting' }),
+          session({ sessionId: 'c', activityState: 'done' }),
+        ],
+      );
+      expect(countByColumn(rows)).toEqual({ needs: 2, running: 0, error: 0, done: 1 });
+    });
+  });
 
-    function shownAfter(steps: [SessionListItem, number][]): TerminalLane {
-      let holds: LaneHolds = {};
-      let last = steps[0][0];
-      for (const [s, at] of steps) {
-        holds = holdLanes(holds, [s], at);
-        last = s;
-      }
-      return shownLane(holds[last.sessionId], last);
+  describe('projectColor', () => {
+    it('[FR-TERMINAL-2050] should give a project the same color every time', () => {
+      expect(projectColor('engy/initial')).toBe(projectColor('engy/initial'));
+    });
+  });
+
+  describe('cardDetails', () => {
+    const at = new Date(2026, 10, 29, 9, 5).getTime();
+
+    it('[FR-TERMINAL-2050] should show the prompt text for a session that needs you', () => {
+      const details = cardDetails(
+        session({
+          activityState: 'waiting',
+          attentionMessage: 'Allow Bash(rm -rf dist)?',
+          activityStateAt: at,
+        }),
+        'needs',
+        'lobby sync',
+      );
+      expect(details).toEqual({ time: '09h05', context: 'Allow Bash(rm -rf dist)?' });
+    });
+
+    it('[FR-TERMINAL-2050] should show the failure message and time for an error', () => {
+      const details = cardDetails(
+        session({ lastFailure: { type: 'rate_limit', message: 'Tests failing', at } }),
+        'error',
+        'skeleton AI',
+      );
+      expect(details).toEqual({ time: '09h05', context: 'Tests failing' });
+    });
+
+    it('[FR-TERMINAL-2050] should fall back to the failure type when there is no message', () => {
+      const details = cardDetails(
+        session({ lastFailure: { type: 'rate_limit', message: '', at } }),
+        'error',
+        'x',
+      );
+      expect(details.context).toBe('rate_limit');
+    });
+
+    it('[FR-TERMINAL-2050] should show the last title unless it is already the label', () => {
+      const s = session({ lastTitle: 'Done. 1 commit', activityStateAt: at });
+      expect(cardDetails(s, 'done', 'worktree cleanup').context).toBe('Done. 1 commit');
+      expect(cardDetails(s, 'done', 'Done. 1 commit').context).toBeNull();
+    });
+
+    it('[FR-TERMINAL-2050] should show no time before the first state change', () => {
+      expect(cardDetails(session(), 'done', 'x').time).toBeNull();
+    });
+  });
+
+  describe('column hold', () => {
+    const at = (state: SessionListItem['activityState'], id = 's1') =>
+      session({ sessionId: id, activityState: state });
+
+    function advance(holds: ColumnHolds, sessions: SessionListItem[], now: number) {
+      return holdColumns(holds, sessions, now);
     }
 
-    it('[FR-TERMINAL-1170] should show a new session in its lane at once', () => {
-      expect(shownAfter([[working, 0]])).toBe('active');
+    it('[FR-TERMINAL-2070] should show a new session in its column at once', () => {
+      const holds = advance({}, [at('active')], 0);
+      expect(shownColumn(holds.s1, at('active'))).toBe('running');
     });
 
-    it('[FR-TERMINAL-1170] should keep the old lane until the new one holds for the hold time', () => {
-      expect(
-        shownAfter([
-          [working, 0],
-          [done, 1_000],
-          [done, 1_000 + LANE_HOLD_MS - 1],
-        ]),
-      ).toBe('active');
-      expect(
-        shownAfter([
-          [working, 0],
-          [done, 1_000],
-          [done, 1_000 + LANE_HOLD_MS],
-        ]),
-      ).toBe('done');
+    it('[FR-TERMINAL-2070] should keep the old column until the new one holds for the hold time', () => {
+      let holds = advance({}, [at('active')], 0);
+      holds = advance(holds, [at('done')], 1_000);
+      expect(shownColumn(holds.s1, at('done'))).toBe('running');
+
+      holds = advance(holds, [at('done')], 1_000 + COLUMN_HOLD_MS - 1);
+      expect(shownColumn(holds.s1, at('done'))).toBe('running');
+
+      holds = advance(holds, [at('done')], 1_000 + COLUMN_HOLD_MS);
+      expect(shownColumn(holds.s1, at('done'))).toBe('done');
     });
 
-    it('[FR-TERMINAL-1170] should not move a card whose state flips back inside the hold time', () => {
-      expect(
-        shownAfter([
-          [working, 0],
-          [done, 1_000],
-          [working, 2_000],
-          [working, 2_000 + LANE_HOLD_MS],
-        ]),
-      ).toBe('active');
+    it('[FR-TERMINAL-2070] should not move a card whose column flips back inside the hold time', () => {
+      let holds = advance({}, [at('active')], 0);
+      holds = advance(holds, [at('done')], 1_000);
+      holds = advance(holds, [at('active')], 2_000);
+      holds = advance(holds, [at('active')], 2_000 + COLUMN_HOLD_MS);
+      expect(shownColumn(holds.s1, at('active'))).toBe('running');
+      expect(msUntilNextColumnChange(holds, 2_000 + COLUMN_HOLD_MS)).toBeNull();
     });
 
-    it('[FR-TERMINAL-1170] should restart the hold when the pending lane changes', () => {
-      const steps: [SessionListItem, number][] = [
-        [working, 0],
-        [done, 1_000],
-        [waiting, 3_000],
-      ];
+    it('[FR-TERMINAL-2070] should restart the hold when the pending column changes', () => {
+      let holds = advance({}, [at('active')], 0);
+      holds = advance(holds, [at('done')], 1_000);
+      holds = advance(holds, [at('waiting')], 3_000);
+      holds = advance(holds, [at('waiting')], 1_000 + COLUMN_HOLD_MS);
+      expect(shownColumn(holds.s1, at('waiting'))).toBe('running');
 
-      expect(shownAfter([...steps, [waiting, 1_000 + LANE_HOLD_MS]])).toBe('active');
-      expect(shownAfter([...steps, [waiting, 3_000 + LANE_HOLD_MS]])).toBe('waiting');
+      holds = advance(holds, [at('waiting')], 3_000 + COLUMN_HOLD_MS);
+      expect(shownColumn(holds.s1, at('waiting'))).toBe('needs');
     });
 
-    it('[FR-TERMINAL-1170] should move a card to idle or backlog at once', () => {
-      const idle = session({ activityState: 'idle' });
-      const parked = session({ dormant: true });
-
-      expect(
-        shownAfter([
-          [working, 0],
-          [idle, 1],
-        ]),
-      ).toBe('idle');
-      expect(
-        shownAfter([
-          [working, 0],
-          [parked, 1],
-        ]),
-      ).toBe('backlog');
-      expect(
-        shownAfter([
-          [parked, 0],
-          [working, 1],
-        ]),
-      ).toBe('active');
+    it('[FR-TERMINAL-2070] should not count a move inside one column as a change', () => {
+      let holds = advance({}, [at('done')], 0);
+      const before = holds;
+      holds = advance(holds, [at('idle')], 1_000);
+      expect(holds).toBe(before);
     });
 
-    it('[FR-TERMINAL-1170] should drop the hold of a removed session', () => {
-      const holds = holdLanes({}, [working], 0);
-
-      expect(holdLanes(holds, [], 1)).toEqual({});
+    it('[FR-TERMINAL-2070] should drop the hold of a removed session', () => {
+      const holds = advance({}, [at('active', 'a'), at('active', 'b')], 0);
+      expect(Object.keys(advance(holds, [at('active', 'a')], 1))).toEqual(['a']);
     });
 
-    it('[FR-TERMINAL-1170] should keep the same holds object when nothing changes', () => {
-      const holds = holdLanes({}, [working], 0);
-
-      expect(holdLanes(holds, [working], 10)).toBe(holds);
-    });
-
-    it('[FR-TERMINAL-1170] should keep the same holds object for a repeated session id', () => {
-      const holds = holdLanes({}, [working, working], 0);
-
-      expect(holdLanes(holds, [working, working], 10)).toBe(holds);
-    });
-
-    describe('msUntilNextLaneChange', () => {
-      it('[FR-TERMINAL-1170] should return null when no move is pending', () => {
-        expect(msUntilNextLaneChange(holdLanes({}, [working], 0), 0)).toBeNull();
-      });
-
-      it('[FR-TERMINAL-1170] should return the time left on the soonest pending move', () => {
-        const holds = holdLanes(holdLanes({}, [working], 0), [done], 1_000);
-
-        expect(msUntilNextLaneChange(holds, 2_000)).toBe(LANE_HOLD_MS - 1_000);
-        expect(msUntilNextLaneChange(holds, 1_000 + LANE_HOLD_MS + 50)).toBe(0);
-      });
+    it('[FR-TERMINAL-2070] should return the time left on the soonest pending move', () => {
+      let holds = advance({}, [at('active', 'a'), at('active', 'b')], 0);
+      holds = advance(holds, [at('done', 'a'), at('active', 'b')], 1_000);
+      holds = advance(holds, [at('done', 'a'), at('done', 'b')], 2_000);
+      expect(msUntilNextColumnChange(holds, 3_000)).toBe(COLUMN_HOLD_MS - 2_000);
     });
   });
 });

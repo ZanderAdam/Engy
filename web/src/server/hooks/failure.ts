@@ -1,4 +1,5 @@
 import type { TerminalSessionMeta } from '../trpc/context';
+import { broadcastTerminalActivityChange } from '../ws/broadcast';
 import { persistTerminalSession } from '../ws/terminal-session-store';
 import { isSubagentEvent } from './shared';
 import type { HookHandler, HookPayload } from './types';
@@ -55,6 +56,13 @@ export const recordStopFailure: HookHandler = (payload, meta, _state, sessionId)
     at: Date.now(),
   };
   persistTerminalSession(sessionId, meta);
+  broadcastTerminalActivityChange({
+    sessionId,
+    sessionWorkspaceSlug: meta.workspaceSlug,
+    projectSlug: meta.projectSlug,
+    state: meta.activityState,
+    hookDriven: meta.hookDriven,
+  });
 };
 
 function clearFailure(payload: HookPayload, meta: TerminalSessionMeta, sessionId: string): void {

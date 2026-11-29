@@ -13,6 +13,9 @@ import {
   normalizeVirtualPath,
   projectTabKey,
   redirectTab,
+  TERMINALS_PATH,
+  TERMINALS_TAB_ID,
+  withTerminalsTab,
   type Tab,
 } from './tab-state';
 
@@ -413,6 +416,92 @@ describe('tab-state dedup', () => {
   });
 });
 
+describe('Terminals tab', () => {
+  const terminals = tab({ id: TERMINALS_TAB_ID, virtualPath: TERMINALS_PATH });
+  const project = tab({ id: 'p', virtualPath: '/w/eng/projects/initial/docs' });
+
+  describe('withTerminalsTab', () => {
+    it('[FR-TERMINAL-2030] should add the Terminals tab first when it is missing', () => {
+      const next = withTerminalsTab({ tabs: [project], activeTabId: 'p' });
+      expect(next.tabs.map((t) => t.id)).toEqual([TERMINALS_TAB_ID, 'p']);
+      expect(next.activeTabId).toBe('p');
+    });
+
+    it('[FR-TERMINAL-2030] should move the Terminals tab back to the front', () => {
+      const next = withTerminalsTab({ tabs: [project, terminals], activeTabId: 'p' });
+      expect(next.tabs.map((t) => t.id)).toEqual([TERMINALS_TAB_ID, 'p']);
+    });
+
+    it('[FR-TERMINAL-2030] should fold another tab on the board path into it and focus it', () => {
+      const stray = tab({ id: 'stray', virtualPath: TERMINALS_PATH });
+      const next = withTerminalsTab({ tabs: [terminals, project, stray], activeTabId: 'stray' });
+      expect(next.tabs.map((t) => t.id)).toEqual([TERMINALS_TAB_ID, 'p']);
+      expect(next.activeTabId).toBe(TERMINALS_TAB_ID);
+    });
+
+    it('[FR-TERMINAL-2030] should keep the same state when it is already in place', () => {
+      const state = { tabs: [terminals, project], activeTabId: 'p' };
+      expect(withTerminalsTab(state)).toBe(state);
+    });
+
+    it('[FR-TERMINAL-2030] should keep the Terminals tab after close others and close all', () => {
+      const state = { tabs: [terminals, project], activeTabId: 'p' };
+      expect(withTerminalsTab(closeOtherTabs(state, 'p')).tabs.map((t) => t.id)).toEqual([
+        TERMINALS_TAB_ID,
+        'p',
+      ]);
+      expect(withTerminalsTab(collapseToFreshTab()).tabs[0].id).toBe(TERMINALS_TAB_ID);
+    });
+
+    it('[FR-TERMINAL-2030] should open on the Terminals tab for the board URL', () => {
+      const next = withTerminalsTab(computeInitialTabs(TERMINALS_PATH, []));
+      expect(next.tabs.map((t) => t.id)).toEqual([TERMINALS_TAB_ID]);
+      expect(next.activeTabId).toBe(TERMINALS_TAB_ID);
+    });
+  });
+
+  describe('navigation', () => {
+    it('[FR-TERMINAL-2030] should open a target from the Terminals tab in a new tab', () => {
+      const state = { tabs: [terminals], activeTabId: TERMINALS_TAB_ID };
+      const next = navigateOrReuseTab(state, TERMINALS_TAB_ID, '/t/abc');
+
+      expect(next.tabs[0]).toBe(terminals);
+      expect(next.tabs[1].virtualPath).toBe('/t/abc');
+      expect(next.activeTabId).toBe(next.tabs[1].id);
+    });
+
+    it('[FR-TERMINAL-2030] should reuse an open project tab for a target from the Terminals tab', () => {
+      const state = { tabs: [terminals, project], activeTabId: TERMINALS_TAB_ID };
+      const next = navigateOrReuseTab(state, TERMINALS_TAB_ID, '/w/eng/projects/initial');
+
+      expect(next.tabs).toHaveLength(2);
+      expect(next.tabs[0]).toBe(terminals);
+      expect(next.activeTabId).toBe('p');
+    });
+
+    it('[FR-TERMINAL-2030] should keep the Terminals tab on the board when it redirects', () => {
+      const state = { tabs: [terminals], activeTabId: TERMINALS_TAB_ID };
+      const next = redirectTab(state, TERMINALS_TAB_ID, '/w/eng/projects/initial');
+      expect(next.tabs[0]).toBe(terminals);
+      expect(next.activeTabId).not.toBe(TERMINALS_TAB_ID);
+    });
+
+    it('[FR-TERMINAL-2030] should focus the Terminals tab for a link to the board', () => {
+      const state = { tabs: [terminals, project], activeTabId: 'p' };
+      const next = navigateOrReuseTab(state, 'p', TERMINALS_PATH);
+      expect(next.tabs).toBe(state.tabs);
+      expect(next.activeTabId).toBe(TERMINALS_TAB_ID);
+    });
+  });
+
+  describe('titles', () => {
+    it('[FR-TERMINAL-2030] should name the board tab and page', () => {
+      expect(deriveDefaultTitle(TERMINALS_PATH)).toBe('Terminals');
+      expect(deriveDocumentTitle(TERMINALS_PATH)).toBe('Terminals · Engy');
+    });
+  });
+});
+
 describe('auth token in tab paths', () => {
   afterEach(() => vi.unstubAllGlobals());
 
@@ -424,7 +513,10 @@ describe('auth token in tab paths', () => {
   });
 
   it('should remove a token saved in a tab path before the tabs are used', () => {
-    const saved = { tabs: [tab({ virtualPath: '/w/ws?token=secret-0123456789' })], activeTabId: 'a' };
+    const saved = {
+      tabs: [tab({ virtualPath: '/w/ws?token=secret-0123456789' })],
+      activeTabId: 'a',
+    };
     vi.stubGlobal('window', { localStorage: { getItem: () => JSON.stringify(saved) } });
 
     expect(loadPersisted()?.tabs[0].virtualPath).toBe('/w/ws');

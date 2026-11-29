@@ -19,8 +19,11 @@ export interface SessionListItem {
   railGroup?: TerminalRailGroup;
   lastTitle?: string;
   needsAttention?: boolean;
+  attentionMessage?: string;
   orchestrator?: boolean;
   activityState?: TerminalActivityState;
+  activityStateAt?: number;
+  lastFailure?: { type: string; message: string; at: number };
   status: 'active' | 'suspended';
   browserCount: number;
   dormant?: boolean;
