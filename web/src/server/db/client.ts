@@ -13,6 +13,19 @@ function resolveEngyDir(): string {
   return path.resolve(raw);
 }
 
+function restrictMode(target: string, mode: number): void {
+  try {
+    fs.chmodSync(target, mode);
+  } catch (err) {
+    // Sidecars may not exist yet. Any other failure leaves data readable, but should not stop startup.
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return;
+    console.warn(
+      `[db] Could not set ${target} to mode ${mode.toString(8)}: ${(err as Error).message}. ` +
+        'Other users on this machine may be able to read it.',
+    );
+  }
+}
+
 let dbInstance: ReturnType<typeof drizzle<typeof schema>> | null = null;
 let engyDirPath: string | null = null;
 
@@ -28,6 +41,8 @@ export function getDb() {
 
   const dir = getEngyDir();
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  // mkdir's mode applies only on creation, and the workspace docs inside are not 0600.
+  restrictMode(dir, 0o700);
 
   const dbPath = path.join(dir, 'engy.db');
   if (process.env.ENGY_DEBUG) {
@@ -36,20 +51,9 @@ export function getDb() {
   }
 
   const sqlite = new Database(dbPath);
-  // The database holds the login account's password hash and container envVars
-  // (which routinely carry API keys), so it gets the same 0600 treatment as the
-  // auth-token and session-secret files sitting beside it — it was landing at
-  // 0644 under the default umask. Applied on every open, not just creation, so
-  // installs whose file predates this are tightened too. WAL puts data in the
-  // -wal sidecar as well, so both are chmod'd; -shm holds no row data but is
-  // included for consistency.
+  // The database holds the password hash and container env vars, which often carry API keys.
   for (const suffix of ['', '-wal', '-shm']) {
-    try {
-      fs.chmodSync(`${dbPath}${suffix}`, 0o600);
-    } catch {
-      // Sidecars may not exist yet, and a non-POSIX filesystem may refuse —
-      // neither is a reason to fail startup.
-    }
+    restrictMode(`${dbPath}${suffix}`, 0o600);
   }
   sqlite.pragma('journal_mode = WAL');
   sqlite.pragma('synchronous = NORMAL');

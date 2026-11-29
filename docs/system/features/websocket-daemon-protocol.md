@@ -68,7 +68,7 @@ Broadcasts are fire-and-forget and must not be awaited.
 
 **Reconnect with exponential backoff.** `computeBackoff(attempt)` computes `min(1000 × 2^attempt, 30_000)` with ±20 % jitter (`JITTER_FACTOR = 0.2`). `scheduleReconnect()` calls it, increments `this.attempt`, and schedules `createConnection()`. `close()` sets `intentionallyClosed = true` so no reconnect is scheduled. On reconnect the `open` handler resets `this.attempt` to 0, resends `REGISTER`, and calls `flushOutbox()`.
 
-**Auth token per attempt.** `authHeaders()` calls the `resolveAuthToken` callback each time it builds a connection, so both sockets read the token at the moment they dial. `client/src/index.ts` supplies `resolveAuthToken()`, which prefers `ENGY_AUTH_TOKEN` and falls back to `{ENGY_DIR}/auth-token`. The daemon and the server start together, thus the token file can still be absent when the daemon builds its client; a value captured once would stay `undefined` and every reconnect would get a `401`. Resolving per attempt also picks up a rotated token without a daemon restart.
+**Daemon secret per attempt.** The client calls `resolveDaemonSecret()` (`client/src/ws/daemon-handshake.ts`) each time it opens a socket, so both sockets read the secret at the moment they dial. It prefers `ENGY_DAEMON_SECRET` and falls back to `{ENGY_DIR}/daemon-secret`. The daemon and the server start together, thus the secret file can still be absent when the daemon builds its client; a value captured once would stay `undefined` and every reconnect would fail. Resolving per attempt also picks up a changed secret without a daemon restart.
 
 **Ping/pong keepalive.** `startPing(which)` schedules an `setInterval` every `PING_INTERVAL_MS = 30_000 ms`. Each interval checks whether `Date.now() - this.lastPong[which]` exceeds `PING_INTERVAL_MS × PONG_DEADLINE_INTERVALS` (= 60 s). If the deadline is exceeded the socket is `terminate()`d to break half-open connections; otherwise `ws.ping()` is sent. `lastPong` is seeded to `Date.now()` on `startPing` so the first interval never false-positives.
 
@@ -117,6 +117,7 @@ Broadcasts are fire-and-forget and must not be awaited.
 | FR-WS-1580 | The server SHALL answer `403` to every HTTP request and every WebSocket upgrade whose `Host` header is not loopback, the bind host or an `ENGY_ALLOWED_ORIGINS` entry (except `/mcp` and `/hooks`, which run their own Host check), before any auth or routing. |
 | FR-WS-1590 | IF an upgrade on `/ws` or `/ws/terminal-relay` offers the `engy-daemon` subprotocol and carries an `Origin` header, THEN the server SHALL answer `403` before the upgrade, because the daemon sends no `Origin` and a web page must not reach the daemon handshake. |
 | FR-WS-1600 | WHILE the auth mode is `token`, the system SHALL accept the `Host` header `host.docker.internal` (any port) on `/mcp/<sessionId>` and `/hooks/<sessionId>`, so a devcontainer agent can reach them with its agent token, and SHALL refuse that Host on every other surface. |
+| FR-WS-1610 | WHEN the server opens its database, the system SHALL set `{ENGY_DIR}` to mode `0700` and the database files to mode `0600`, including on an install whose directory already exists, so other users on the machine cannot read workspace docs or the database. |
 
 ## Sources
 
