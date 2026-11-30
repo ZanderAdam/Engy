@@ -14,7 +14,7 @@ import {
   type TerminalPanelParams,
   type TerminalTab,
 } from './types';
-import { resolveRenameSeed, resolveTerminalLabel } from './terminal-label';
+import { resolveRenameSeed, resolveTerminalLabel, resolveTerminalStatus } from './terminal-label';
 import { useSessionBranch } from './use-session-branch';
 import { AttentionBadge } from './attention-badge';
 import { canParkTerminal, useParkSession } from './use-park-session';
@@ -43,8 +43,9 @@ export function TerminalDockTab({ api, params }: IDockviewPanelHeaderProps<Termi
   }, [api]);
 
   const scopeLabel = tab.scope.scopeLabel;
-  const mainLabel = resolveTerminalLabel(tab.scope, tab.oscTitle);
-  const renameSeed = resolveRenameSeed(tab.scope);
+  const mainLabel = resolveTerminalLabel(tab);
+  const status = resolveTerminalStatus(tab);
+  const renameSeed = resolveRenameSeed(tab);
   const { branch } = useSessionBranch(tab.scope);
   const isDir = tab.scope.scopeType === 'dir';
   const displayLabel = isDir ? collapseLabel(mainLabel) : mainLabel;
@@ -123,6 +124,7 @@ export function TerminalDockTab({ api, params }: IDockviewPanelHeaderProps<Termi
           <Tooltip>
             <TooltipTrigger asChild>{labelSpan}</TooltipTrigger>
             <TooltipContent side="bottom">
+              {status && <p className="max-w-72 pb-1">{status}</p>}
               <p className="font-mono">{scopeLabel}</p>
               <p className="font-mono opacity-70">{tab.scope.workingDir}</p>
               {tab.brief && <p className="max-w-72 pt-1">{tab.brief}</p>}

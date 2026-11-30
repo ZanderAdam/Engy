@@ -1,34 +1,40 @@
 'use client';
 
-import { useCallback, useMemo, useState } from 'react';
-import { RiAddLine, RiArrowRightSLine } from '@remixicon/react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { RiAddLine, RiArrowDownSLine, RiArrowRightSLine } from '@remixicon/react';
 import { MobileIdentityBar } from '@/components/layout/mobile-identity-bar';
+import {
+  MobileOverlayProvider,
+  useOptionalMobileOverlay,
+} from '@/components/layout/mobile-overlay-context';
+import { useSettledWhenOpen } from '@/components/layout/mobile-terminal-sheet';
 import { ThreePanelLayout } from '@/components/layout/three-panel-layout';
-import { CollapsedLaneRail } from '@/components/projects/task-views/collapsed-lane-rail';
+import { Button } from '@/components/ui/button';
+import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { useAllTerminals } from '@/hooks/use-all-terminals';
+import { useNow } from '@/hooks/use-now';
 import { useIsMobile } from '@/hooks/use-mobile';
+import { formatRelativeTime } from '@/lib/relative-time';
 import { trpc } from '@/lib/trpc';
 import { cn } from '@/lib/utils';
 import { sessionToTab, type SessionListItem } from './session-to-tab';
 import {
   buildBoardRows,
   cardDetails,
-  countByColumn,
   isBoardSession,
-  isColumnCollapsed,
   projectColor,
-  TERMINAL_COLUMN_DOT_COLORS,
-  TERMINAL_COLUMN_LABELS,
-  TERMINAL_COLUMNS,
+  TERMINAL_STATUS_STYLES,
+  TERMINAL_STATUSES,
+  terminalStatusOf,
   type BoardProject,
   type BoardRow,
-  type ColumnCollapseOverrides,
-  type TerminalColumn,
 } from './terminal-board-model';
-import { resolveTerminalLabel } from './terminal-label';
+import { resolveTerminalName, resolveTerminalStatus } from './terminal-label';
 import { TerminalManager } from './terminal-manager';
+import { terminalOrdinal, useNumberedTerminals } from './terminal-session-store';
 import type { TerminalScope } from './types';
-import { useHeldTerminalColumns } from './use-held-terminal-columns';
+import { setBoardLaneCollapsed, useCollapsedBoardLanes } from './use-collapsed-board-lanes';
+import { useSessionBranch } from './use-session-branch';
 import { useSendToTerminal } from './use-send-to-terminal';
 import { useSideDock } from './use-side-dock';
 import { isResolvedTerminalScope, useProjectTerminalScope } from './use-terminal-scope';
@@ -39,6 +45,8 @@ const DOCK_CONFIG = {
   maxWidth: 1200,
   storageKey: 'engy-terminals-dock-width',
 } as const;
+
+const TITLE = 'Command Center';
 
 function useBoardProjects(): BoardProject[] | undefined {
   const { data: workspaces } = trpc.workspace.list.useQuery();
@@ -60,45 +68,72 @@ function useBoardProjects(): BoardProject[] | undefined {
   );
 }
 
+function CardTime({ at }: { at: number }) {
+  const now = useNow(30_000);
+  const date = new Date(at);
+  return (
+    <time
+      dateTime={date.toISOString()}
+      title={date.toLocaleString()}
+      className="shrink-0 text-[10px] text-muted-foreground"
+    >
+      {formatRelativeTime(at, now)}
+    </time>
+  );
+}
+
 function BoardCard({
   session,
-  column,
-  borderClass,
+  number,
   onOpen,
 }: {
   session: SessionListItem;
-  column: TerminalColumn;
-  borderClass: string;
+  number: number | null;
   onOpen: (session: SessionListItem) => void;
 }) {
   const tab = sessionToTab(session, '');
-  const label = resolveTerminalLabel(tab.scope, tab.oscTitle);
-  const { time, context } = cardDetails(session, column, label);
+  const name = resolveTerminalName(tab);
+  const status = resolveTerminalStatus(tab);
+  const { branch } = useSessionBranch(tab.scope);
+  const terminalStatus = terminalStatusOf(session);
+  const style = TERMINAL_STATUS_STYLES[terminalStatus];
+  const { at, context } = cardDetails(session, terminalStatus);
   return (
     <button
       type="button"
       onClick={() => onOpen(session)}
-      title={session.worktreeBranch ? `${label} (${session.worktreeBranch})` : label}
+      aria-label={`${number === null ? 'Terminal' : `Terminal ${number}`}: ${name}, ${style.label}`}
+      title={[name, status, branch, context].filter(Boolean).join('\n')}
       className={cn(
-        'flex w-full flex-col gap-1 border border-l-2 border-border bg-card p-2 text-left hover:bg-muted/50',
-        borderClass,
+        'flex min-w-0 flex-col gap-1 border bg-card p-2 text-left hover:bg-muted/50',
+        style.border,
+        style.motion,
       )}
     >
       <span className="flex items-center gap-1.5">
         <span
-          className={cn('size-2 shrink-0 rounded-full', TERMINAL_COLUMN_DOT_COLORS[column])}
+          className={cn(
+            'flex h-5 min-w-5 shrink-0 items-center justify-center rounded-[5px] px-1 text-[10px] font-semibold tabular-nums',
+            style.badge,
+          )}
           aria-hidden
-        />
-        <span className="min-w-0 flex-1 truncate text-xs font-semibold">{label}</span>
-        {time && <span className="shrink-0 text-[10px] text-muted-foreground">{time}</span>}
+        >
+          {number ?? '·'}
+        </span>
+        <span className="min-w-0 flex-1 truncate text-xs font-semibold">{name}</span>
+        {at !== null && <CardTime at={at} />}
       </span>
+      {status && <span className="truncate text-[11px] text-foreground/80">{status}</span>}
+      {branch && (
+        <span className="truncate font-mono text-[10px] text-muted-foreground">{branch}</span>
+      )}
       {context && (
         <span
           className={cn(
             'truncate text-[11px]',
-            column === 'needs' && 'text-amber-400',
-            column === 'error' && 'text-red-400',
-            (column === 'running' || column === 'done') && 'text-muted-foreground',
+            terminalStatus === 'needs' && 'text-amber-400',
+            terminalStatus === 'error' && 'text-destructive',
+            terminalStatus !== 'needs' && terminalStatus !== 'error' && 'text-muted-foreground',
           )}
         >
           {context}
@@ -122,7 +157,7 @@ function NewTerminalButton({
       aria-label={`New terminal in ${row.label}`}
       disabled={!isResolvedTerminalScope(scope)}
       onClick={() => onNewTerminal(scope)}
-      className="mt-1 flex w-fit items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground disabled:opacity-50"
+      className="flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground disabled:opacity-50"
     >
       <RiAddLine className="size-3" />
       New terminal
@@ -130,184 +165,167 @@ function NewTerminalButton({
   );
 }
 
-function RowHeader({
+function BoardLane({
   row,
+  collapsed,
+  numberOf,
+  onOpen,
   onNewTerminal,
-  style,
 }: {
   row: BoardRow;
+  collapsed: boolean;
+  numberOf: (sessionId: string) => number | null;
+  onOpen: (session: SessionListItem) => void;
   onNewTerminal: (scope: TerminalScope) => void;
-  style?: React.CSSProperties;
 }) {
+  const count = row.sessions.length;
+  const Chevron = collapsed ? RiArrowRightSLine : RiArrowDownSLine;
   return (
-    <div role="rowheader" className="flex flex-col gap-1 bg-background p-3" style={style}>
-      <span className="flex items-center gap-2 text-xs font-semibold">
-        <span className={cn('size-2.5 shrink-0', projectColor(row.key).swatch)} aria-hidden />
-        <span className="truncate">{row.label}</span>
-      </span>
-      <span className="text-[11px] text-muted-foreground">
-        {row.sessionCount} {row.sessionCount === 1 ? 'terminal' : 'terminals'}
-      </span>
-      <NewTerminalButton row={row} onNewTerminal={onNewTerminal} />
-    </div>
+    <section
+      aria-label={row.label}
+      className={cn('border border-l-2 border-border bg-background', projectColor(row.key).border)}
+    >
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 py-2">
+        <button
+          type="button"
+          aria-expanded={!collapsed}
+          aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${row.label}`}
+          onClick={() => setBoardLaneCollapsed(row.key, !collapsed)}
+          className="flex min-w-0 items-center gap-1.5 text-xs font-semibold"
+        >
+          <Chevron className="size-4 shrink-0 text-muted-foreground" />
+          <span className={cn('size-2.5 shrink-0', projectColor(row.key).swatch)} aria-hidden />
+          <span className="truncate">{row.label}</span>
+        </button>
+        <span className="text-[11px] text-muted-foreground">
+          {count} {count === 1 ? 'terminal' : 'terminals'}
+        </span>
+        {row.needsCount > 0 && (
+          <span className="text-[11px] font-semibold text-amber-400">
+            {row.needsCount} waiting on you
+          </span>
+        )}
+        <span className="ml-auto">
+          <NewTerminalButton row={row} onNewTerminal={onNewTerminal} />
+        </span>
+      </div>
+      {!collapsed && count > 0 && (
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-2 px-2 pb-2">
+          {row.sessions.map((session) => (
+            <BoardCard
+              key={session.sessionId}
+              session={session}
+              number={numberOf(session.sessionId)}
+              onOpen={onOpen}
+            />
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
 
-function ColumnHeading({ column, count }: { column: TerminalColumn; count: number }) {
+function StatusLegend() {
   return (
-    <span
-      className={cn(
-        'flex items-center gap-2 text-[11px] uppercase tracking-wide',
-        column === 'needs' && count > 0 ? 'text-amber-400' : 'text-muted-foreground',
-      )}
-    >
-      <span className={cn('size-2 rounded-full', TERMINAL_COLUMN_DOT_COLORS[column])} aria-hidden />
-      {TERMINAL_COLUMN_LABELS[column]}
-      <span className="text-muted-foreground">{count}</span>
-    </span>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+      {TERMINAL_STATUSES.map((status) => (
+        <span key={status} className="flex items-center gap-1">
+          <span
+            className={cn('h-2.5 w-3.5 border', TERMINAL_STATUS_STYLES[status].border)}
+            aria-hidden
+          />
+          {TERMINAL_STATUS_STYLES[status].label}
+        </span>
+      ))}
+    </div>
   );
 }
 
 interface BoardProps {
   rows: BoardRow[];
+  numberOf: (sessionId: string) => number | null;
   onOpen: (session: SessionListItem) => void;
   onNewTerminal: (scope: TerminalScope) => void;
 }
 
-function gridCell(row: number, column: number, rowSpan = 1): React.CSSProperties {
-  return { gridRow: `${row} / span ${rowSpan}`, gridColumn: column };
-}
-
-function DesktopBoard({ rows, onOpen, onNewTerminal }: BoardProps) {
-  const counts = countByColumn(rows);
-  const [overrides, setOverrides] = useState<ColumnCollapseOverrides>({});
-  const collapsed = (column: TerminalColumn) => isColumnCollapsed(counts, column, overrides);
-  const toggleColumn = (column: TerminalColumn) =>
-    setOverrides((prev) => ({ ...prev, [column]: !isColumnCollapsed(counts, column, prev) }));
-  const gridTemplateColumns = [
-    'minmax(10rem, 0.8fr)',
-    ...TERMINAL_COLUMNS.map((column) => (collapsed(column) ? 'auto' : 'minmax(10rem, 1fr)')),
-  ].join(' ');
-
+function Board({ rows, numberOf, onOpen, onNewTerminal }: BoardProps) {
+  const collapsedLanes = useCollapsedBoardLanes();
   return (
-    <div
-      role="table"
-      aria-label="All terminals"
-      className="grid gap-px border border-border bg-border"
-      style={{ gridTemplateColumns }}
-    >
-      <div role="row" className="contents">
-        <div
-          role="columnheader"
-          className="bg-background p-3 text-[11px] uppercase tracking-wide text-muted-foreground"
-          style={gridCell(1, 1)}
-        >
-          Project
-        </div>
-        {TERMINAL_COLUMNS.map((column, i) =>
-          collapsed(column) ? (
-            <div
-              key={column}
-              role="columnheader"
-              className="flex flex-col bg-background"
-              style={gridCell(1, i + 2, rows.length + 1)}
-            >
-              <CollapsedLaneRail
-                label={TERMINAL_COLUMN_LABELS[column]}
-                count={counts[column]}
-                onExpand={() => toggleColumn(column)}
-              />
-            </div>
-          ) : (
-            <div
-              key={column}
-              role="columnheader"
-              className="flex items-center bg-background p-3"
-              style={gridCell(1, i + 2)}
-            >
-              <ColumnHeading column={column} count={counts[column]} />
-              <button
-                type="button"
-                aria-label={`Collapse ${TERMINAL_COLUMN_LABELS[column]}`}
-                onClick={() => toggleColumn(column)}
-                className="ml-auto text-muted-foreground/60 hover:text-muted-foreground"
-              >
-                <RiArrowRightSLine className="size-4 rotate-180" />
-              </button>
-            </div>
-          ),
-        )}
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+        <h1 className="text-sm font-semibold">{TITLE}</h1>
+        <StatusLegend />
       </div>
-      {rows.map((row, r) => (
-        <div key={row.key} role="row" aria-label={row.label} className="contents">
-          <RowHeader row={row} onNewTerminal={onNewTerminal} style={gridCell(r + 2, 1)} />
-          {TERMINAL_COLUMNS.map(
-            (column, i) =>
-              !collapsed(column) && (
-                <div
-                  key={column}
-                  role="cell"
-                  aria-label={TERMINAL_COLUMN_LABELS[column]}
-                  className="flex flex-col gap-2 bg-background p-2"
-                  style={gridCell(r + 2, i + 2)}
-                >
-                  {row.cells[column].map((session) => (
-                    <BoardCard
-                      key={session.sessionId}
-                      session={session}
-                      column={column}
-                      borderClass={projectColor(row.key).border}
-                      onOpen={onOpen}
-                    />
-                  ))}
-                  {row.cells[column].length === 0 && (
-                    <span
-                      aria-hidden
-                      className="m-auto size-1 rounded-full bg-muted-foreground/30"
-                    />
-                  )}
-                </div>
-              ),
-          )}
-        </div>
+      {rows.map((row) => (
+        <BoardLane
+          key={row.key}
+          row={row}
+          collapsed={collapsedLanes.includes(row.key)}
+          numberOf={numberOf}
+          onOpen={onOpen}
+          onNewTerminal={onNewTerminal}
+        />
       ))}
     </div>
   );
 }
 
-function MobileBoard({ rows, onOpen, onNewTerminal }: BoardProps) {
-  const counts = countByColumn(rows);
+function BoardContent({ rows, ...props }: Omit<BoardProps, 'rows'> & { rows: BoardRow[] | null }) {
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap gap-x-4 gap-y-1">
-        {TERMINAL_COLUMNS.map((column) => (
-          <ColumnHeading key={column} column={column} count={counts[column]} />
-        ))}
-      </div>
-      {rows.map((row) => (
-        <section
-          key={row.key}
-          aria-label={row.label}
-          className="flex flex-col gap-px border border-border bg-border"
-        >
-          <RowHeader row={row} onNewTerminal={onNewTerminal} />
-          {TERMINAL_COLUMNS.filter((column) => row.cells[column].length > 0).map((column) => (
-            <div key={column} className="flex flex-col gap-2 bg-background p-2">
-              <ColumnHeading column={column} count={row.cells[column].length} />
-              {row.cells[column].map((session) => (
-                <BoardCard
-                  key={session.sessionId}
-                  session={session}
-                  column={column}
-                  borderClass={projectColor(row.key).border}
-                  onOpen={onOpen}
-                />
-              ))}
-            </div>
-          ))}
-        </section>
-      ))}
+    <div className="min-h-0 flex-1 overflow-auto p-4">
+      {!rows && <p className="text-xs text-muted-foreground">Loading terminals…</p>}
+      {rows && rows.length === 0 && (
+        <p className="text-xs text-muted-foreground">
+          No projects yet. Create a workspace to start a terminal.
+        </p>
+      )}
+      {rows && rows.length > 0 && <Board rows={rows} {...props} />}
     </div>
+  );
+}
+
+// Full screen below the identity bar, like the terminal sheet of a project page.
+function MobileDockSheet({
+  open,
+  onClose,
+  onMounted,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onMounted: () => void;
+}) {
+  const headerOffset = `${useOptionalMobileOverlay()?.headerHeight ?? 0}px`;
+  const contentRef = useRef<HTMLDivElement>(null);
+  const settled = useSettledWhenOpen(open, contentRef);
+  const mounted = open && settled;
+
+  useEffect(() => {
+    if (!mounted) return;
+    const id = setTimeout(onMounted, 0);
+    return () => clearTimeout(id);
+  }, [mounted, onMounted]);
+
+  return (
+    <Sheet open={open} modal={false} onOpenChange={(o) => !o && onClose()}>
+      <SheetContent
+        side="right"
+        className="flex h-auto w-full flex-col gap-0 border-l border-border bg-background p-0"
+        showCloseButton={false}
+        style={{ top: headerOffset }}
+        overlayStyle={{ top: headerOffset }}
+        onInteractOutside={(e) => e.preventDefault()}
+      >
+        <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border px-2">
+          <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close terminals">
+            <RiArrowRightSLine className="size-4" />
+          </Button>
+          <SheetTitle className="text-xs text-muted-foreground">{TITLE}</SheetTitle>
+        </div>
+        <div ref={contentRef} className="flex min-h-0 flex-1 bg-[#0a0a0a]">
+          {mounted && <TerminalManager global hideDormant onCollapse={onClose} />}
+        </div>
+      </SheetContent>
+    </Sheet>
   );
 }
 
@@ -315,44 +333,72 @@ export function TerminalBoardPage() {
   const isMobile = useIsMobile();
   const sessions = useAllTerminals();
   const projects = useBoardProjects();
+  const numbered = useNumberedTerminals();
   const liveSessions = useMemo(() => sessions?.filter(isBoardSession), [sessions]);
-  const columnOf = useHeldTerminalColumns(liveSessions);
   const { focusTerminal, openNewTerminal } = useSendToTerminal();
-  const { collapsed: dockCollapsed, setCollapsed: setDockCollapsed, runInDock } = useSideDock();
+  const {
+    collapsed: dockCollapsed,
+    setCollapsed: setDockCollapsed,
+    runInDock,
+    markMounted,
+  } = useSideDock({ waitForMount: isMobile });
   const collapseDock = useCallback(() => setDockCollapsed(true), [setDockCollapsed]);
   const revealDock = useCallback(() => setDockCollapsed(false), [setDockCollapsed]);
 
-  const rows = projects && liveSessions ? buildBoardRows(projects, liveSessions, columnOf) : null;
+  const rows = useMemo(
+    () =>
+      projects && liveSessions
+        ? buildBoardRows(
+            projects,
+            liveSessions,
+            numbered.map((tab) => tab.sessionId),
+          )
+        : null,
+    [projects, liveSessions, numbered],
+  );
+
+  // The rail's numbers while the dock lists the terminals (a terminal in a collapsed rail
+  // group has none), else the board's own order: the mobile dock mounts only when open.
+  const numberOf = useMemo(() => {
+    if (numbered.length > 0) return (id: string) => terminalOrdinal(numbered, id);
+    const boardOrder = (rows ?? []).flatMap((row) => row.sessions.map((s) => s.sessionId));
+    return (id: string) => boardOrder.indexOf(id) + 1;
+  }, [rows, numbered]);
 
   const openSession = (session: SessionListItem) =>
     runInDock(() => focusTerminal(session.sessionId));
   const newTerminal = (scope: TerminalScope) => runInDock(() => openNewTerminal(scope));
 
-  const Board = isMobile ? MobileBoard : DesktopBoard;
+  const content = (
+    <BoardContent
+      rows={rows}
+      numberOf={numberOf}
+      onOpen={openSession}
+      onNewTerminal={newTerminal}
+    />
+  );
+
+  if (isMobile) {
+    return (
+      <MobileOverlayProvider>
+        <div className="flex min-h-0 flex-1 flex-col">
+          <MobileIdentityBar />
+          {content}
+          <MobileDockSheet open={!dockCollapsed} onClose={collapseDock} onMounted={markMounted} />
+        </div>
+      </MobileOverlayProvider>
+    );
+  }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {isMobile && <MobileIdentityBar />}
       <ThreePanelLayout
         className="min-h-0 flex-1"
         right={DOCK_CONFIG}
         rightCollapsed={dockCollapsed}
         onRightCollapsedChange={setDockCollapsed}
         rightShortcut="toggleTerminal"
-        isMobile={isMobile}
-        centerContent={
-          <div className="min-h-0 flex-1 overflow-auto p-4">
-            {!rows && <p className="text-xs text-muted-foreground">Loading terminals…</p>}
-            {rows && rows.length === 0 && (
-              <p className="text-xs text-muted-foreground">
-                No projects yet. Create a workspace to start a terminal.
-              </p>
-            )}
-            {rows && rows.length > 0 && (
-              <Board rows={rows} onOpen={openSession} onNewTerminal={newTerminal} />
-            )}
-          </div>
-        }
+        centerContent={content}
         rightContent={
           <div className="flex min-h-0 flex-1 flex-col bg-[#0a0a0a]">
             <TerminalManager global hideDormant onCollapse={collapseDock} onReveal={revealDock} />

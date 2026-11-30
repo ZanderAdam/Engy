@@ -14,7 +14,21 @@ import { MEMORY_CAPTURE_HOOK_EVENT } from './memory';
 import { buildSessionStartContext } from './session-context';
 import { handleSubagentStart, handleSubagentStop } from './subagent';
 import { handleStopBrief } from './brief';
-import { handleClearAttention, handleNotificationAttention, handleStopTitle } from './title';
+import {
+  handleClearAttention,
+  handleNotificationAttention,
+  handleSessionTitle,
+  handleStopTitle,
+} from './title';
+import {
+  TURN_COMPLETE_EVENT,
+  TURN_START_EVENT,
+  handleToolResumed,
+  handleTurnComplete,
+  handleTurnStart,
+  isNewAgentProcess,
+  resetTurnTracking,
+} from './turn';
 import type { HookHandler, HookPayload, HookRegistry } from './types';
 
 /**
@@ -45,12 +59,18 @@ export const HOOK_HANDLER_REGISTRATIONS: Array<{ event: string; handler: HookHan
   { event: 'Stop', handler: handleStopActivity },
 
   { event: 'UserPromptSubmit', handler: handleCwdChange },
+  { event: 'UserPromptSubmit', handler: handleSessionTitle },
   { event: 'UserPromptSubmit', handler: tagDispatchDeliveryTurn },
   { event: 'UserPromptSubmit', handler: handleClearAttention },
   { event: 'UserPromptSubmit', handler: clearFailureOnUserPromptSubmit },
   { event: 'UserPromptSubmit', handler: handleUserPromptSubmitActivity },
 
   { event: 'CwdChanged', handler: handleCwdChange },
+
+  { event: TURN_START_EVENT, handler: handleTurnStart },
+  { event: TURN_COMPLETE_EVENT, handler: handleTurnComplete },
+  { event: 'PostToolUse', handler: handleToolResumed },
+  { event: 'PostToolUseFailure', handler: handleToolResumed },
 
   { event: 'Notification', handler: handleNotificationAttention },
   { event: 'Notification', handler: handleNotificationActivity },
@@ -243,6 +263,10 @@ export function handleHookRequest(
     // SessionStart is the one event whose response the session mod reads back,
     // and building it is async, so it bypasses the synchronous registry.
     if (payload.hook_event_name === 'SessionStart') {
+      if (isNewAgentProcess(payload) && resetTurnTracking(meta)) {
+        persistTerminalSession(resolvedSessionId, meta);
+      }
+      handleSessionTitle(payload, meta, state, resolvedSessionId);
       buildSessionStartContext(payload, meta)
         .then((result) => respondJson(res, 200, result))
         .catch((err: unknown) => {

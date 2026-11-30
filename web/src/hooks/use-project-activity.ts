@@ -1,12 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { useOnEventsConnect, useOnServerEvent } from '@/contexts/events-context';
 import {
   EMPTY_COUNTS,
-  apply,
+  applyChange,
   getProjectCounts,
-  remove,
   seed,
   subscribe,
   type ActivitySnapshot,
@@ -47,16 +46,5 @@ export function useProjectActivityFeed(): void {
   useEffect(seedFromSnapshot, []);
   useOnEventsConnect(seedFromSnapshot);
 
-  useOnServerEvent(
-    'TERMINAL_ACTIVITY_CHANGE',
-    useCallback((p) => {
-      if (p.removed) {
-        remove(p.sessionId);
-        return;
-      }
-      if (p.state && p.sessionWorkspaceSlug && p.projectSlug) {
-        apply(p.sessionId, p.sessionWorkspaceSlug, p.projectSlug, p.state);
-      }
-    }, []),
-  );
+  useOnServerEvent('TERMINAL_ACTIVITY_CHANGE', applyChange);
 }

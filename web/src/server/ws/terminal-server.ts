@@ -28,6 +28,7 @@ import { broadcastTerminalSessionsChange, broadcastTerminalActivityChange } from
 import { persistTerminalSession, deletePersistedTerminalSession } from './terminal-session-store';
 import { applyActivityState, flushIdleSession } from '../hooks/activity';
 import { clearAttention } from '../hooks/title';
+import { resetTurnTracking } from '../hooks/turn';
 import {
   destroyTerminalSession,
   dropSessionDispatchState,
@@ -205,6 +206,7 @@ function respawnLostSession(
   // showing the branch of a worktree it is no longer in.
   const trackedDirReset = meta.agentCwd !== undefined;
   delete meta.agentCwd;
+  const turnReset = resetTurnTracking(meta);
 
   daemon.send(JSON.stringify(buildRespawnCmd(sessionId, meta)));
   state.daemonTerminalSessions.ids.add(sessionId);
@@ -218,7 +220,8 @@ function respawnLostSession(
     if (wasQuiet) meta.activityStateAt = Date.now();
     meta.activityState = 'active';
   }
-  if (wasDormant || trackedDirReset || wasQuiet) persistTerminalSession(sessionId, meta);
+  if (wasDormant || trackedDirReset || turnReset || wasQuiet)
+    persistTerminalSession(sessionId, meta);
   broadcastTerminalSessionsChange('created', sessionId, meta.groupKey);
 }
 
@@ -783,7 +786,7 @@ function attachTerminalRelay(ws: WebSocket, state: AppState): void {
         for (const { sessionId, state: actState } of sync.activity ?? []) {
           const meta = state.terminalSessionMeta.get(sessionId);
           if (!meta || (meta.activityState ?? 'idle') === actState) continue;
-          applyActivityState(state, sessionId, actState, 'relay');
+          applyActivityState(state, sessionId, actState, 'heal');
         }
 
         for (const [sessionId, meta] of state.terminalSessionMeta) {

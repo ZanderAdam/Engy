@@ -496,8 +496,8 @@ describe('Terminals tab', () => {
 
   describe('titles', () => {
     it('[FR-TERMINAL-2030] should name the board tab and page', () => {
-      expect(deriveDefaultTitle(TERMINALS_PATH)).toBe('Terminals');
-      expect(deriveDocumentTitle(TERMINALS_PATH)).toBe('Terminals · Engy');
+      expect(deriveDefaultTitle(TERMINALS_PATH)).toBe('CMD');
+      expect(deriveDocumentTitle(TERMINALS_PATH)).toBe('Command Center · Engy');
     });
   });
 });

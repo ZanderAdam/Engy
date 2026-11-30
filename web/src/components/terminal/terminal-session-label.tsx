@@ -9,7 +9,7 @@ import {
   isStoppedTerminal,
   type TerminalTab,
 } from './types';
-import { resolveTerminalLabel } from './terminal-label';
+import { resolveTerminalName, resolveTerminalStatus } from './terminal-label';
 import { useSessionBranch } from './use-session-branch';
 import { AttentionBadge } from './attention-badge';
 
@@ -24,7 +24,7 @@ interface TerminalSessionLabelProps {
 // Shared icon + label + branch subtitle. Rendered by the "all terminals"
 // dropdown and the terminal rail's hover so a session reads identically in
 // both. The dock tab has a parallel implementation (its own tab chrome) that
-// calls the same resolveTerminalLabel precedence helper rather than reusing
+// calls the shared label helpers in terminal-label.ts rather than reusing
 // this component directly. The icon colour/animation comes from
 // getTerminalIconStyle (idle/active/waiting/done), keeping the activity cue
 // consistent across surfaces. With iconBox the activity state colours the whole
@@ -35,7 +35,8 @@ interface TerminalSessionLabelProps {
 // expanded rail when only the collapsed dot rendered it.
 export function TerminalSessionLabel({ tab, className, iconBox }: TerminalSessionLabelProps) {
   const terminalNumber = useTerminalNumber(tab.sessionId);
-  const mainLabel = resolveTerminalLabel(tab.scope, tab.oscTitle);
+  const mainLabel = resolveTerminalName(tab);
+  const status = resolveTerminalStatus(tab);
   const { branch } = useSessionBranch(tab.scope);
   return (
     <span
@@ -67,6 +68,9 @@ export function TerminalSessionLabel({ tab, className, iconBox }: TerminalSessio
           <span className="truncate leading-tight">{mainLabel}</span>
           <AttentionBadge needsAttention={tab.needsAttention} />
         </span>
+        {status && (
+          <span className="truncate text-[10px] leading-tight text-muted-foreground">{status}</span>
+        )}
         {branch && (
           <span className="truncate font-mono text-[9px] leading-none text-muted-foreground">
             {branch}

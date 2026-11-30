@@ -141,6 +141,34 @@ describe('[FR-TERMINAL-130] createActivityTracker (daemon)', () => {
     expect(events).toEqual(['start', 'done']);
   });
 
+  it('[FR-TERMINAL-2130] should stay active while output keeps arriving during a suppression window', () => {
+    const { tracker, events } = setup();
+    skipInitialSuppress();
+    tracker.bumpActivity();
+    vi.advanceTimersByTime(1000);
+    tracker.bumpActivity();
+    tracker.suppressOutput(SUPPRESS_MS);
+    for (let i = 0; i < 4; i++) {
+      vi.advanceTimersByTime(1000);
+      tracker.bumpActivity();
+    }
+
+    expect(events).toEqual(['start']);
+    vi.advanceTimersByTime(DEBOUNCE_MS + 1);
+    expect(events).toEqual(['start', 'done']);
+  });
+
+  it('[FR-TERMINAL-2130] should not start a burst from output inside a suppression window', () => {
+    const { tracker, events } = setup();
+    skipInitialSuppress();
+    tracker.suppressOutput(SUPPRESS_MS);
+    tracker.bumpActivity();
+    tracker.bumpActivity();
+    vi.advanceTimersByTime(DEBOUNCE_MS + 1);
+
+    expect(events).toEqual([]);
+  });
+
   it('should not fire after dispose', () => {
     const { tracker, events } = setup();
     skipInitialSuppress();

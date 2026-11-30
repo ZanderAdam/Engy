@@ -13,6 +13,7 @@ import {
   ACTIVITY_HOOK_TRUST_WINDOW_MS,
 } from './activity';
 import type { HookPayload } from './types';
+import { fakeDaemon } from './test-helpers';
 
 function baseMeta(overrides: Partial<TerminalSessionMeta> = {}): TerminalSessionMeta {
   return {
@@ -281,6 +282,58 @@ describe('hooks/activity', () => {
       );
       expect(change?.payload.sessionWorkspaceSlug).toBe('ws-b');
       expect(isEventForWorkspace(change?.payload, 'ws-a')).toBe(true);
+    });
+  });
+
+  describe('daemon tracker sync (FR-TERMINAL-2110)', () => {
+    it('[FR-TERMINAL-2110] should forward an ack to the daemon when a hook sets idle', () => {
+      const daemon = fakeDaemon();
+      ctx.state.terminalDaemon = daemon.ws;
+      const meta = baseMeta({ activityState: 'done' });
+      ctx.state.terminalSessionMeta.set('sess-idle', meta);
+
+      handleNotificationActivity(
+        payload('Notification', { notification_type: 'idle_prompt' }),
+        meta,
+        ctx.state,
+        'sess-idle',
+      );
+
+      expect(daemon.sent.map((m) => JSON.parse(m))).toContainEqual({
+        t: 'ack',
+        sessionId: 'sess-idle',
+      });
+    });
+
+    it('[FR-TERMINAL-2110] should not ack the daemon for other hook states or relay idle', () => {
+      const daemon = fakeDaemon();
+      ctx.state.terminalDaemon = daemon.ws;
+      const meta = baseMeta({ activityState: 'active' });
+      ctx.state.terminalSessionMeta.set('sess-other', meta);
+
+      handleStopActivity(payload('Stop'), meta, ctx.state, 'sess-other');
+      applyActivityState(ctx.state, 'sess-other', 'idle', 'relay');
+
+      expect(daemon.sent.filter((m) => JSON.parse(m).t === 'ack')).toEqual([]);
+    });
+  });
+
+  describe('shell flag on the broadcast payload (FR-TERMINAL-2120)', () => {
+    it('[FR-TERMINAL-2120] should mark a shell-dock session as shell', () => {
+      const { events } = captureBroadcasts(ctx);
+      const meta = baseMeta({
+        groupKey: 'shell:project:ws:alpha',
+        workspaceSlug: 'ws',
+        projectSlug: 'alpha',
+      });
+      ctx.state.terminalSessionMeta.set('sess-shell', meta);
+
+      applyActivityState(ctx.state, 'sess-shell', 'done', 'relay');
+
+      const change = events.find(
+        (e) => (e as { type: string }).type === 'TERMINAL_ACTIVITY_CHANGE',
+      ) as { payload: { shell?: boolean } } | undefined;
+      expect(change?.payload.shell).toBe(true);
     });
   });
 });

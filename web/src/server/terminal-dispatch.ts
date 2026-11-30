@@ -12,6 +12,7 @@ import {
   type WorkspaceAgentSettings,
 } from '@/lib/agent-types';
 import {
+  broadcastSessionActivity,
   broadcastTerminalActivityChange,
   broadcastTerminalSessionParked,
   broadcastTerminalSessionsChange,
@@ -855,14 +856,7 @@ export function markSessionDormant(sessionId: string, meta: TerminalSessionMeta)
   if (meta.activityState !== 'idle') meta.activityStateAt = Date.now();
   meta.activityState = 'idle';
   persistTerminalSession(sessionId, meta);
-  if (meta.projectSlug) {
-    broadcastTerminalActivityChange({
-      sessionId,
-      sessionWorkspaceSlug: meta.workspaceSlug,
-      projectSlug: meta.projectSlug,
-      state: 'idle',
-    });
-  }
+  if (meta.projectSlug) broadcastSessionActivity(sessionId, meta);
 }
 
 /**

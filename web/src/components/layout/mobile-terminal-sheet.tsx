@@ -45,7 +45,7 @@ const SHELL_QUEUED_EVENTS = ['terminal:focus'] as const;
 // slide-in captures a mid-animation box — and a rapidly toggled (interrupted)
 // animation fires no end event to heal from. Frame-stability sidesteps
 // animation events entirely.
-function useSettledWhenOpen(open: boolean, ref: React.RefObject<HTMLDivElement | null>): boolean {
+export function useSettledWhenOpen(open: boolean, ref: React.RefObject<HTMLDivElement | null>): boolean {
   const [settled, setSettled] = useState(false);
 
   useEffect(() => {

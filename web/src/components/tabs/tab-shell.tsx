@@ -373,7 +373,8 @@ function TerminalsTab({ isActive, onActivate }: { isActive: boolean; onActivate:
       role="tab"
       aria-selected={isActive}
       tabIndex={0}
-      title="All terminals"
+      title="Command Center: all terminals"
+      aria-label="Command Center"
       onClick={onActivate}
       onKeyDown={(e) => {
         if (!isSelfActivation(e)) return;
@@ -388,7 +389,7 @@ function TerminalsTab({ isActive, onActivate }: { isActive: boolean; onActivate:
       )}
     >
       <RiTerminalBoxLine className="size-3.5" />
-      Terminals
+      CMD
     </div>
   );
 }

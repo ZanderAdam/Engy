@@ -15,6 +15,9 @@ export type TerminalStatus = 'connecting' | 'active' | 'exited' | 'error' | 'dor
 
 export type TerminalActivityState = 'idle' | 'active' | 'waiting' | 'done';
 
+/** Why the agent's last turn ended, from the session mod's turn.complete. */
+export type TurnEndReason = 'answer' | 'aborted' | 'refusal' | 'error';
+
 export type ContainerMode = 'host' | 'container';
 
 // Four-state activity model (after agent-deck / herdr): active = working,
@@ -45,16 +48,18 @@ export function getTerminalIconStyle(tab: TerminalTab): string | undefined {
 
 // Filled-box variant for the rail dots, where colouring the whole box (not just
 // the icon stroke) makes the activity state legible at small size.
-const TERMINAL_ACTIVITY_BOX_STYLES: Record<TerminalActivityState, string> = {
+export const TERMINAL_ACTIVITY_BOX_STYLES: Record<TerminalActivityState, string> = {
   idle: 'bg-muted text-muted-foreground',
   active: 'bg-blue-500 text-white animate-pulse',
   waiting: 'bg-amber-400 text-black animate-pulse',
   done: 'bg-emerald-500 text-white',
 };
 
+export const TERMINAL_ERROR_BOX_STYLE = 'bg-destructive/25 text-destructive';
+
 export function getTerminalRailBoxStyle(tab: TerminalTab): string {
   if (tab.status === 'connecting') return 'bg-muted text-muted-foreground animate-pulse';
-  if (tab.status === 'error') return 'bg-destructive/25 text-destructive';
+  if (tab.status === 'error') return TERMINAL_ERROR_BOX_STYLE;
   if (isStoppedTerminal(tab.status)) return 'bg-muted/40 text-muted-foreground';
   return TERMINAL_ACTIVITY_BOX_STYLES[tab.activityState ?? 'idle'];
 }
@@ -127,6 +132,9 @@ export interface TerminalTab {
   // Subtitle under scopeLabel — from OSC 0/2 escapes when a browser is
   // attached, or seeded from the server's hook-derived lastTitle otherwise.
   oscTitle?: string;
+  // Claude's own name for the conversation; outranks oscTitle as the label.
+  sessionTitle?: string;
+  lastTurnEnd?: TurnEndReason;
   // Server-tracked: a Notification hook (permission prompt, agent needing
   // input, elicitation dialog) fired and hasn't been followed by a Stop,
   // UserPromptSubmit, or focus ack yet. Distinct from activityState so a

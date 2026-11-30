@@ -4,7 +4,7 @@ import { sanitizeOscTitle } from '@/lib/osc-title';
 import type { AppState, TerminalSessionMeta } from '../trpc/context';
 import { persistTerminalSession } from '../ws/terminal-session-store';
 import { updateSessionSummary } from '../ws/terminal-session-history';
-import { broadcastTerminalAttention } from '../ws/broadcast';
+import { broadcastSessionActivity, broadcastTerminalAttention } from '../ws/broadcast';
 import { ATTENTION_NOTIFICATION_TYPES, isSubagentEvent, resolveNotificationType } from './shared';
 import type { HookHandler } from './types';
 
@@ -44,6 +44,17 @@ export const handleStopTitle: HookHandler = (payload, meta, state, sessionId) =>
   persistTerminalSession(sessionId, meta);
   updateSessionSummary(meta.resumedFrom ?? sessionId, title);
   pushTitleToAttachedBrowsers(state, sessionId, title);
+};
+
+/** Stores Claude's own conversation name, which SessionStart and UserPromptSubmit carry. */
+export const handleSessionTitle: HookHandler = (payload, meta, _state, sessionId) => {
+  if (isSubagentEvent(payload) || typeof payload.session_title !== 'string') return;
+  const title = sanitizeOscTitle(payload.session_title);
+  if (!title || title === meta.sessionTitle) return;
+
+  meta.sessionTitle = title;
+  persistTerminalSession(sessionId, meta);
+  broadcastSessionActivity(sessionId, meta);
 };
 
 // No direct browser push: `needsAttention` rides the TERMINAL_ACTIVITY_CHANGE

@@ -66,4 +66,42 @@ describe('useSideDock', () => {
       expect(action).toHaveBeenCalledOnce();
     });
   });
+
+  describe('runInDock with waitForMount', () => {
+    let mobileDock: ReturnType<typeof useSideDock>;
+
+    beforeEach(() => {
+      act(() =>
+        root.render(
+          createElement(function MobileProbe() {
+            mobileDock = useSideDock({ waitForMount: true });
+            return null;
+          }),
+        ),
+      );
+    });
+
+    it('[FR-TERMINAL-2230] should hold the action until the dock reports its terminals mounted', () => {
+      const action = vi.fn();
+
+      act(() => mobileDock.runInDock(action));
+      expect(mobileDock.collapsed).toBe(false);
+      expect(action).not.toHaveBeenCalled();
+
+      act(() => mobileDock.markMounted());
+      expect(action).toHaveBeenCalledOnce();
+    });
+
+    it('[FR-TERMINAL-2230] should wait for a new mount after the dock closes', () => {
+      act(() => mobileDock.runInDock(vi.fn()));
+      act(() => mobileDock.markMounted());
+      act(() => mobileDock.setCollapsed(true));
+      const action = vi.fn();
+
+      act(() => mobileDock.runInDock(action));
+      expect(action).not.toHaveBeenCalled();
+      act(() => mobileDock.markMounted());
+      expect(action).toHaveBeenCalledOnce();
+    });
+  });
 });

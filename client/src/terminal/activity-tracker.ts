@@ -1,10 +1,8 @@
 import type { TerminalActivityState } from '@engy/common';
 
-// Daemon copy of web/src/components/terminal/activity-tracker.ts. The state
-// machine is duplicated rather than shared because @engy/common is types-only.
-// The "view" signal arrives as a relayed { t: 'ack' } from the browser
-// (acknowledge); idle is also reached via user input (resetOnUserInput).
-// suppress()/suppressOutput() guard against reconnect/resize redraw bursts.
+// The "view" signal arrives as a relayed { t: 'ack' } (acknowledge); idle is
+// also reached via user input (resetOnUserInput). suppressOutput() guards
+// against reconnect/resize redraw bursts.
 type ActivityEvent = 'start' | 'idle' | 'waiting' | 'done';
 
 interface ActivityTracker {
@@ -59,17 +57,7 @@ export function createActivityTracker({
     }
   }
 
-  function bumpActivity(hasPrompt = false) {
-    if (Date.now() < suppressActivityUntil) return;
-
-    if (hasPrompt) wantsInput = true;
-    chunkCount++;
-
-    if (current !== 'active' && chunkCount >= 2) {
-      current = 'active';
-      onActivity('start');
-    }
-
+  function restartInactivityTimer() {
     clearInactivityTimer();
     inactivityTimer = setTimeout(() => {
       inactivityTimer = null;
@@ -79,6 +67,25 @@ export function createActivityTracker({
       }
       chunkCount = 0;
     }, debounceMs);
+  }
+
+  function bumpActivity(hasPrompt = false) {
+    if (Date.now() < suppressActivityUntil) {
+      // Suppressed output cannot start a burst, but it still proves a running
+      // burst has not gone quiet.
+      if (inactivityTimer) restartInactivityTimer();
+      return;
+    }
+
+    if (hasPrompt) wantsInput = true;
+    chunkCount++;
+
+    if (current !== 'active' && chunkCount >= 2) {
+      current = 'active';
+      onActivity('start');
+    }
+
+    restartInactivityTimer();
   }
 
   function handleBell() {

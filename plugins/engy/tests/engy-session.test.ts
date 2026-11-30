@@ -161,4 +161,58 @@ describe('Engy session mod', () => {
 
     expect(forked).toBe(false);
   });
+
+  function capturePosts(on: On): unknown[] {
+    const bodies: unknown[] = [];
+    engyEnv(on, { ENGY_HOOK_URL: HOOK_URL });
+    mock.clock(on);
+    on('http.fetch', ($, e) => {
+      bodies.push(jsonBody(e.init?.body));
+      return okResponse();
+    });
+    return bodies;
+  }
+
+  test('[FR-TERMINAL-2140] posts TurnStart and TurnComplete with its reason for the main loop', async ($, on) => {
+    const bodies = capturePosts(on);
+    on('turn.start', () => ({ turnId: 't1' }));
+    on('turn.complete', () => ({ text: 'ok' }));
+
+    await $.turn.start({ text: 'hi', turnId: 't1' });
+    await $.turn.complete({
+      answer: 'ok',
+      durationMs: 10,
+      isAborted: true,
+      turnId: 't1',
+      reason: 'aborted',
+    });
+
+    expect(bodies).toEqual([
+      { hook_event_name: 'TurnStart' },
+      { hook_event_name: 'TurnComplete', reason: 'aborted' },
+    ]);
+  });
+
+  test('[FR-TERMINAL-2140] does not post turn events for a subagent', async ($, on) => {
+    const bodies = capturePosts(on);
+    on('turn.start', () => ({ turnId: 't2' }));
+
+    await $.turn.start({ text: 'hi', turnId: 't2', agentId: 'sub-1' });
+
+    expect(bodies).toEqual([]);
+  });
+
+  test('[FR-TERMINAL-2150] posts PostToolUse without the tool input or result', async ($, on) => {
+    const bodies = capturePosts(on);
+    on('classic.PostToolUse', () => ({}));
+
+    await $.classic.PostToolUse({
+      tool_name: 'Bash',
+      tool_input: { command: 'ls' },
+      tool_response: 'big output',
+      tool_use_id: 'tu-1',
+    });
+
+    expect(bodies).toEqual([{ hook_event_name: 'PostToolUse' }]);
+  });
 });

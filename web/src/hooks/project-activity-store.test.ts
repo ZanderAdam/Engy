@@ -1,5 +1,12 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { seed, apply, remove, getProjectCounts, subscribe } from './project-activity-store';
+import {
+  seed,
+  apply,
+  applyChange,
+  remove,
+  getProjectCounts,
+  subscribe,
+} from './project-activity-store';
 
 describe('project-activity-store', () => {
   beforeEach(() => {
@@ -67,6 +74,28 @@ describe('project-activity-store', () => {
       unsubscribe();
       apply('s1', 'ws', 'proj-a', 'waiting');
       expect(calls).toBe(1);
+    });
+  });
+
+  describe('applyChange', () => {
+    it('[FR-TERMINAL-2120] should leave shell-dock sessions out of the counts', () => {
+      apply('s1', 'ws', 'proj-a', 'done');
+
+      applyChange({
+        sessionId: 's1',
+        sessionWorkspaceSlug: 'ws',
+        projectSlug: 'proj-a',
+        state: 'done',
+        shell: true,
+      });
+      applyChange({
+        sessionId: 's2',
+        sessionWorkspaceSlug: 'ws',
+        projectSlug: 'proj-a',
+        state: 'active',
+      });
+
+      expect(getProjectCounts('ws', 'proj-a')).toEqual({ active: 1, waiting: 0, done: 0 });
     });
   });
 });

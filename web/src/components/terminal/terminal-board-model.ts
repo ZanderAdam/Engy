@@ -1,29 +1,51 @@
-import { laneCollapsed } from '@/components/projects/task-views/kanban-collapse';
 import type { SessionListItem } from './session-to-tab';
+import {
+  TERMINAL_ACTIVITY_BOX_STYLES,
+  TERMINAL_ERROR_BOX_STYLE,
+  type TurnEndReason,
+} from './types';
 
-export const TERMINAL_COLUMNS = ['needs', 'running', 'error', 'done'] as const;
-export type TerminalColumn = (typeof TERMINAL_COLUMNS)[number];
+export const TERMINAL_STATUSES = ['needs', 'running', 'error', 'done', 'idle'] as const;
+export type TerminalStatus = (typeof TERMINAL_STATUSES)[number];
 
-export const TERMINAL_COLUMN_LABELS: Record<TerminalColumn, string> = {
-  needs: 'Needs you',
-  running: 'Running',
-  error: 'Error',
-  done: 'Done / Idle',
-};
-
-export const TERMINAL_COLUMN_DOT_COLORS: Record<TerminalColumn, string> = {
-  needs: 'bg-amber-400',
-  running: 'bg-emerald-500',
-  error: 'bg-red-500',
-  done: 'bg-sky-400',
-};
-
-export function terminalColumnOf(session: SessionListItem): TerminalColumn {
-  if (session.activityState === 'waiting' || session.needsAttention) return 'needs';
-  if (session.lastFailure) return 'error';
-  if (session.activityState === 'active') return 'running';
-  return 'done';
+interface StatusStyle {
+  label: string;
+  border: string;
+  badge: string;
+  motion?: string;
 }
+
+export const TERMINAL_STATUS_STYLES: Record<TerminalStatus, StatusStyle> = {
+  needs: {
+    label: 'Needs you',
+    border: 'border-amber-400 shadow-[0_0_10px] shadow-amber-400/25',
+    motion: 'motion-safe:animate-attention-hop',
+    badge: TERMINAL_ACTIVITY_BOX_STYLES.waiting,
+  },
+  running: {
+    label: 'Running',
+    border: 'border-blue-500',
+    badge: TERMINAL_ACTIVITY_BOX_STYLES.active,
+  },
+  error: { label: 'Error', border: 'border-destructive', badge: TERMINAL_ERROR_BOX_STYLE },
+  done: { label: 'Done', border: 'border-emerald-500', badge: TERMINAL_ACTIVITY_BOX_STYLES.done },
+  idle: { label: 'Idle', border: 'border-border', badge: TERMINAL_ACTIVITY_BOX_STYLES.idle },
+};
+
+export function terminalStatusOf(session: SessionListItem): TerminalStatus {
+  if (session.activityState === 'waiting' || session.needsAttention) return 'needs';
+  if (session.lastFailure || session.lastTurnEnd === 'error') return 'error';
+  if (session.activityState === 'active') return 'running';
+  if (session.activityState === 'done') return 'done';
+  return 'idle';
+}
+
+const TURN_END_LABELS: Record<TurnEndReason, string | null> = {
+  answer: null,
+  aborted: 'Interrupted',
+  refusal: 'Refused',
+  error: 'Turn ended with an error',
+};
 
 export function isBoardSession(session: SessionListItem): boolean {
   return !session.dormant && !!session.workspaceSlug && !!session.projectSlug;
@@ -47,17 +69,20 @@ export interface BoardRow {
   workspaceSlug: string;
   projectSlug: string;
   label: string;
-  sessionCount: number;
-  cells: Record<TerminalColumn, SessionListItem[]>;
-}
-
-function emptyCells(): Record<TerminalColumn, SessionListItem[]> {
-  return { needs: [], running: [], error: [], done: [] };
+  sessions: SessionListItem[];
+  needsCount: number;
 }
 
 function projectLabel(project: BoardProject): string {
   if (project.isDefault) return project.workspaceName;
   return `${project.workspaceName} / ${project.projectName}`;
+}
+
+/** Sessions in the order of `orderedIds`; the rest follow in their given order. */
+function inTerminalOrder(sessions: SessionListItem[], orderedIds: string[]): SessionListItem[] {
+  const rank = new Map(orderedIds.map((id, index) => [id, index]));
+  const rankOf = (session: SessionListItem) => rank.get(session.sessionId) ?? Infinity;
+  return [...sessions].sort((a, b) => rankOf(a) - rankOf(b));
 }
 
 /**
@@ -68,10 +93,10 @@ function projectLabel(project: BoardProject): string {
 export function buildBoardRows(
   projects: BoardProject[],
   sessions: SessionListItem[],
-  columnOf: (session: SessionListItem) => TerminalColumn = terminalColumnOf,
+  orderedIds: string[] = [],
 ): BoardRow[] {
   const sessionsByRow = new Map<string, SessionListItem[]>();
-  for (const session of sessions) {
+  for (const session of inTerminalOrder(sessions, orderedIds)) {
     if (!isBoardSession(session)) continue;
     const key = boardRowKey(session.workspaceSlug!, session.projectSlug!);
     sessionsByRow.set(key, [...(sessionsByRow.get(key) ?? []), session]);
@@ -82,18 +107,14 @@ export function buildBoardRows(
     projectSlug: string,
     label: string,
     rowSessions: SessionListItem[],
-  ): BoardRow => {
-    const cells = emptyCells();
-    for (const session of rowSessions) cells[columnOf(session)].push(session);
-    return {
-      key: boardRowKey(workspaceSlug, projectSlug),
-      workspaceSlug,
-      projectSlug,
-      label,
-      sessionCount: rowSessions.length,
-      cells,
-    };
-  };
+  ): BoardRow => ({
+    key: boardRowKey(workspaceSlug, projectSlug),
+    workspaceSlug,
+    projectSlug,
+    label,
+    sessions: rowSessions,
+    needsCount: rowSessions.filter((s) => terminalStatusOf(s) === 'needs').length,
+  });
 
   const rows: BoardRow[] = [];
   const listed = new Set<string>();
@@ -112,25 +133,6 @@ export function buildBoardRows(
     rows.push(toRow(workspaceSlug!, projectSlug!, key.replace('/', ' / '), rowSessions));
   }
   return rows;
-}
-
-export function countByColumn(rows: BoardRow[]): Record<TerminalColumn, number> {
-  const counts: Record<TerminalColumn, number> = { needs: 0, running: 0, error: 0, done: 0 };
-  for (const row of rows) {
-    for (const column of TERMINAL_COLUMNS) counts[column] += row.cells[column].length;
-  }
-  return counts;
-}
-
-export type ColumnCollapseOverrides = Partial<Record<TerminalColumn, boolean>>;
-
-export function isColumnCollapsed(
-  counts: Record<TerminalColumn, number>,
-  column: TerminalColumn,
-  overrides: ColumnCollapseOverrides,
-): boolean {
-  const hasAnySessions = TERMINAL_COLUMNS.some((c) => counts[c] > 0);
-  return laneCollapsed(column, counts[column], overrides[column], hasAnySessions);
 }
 
 const PROJECT_COLORS = [
@@ -153,85 +155,25 @@ export function projectColor(rowKey: string): ProjectColor {
 }
 
 interface CardDetails {
-  time: string | null;
+  at: number | null;
   context: string | null;
 }
 
-function formatClock(epochMs: number): string {
-  const date = new Date(epochMs);
-  const hours = String(date.getHours()).padStart(2, '0');
-  const minutes = String(date.getMinutes()).padStart(2, '0');
-  return `${hours}h${minutes}`;
-}
-
-export function cardDetails(
-  session: SessionListItem,
-  column: TerminalColumn,
-  label: string,
-): CardDetails {
-  if (column === 'error' && session.lastFailure) {
+export function cardDetails(session: SessionListItem, status: TerminalStatus): CardDetails {
+  if (status === 'error' && session.lastFailure) {
     const { message, type, at } = session.lastFailure;
-    return { time: formatClock(at), context: message || type };
+    return { at, context: message || type };
   }
-  const time = session.activityStateAt ? formatClock(session.activityStateAt) : null;
-  if (column === 'needs') {
-    return { time, context: session.attentionMessage ?? 'Waiting for input' };
+  const at = session.activityStateAt ?? null;
+  switch (status) {
+    case 'error':
+      return { at, context: TURN_END_LABELS.error };
+    case 'needs':
+      return { at, context: session.attentionMessage ?? 'Waiting for input' };
+    case 'done':
+    case 'idle':
+      return { at, context: session.lastTurnEnd ? TURN_END_LABELS[session.lastTurnEnd] : null };
+    case 'running':
+      return { at, context: null };
   }
-  const context = session.lastTitle && session.lastTitle !== label ? session.lastTitle : null;
-  return { time, context };
-}
-
-export const COLUMN_HOLD_MS = 5_000;
-
-export interface ColumnHold {
-  shown: TerminalColumn;
-  pending: TerminalColumn;
-  since: number;
-}
-
-export type ColumnHolds = Record<string, ColumnHold>;
-
-function settle(hold: ColumnHold | undefined, column: TerminalColumn, now: number): ColumnHold {
-  if (hold && hold.shown === column && hold.pending === column) return hold;
-  return { shown: column, pending: column, since: now };
-}
-
-function advanceHold(hold: ColumnHold | undefined, raw: TerminalColumn, now: number): ColumnHold {
-  if (!hold || raw === hold.shown) return settle(hold, raw, now);
-  if (raw !== hold.pending) return { shown: hold.shown, pending: raw, since: now };
-  if (now - hold.since >= COLUMN_HOLD_MS) return settle(hold, raw, now);
-  return hold;
-}
-
-export function holdColumns(
-  prev: ColumnHolds,
-  sessions: SessionListItem[],
-  now: number,
-): ColumnHolds {
-  let changed = false;
-  const next: ColumnHolds = {};
-  for (const session of sessions) {
-    const hold = advanceHold(prev[session.sessionId], terminalColumnOf(session), now);
-    next[session.sessionId] = hold;
-    if (hold !== prev[session.sessionId]) changed = true;
-  }
-  if (Object.keys(next).length !== Object.keys(prev).length) changed = true;
-  return changed ? next : prev;
-}
-
-export function shownColumn(
-  hold: ColumnHold | undefined,
-  session: SessionListItem,
-): TerminalColumn {
-  return hold?.shown ?? terminalColumnOf(session);
-}
-
-export function msUntilNextColumnChange(holds: ColumnHolds, now: number): number | null {
-  let soonest: number | null = null;
-  for (const hold of Object.values(holds)) {
-    if (hold.pending === hold.shown) continue;
-    const left = Math.max(0, hold.since + COLUMN_HOLD_MS - now);
-    if (soonest === null || left < soonest) soonest = left;
-  }
-  return soonest;
 }

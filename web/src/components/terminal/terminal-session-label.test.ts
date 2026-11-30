@@ -5,7 +5,12 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { trpc, getTrpcClientOptions } from '@/lib/trpc';
 import { TerminalSessionLabel } from './terminal-session-label';
-import { resolveRenameSeed, resolveTerminalLabel } from './terminal-label';
+import {
+  resolveRenameSeed,
+  resolveTerminalLabel,
+  resolveTerminalName,
+  resolveTerminalStatus,
+} from './terminal-label';
 import type { TerminalTab } from './types';
 
 function tab(overrides: Partial<TerminalTab> = {}): TerminalTab {
@@ -45,56 +50,52 @@ function render(t: TerminalTab): string {
 }
 
 describe('resolveTerminalLabel', () => {
-  it('should prefer renamedLabel when both renamedLabel and oscTitle are set', () => {
-    const label = resolveTerminalLabel(
-      {
-        scopeType: 'project',
-        scopeLabel: 'claude: web',
-        workingDir: '/repo',
-        groupKey: 'g',
-        workspaceSlug: 'ws',
-        renamedLabel: 'my rename',
-      },
-      'agent title',
+  const scope = {
+    scopeType: 'project' as const,
+    scopeLabel: 'claude: web',
+    workingDir: '/repo',
+    groupKey: 'g',
+    workspaceSlug: 'ws',
+  };
+
+  it('[FR-TERMINAL-660] should rank rename, then session title, then agent title, then scope', () => {
+    const renamed = { ...scope, renamedLabel: 'my rename' };
+    expect(
+      resolveTerminalLabel({ scope: renamed, sessionTitle: 'session', oscTitle: 'agent title' }),
+    ).toBe('my rename');
+    expect(resolveTerminalLabel({ scope, sessionTitle: 'session', oscTitle: 'agent title' })).toBe(
+      'session',
     );
-    expect(label).toBe('my rename');
+    expect(resolveTerminalLabel({ scope, oscTitle: 'agent title' })).toBe('agent title');
+    expect(resolveTerminalLabel({ scope })).toBe('claude: web');
+  });
+});
+
+describe('resolveTerminalStatus', () => {
+  const scope = {
+    scopeType: 'project' as const,
+    scopeLabel: 'claude: web',
+    workingDir: '/repo',
+    groupKey: 'g',
+    workspaceSlug: 'ws',
+  };
+
+  it('[FR-TERMINAL-2200] should show the agent title under the name', () => {
+    expect(resolveTerminalStatus({ scope, oscTitle: 'working' })).toBe('working');
+    expect(resolveTerminalName({ scope, oscTitle: 'working' })).toBe('claude: web');
   });
 
-  it('should fall back to oscTitle when renamedLabel is unset', () => {
-    const label = resolveTerminalLabel(
-      {
-        scopeType: 'project',
-        scopeLabel: 'claude: web',
-        workingDir: '/repo',
-        groupKey: 'g',
-        workspaceSlug: 'ws',
-      },
-      'agent title',
+  it('[FR-TERMINAL-2200] should show the agent title under a different name', () => {
+    expect(resolveTerminalStatus({ scope, sessionTitle: 'session', oscTitle: 'working' })).toBe(
+      'working',
     );
-    expect(label).toBe('agent title');
   });
 
-  it('should prefer renamedLabel over scopeLabel when oscTitle is unset', () => {
-    const label = resolveTerminalLabel({
-      scopeType: 'project',
-      scopeLabel: 'claude: web',
-      workingDir: '/repo',
-      groupKey: 'g',
-      workspaceSlug: 'ws',
-      renamedLabel: 'my rename',
-    });
-    expect(label).toBe('my rename');
-  });
-
-  it('should fall back to scopeLabel when neither renamedLabel nor oscTitle is set', () => {
-    const label = resolveTerminalLabel({
-      scopeType: 'project',
-      scopeLabel: 'claude: web',
-      workingDir: '/repo',
-      groupKey: 'g',
-      workspaceSlug: 'ws',
-    });
-    expect(label).toBe('claude: web');
+  it('[FR-TERMINAL-2200] should show nothing when the agent title is the name', () => {
+    expect(
+      resolveTerminalStatus({ scope, sessionTitle: 'working', oscTitle: 'working' }),
+    ).toBeUndefined();
+    expect(resolveTerminalStatus({ scope })).toBeUndefined();
   });
 });
 
@@ -103,13 +104,18 @@ describe('TerminalSessionLabel', () => {
     const html = render(
       tab({ oscTitle: 'agent title', scope: { ...tab().scope, renamedLabel: 'my rename' } }),
     );
-    expect(html).toContain('my rename');
-    expect(html).not.toContain('agent title');
+    expect(html.indexOf('my rename')).toBeLessThan(html.indexOf('agent title'));
   });
 
-  it('[FR-TERMINAL-660] should render the agent title as the main line when no rename is set', () => {
+  it('[FR-TERMINAL-2200] should render the scope as the name and the agent title under it', () => {
     const html = render(tab({ oscTitle: 'agent title' }));
-    expect(html).toContain('agent title');
+    expect(html.indexOf('claude: web')).toBeLessThan(html.indexOf('agent title'));
+  });
+
+  it("[FR-TERMINAL-2200] should render Claude's session title as the name over the agent title", () => {
+    const html = render(tab({ sessionTitle: 'Fix the badge', oscTitle: 'agent title' }));
+    expect(html.indexOf('Fix the badge')).toBeLessThan(html.indexOf('agent title'));
+    expect(html).not.toContain('claude: web');
   });
 
   it('[FR-TERMINAL-660] should render the scope label as the main line when neither rename nor title is set', () => {
@@ -147,10 +153,11 @@ describe('resolveRenameSeed', () => {
   const scope = tab().scope;
 
   it('[FR-TERMINAL-970] should seed the rename input with the current manual rename', () => {
-    expect(resolveRenameSeed({ ...scope, renamedLabel: 'my rename' })).toBe('my rename');
+    expect(resolveRenameSeed({ scope: { ...scope, renamedLabel: 'my rename' } })).toBe('my rename');
   });
 
-  it('[FR-TERMINAL-970] should seed the rename input with scopeLabel when the terminal was never renamed', () => {
-    expect(resolveRenameSeed(scope)).toBe('claude: web');
+  it("[FR-TERMINAL-970] should seed the rename input with Claude's session title, else the scope", () => {
+    expect(resolveRenameSeed({ scope, sessionTitle: 'Fix the badge' })).toBe('Fix the badge');
+    expect(resolveRenameSeed({ scope, oscTitle: 'agent title' })).toBe('claude: web');
   });
 });

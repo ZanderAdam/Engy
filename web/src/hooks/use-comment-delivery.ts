@@ -92,7 +92,7 @@ export function useCommentDelivery(scope: CommentScopeInput | null) {
   );
 
   const liveTab = openTerminals.find((tab) => tab.sessionId === liveSessionId);
-  const liveLabel = liveTab ? resolveTerminalLabel(liveTab.scope, liveTab.oscTitle) : null;
+  const liveLabel = liveTab ? resolveTerminalLabel(liveTab) : null;
 
   return {
     send,

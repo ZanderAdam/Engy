@@ -1,6 +1,12 @@
 import { WebSocket } from 'ws';
 import type { TerminalActivityState } from '@engy/common';
-import { getAppState, type TerminalRailGroup } from '../trpc/context';
+import {
+  getAppState,
+  type TerminalRailGroup,
+  type TerminalSessionMeta,
+  type TurnEndReason,
+} from '../trpc/context';
+import { isShellGroupKey } from '@/components/terminal/group-key';
 
 // ── Event Types ─────────────────────────────────────────────────────
 
@@ -34,14 +40,7 @@ interface QuestionChangeEvent {
 interface TerminalSessionsChangeEvent {
   type: 'TERMINAL_SESSIONS_CHANGE';
   payload: {
-    action:
-      | 'created'
-      | 'destroyed'
-      | 'attached'
-      | 'detached'
-      | 'renamed'
-      | 'regrouped'
-      | 'parked';
+    action: 'created' | 'destroyed' | 'attached' | 'detached' | 'renamed' | 'regrouped' | 'parked';
     brief?: string;
     sessionId: string;
     groupKey?: string;
@@ -77,6 +76,10 @@ interface TerminalActivityChangeEvent {
     // True once a hook event has landed for this session — the browser tab
     // badge trusts this state over its own PTY-parsed heuristic when set.
     hookDriven?: boolean;
+    // A shell-dock terminal: project activity counts leave it out.
+    shell?: boolean;
+    sessionTitle?: string;
+    lastTurnEnd?: TurnEndReason;
   };
 }
 
@@ -289,6 +292,19 @@ export function broadcastTerminalActivityChange(
   payload: TerminalActivityChangeEvent['payload'],
 ): void {
   broadcastEvent({ type: 'TERMINAL_ACTIVITY_CHANGE', payload });
+}
+
+export function broadcastSessionActivity(sessionId: string, meta: TerminalSessionMeta): void {
+  broadcastTerminalActivityChange({
+    sessionId,
+    sessionWorkspaceSlug: meta.workspaceSlug,
+    projectSlug: meta.projectSlug,
+    state: meta.activityState,
+    hookDriven: meta.hookDriven,
+    shell: isShellGroupKey(meta.groupKey),
+    sessionTitle: meta.sessionTitle,
+    lastTurnEnd: meta.lastTurnEnd,
+  });
 }
 
 export function broadcastTerminalAttention(payload: TerminalAttentionEvent['payload']): void {

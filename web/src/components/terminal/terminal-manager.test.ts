@@ -299,26 +299,38 @@ describe('reduceServerActivity (FR-TERMINAL-800)', () => {
 
   it('[FR-TERMINAL-800] should take the broadcast state for a session with no hooks', () => {
     const existing = tab({ activityState: 'idle' });
-    const result = reduceServerActivity(existing, 'active');
+    const result = reduceServerActivity(existing, { state: 'active' });
     expect(result).toEqual(tab({ activityState: 'active' }));
   });
 
   it('[FR-TERMINAL-800] should take the broadcast state over the tab state', () => {
     const existing = tab({ activityState: 'done' });
-    const result = reduceServerActivity(existing, 'idle');
+    const result = reduceServerActivity(existing, { state: 'idle' });
     expect(result).toEqual(tab({ activityState: 'idle' }));
   });
 
   it('[FR-TERMINAL-800] should be a no-op when already in sync with the broadcast', () => {
     const existing = tab({ activityState: 'waiting' });
-    const result = reduceServerActivity(existing, 'waiting');
+    const result = reduceServerActivity(existing, { state: 'waiting' });
     expect(result).toBeNull();
   });
 
   it('[FR-TERMINAL-800] should leave activityState untouched for a broadcast with no state', () => {
     const existing = tab({ activityState: 'waiting' });
-    const result = reduceServerActivity(existing, undefined);
+    const result = reduceServerActivity(existing, {});
     expect(result).toBeNull();
+  });
+
+  it('[FR-TERMINAL-2190] should take a new session title and turn end from the broadcast', () => {
+    const existing = tab({ activityState: 'done', sessionTitle: 'old' });
+    const result = reduceServerActivity(existing, {
+      state: 'done',
+      sessionTitle: 'new',
+      lastTurnEnd: 'aborted',
+    });
+    expect(result).toEqual(
+      tab({ activityState: 'done', sessionTitle: 'new', lastTurnEnd: 'aborted' }),
+    );
   });
 });
 

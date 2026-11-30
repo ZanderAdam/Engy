@@ -54,9 +54,9 @@ describe('comment delivery', () => {
 
   function pastes(): string[] {
     return sent
-      .map((s) => JSON.parse(s) as { d: string })
+      .map((s) => JSON.parse(s) as { d?: string })
       .map((frame) => frame.d)
-      .filter((d) => d.startsWith(PASTE_START));
+      .filter((d): d is string => d?.startsWith(PASTE_START) ?? false);
   }
 
   async function docThread(threadId: string, text: string, exact?: string) {

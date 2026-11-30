@@ -6,7 +6,7 @@ import type { TerminalActions } from "./terminal";
 import { focusWhenFocusable } from "./focus-when-focusable";
 import { createPendingFocus } from "./pending-focus";
 import { createPendingOpen } from "./pending-open";
-import { isStoppedTerminal, type TerminalActivityState, type TerminalTab, type TerminalScope, type TerminalPanelParams, type SplitPosition, type TerminalDropdownGroup, type TerminalRailGroup } from "./types";
+import { isStoppedTerminal, type TerminalActivityState, type TerminalTab, type TerminalScope, type TerminalPanelParams, type SplitPosition, type TerminalDropdownGroup, type TerminalRailGroup, type TurnEndReason } from "./types";
 import { TerminalDockContext, type TerminalDockContextValue } from "./terminal-dock-context";
 import { TerminalDockPanel } from "./terminal-dock-panel";
 import { TerminalDockTab } from "./terminal-dock-tab";
@@ -151,12 +151,31 @@ function clearLayout(layoutKey: string): void {
   }
 }
 
+interface ServerActivityChange {
+  state?: TerminalActivityState;
+  sessionTitle?: string;
+  lastTurnEnd?: TurnEndReason;
+}
+
 export function reduceServerActivity(
   existing: TerminalTab,
-  state: TerminalActivityState | undefined,
+  change: ServerActivityChange,
 ): TerminalTab | null {
-  if (!state || state === existing.activityState) return null;
-  return { ...existing, activityState: state };
+  if (!change.state) return null;
+  const sessionTitle = change.sessionTitle ?? existing.sessionTitle;
+  if (
+    change.state === existing.activityState &&
+    sessionTitle === existing.sessionTitle &&
+    change.lastTurnEnd === existing.lastTurnEnd
+  ) {
+    return null;
+  }
+  return {
+    ...existing,
+    activityState: change.state,
+    sessionTitle,
+    lastTurnEnd: change.lastTurnEnd,
+  };
 }
 
 function seedActivityStore(sessions: SessionListItem[]): void {
@@ -717,7 +736,7 @@ export function TerminalManager({ onCollapse, onReveal, defaultScope, extraDropd
     if (payload.state) applyServerActivity(payload.sessionId, payload.state);
     const existing = tabsRef.current.get(payload.sessionId);
     if (existing) {
-      const reduced = reduceServerActivity(existing, payload.state);
+      const reduced = reduceServerActivity(existing, payload);
       if (reduced) commitTab(payload.sessionId, reduced);
     }
 
@@ -751,6 +770,8 @@ export function TerminalManager({ onCollapse, onReveal, defaultScope, extraDropd
           const activityState = s.activityState ?? 'idle';
           if (
             current.activityState === activityState &&
+            current.sessionTitle === s.sessionTitle &&
+            current.lastTurnEnd === s.lastTurnEnd &&
             current.needsAttention === s.needsAttention &&
             (current.orchestrator === true) === (s.orchestrator === true)
           ) {
@@ -759,6 +780,8 @@ export function TerminalManager({ onCollapse, onReveal, defaultScope, extraDropd
           commitTab(s.sessionId, {
             ...current,
             activityState,
+            sessionTitle: s.sessionTitle,
+            lastTurnEnd: s.lastTurnEnd,
             needsAttention: s.needsAttention,
             orchestrator: s.orchestrator,
           });

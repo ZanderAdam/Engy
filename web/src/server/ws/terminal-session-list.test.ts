@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { WebSocket } from 'ws';
-import { listTerminalSessions } from './terminal-session-list';
+import { listProjectActivity, listTerminalSessions } from './terminal-session-list';
 import type { AppState } from '../trpc/context';
 
 type Meta = AppState['terminalSessionMeta'] extends Map<string, infer V> ? V : never;
@@ -229,6 +229,34 @@ describe('terminal relay', () => {
       });
 
       expect(result.map((r) => r.sessionId)).toEqual(['s1']);
+    });
+  });
+
+  it("[FR-TERMINAL-2190] should return Claude's session title and the last turn end", () => {
+    const state = makeState([
+      ['s1', meta({ sessionTitle: 'Fix the badge', lastTurnEnd: 'aborted' })],
+    ]);
+
+    const [item] = listTerminalSessions(state, {
+      all: true,
+      groupKey: null,
+      scopeType: '',
+      scopeLabel: '',
+    });
+
+    expect(item).toMatchObject({ sessionTitle: 'Fix the badge', lastTurnEnd: 'aborted' });
+  });
+
+  describe('listProjectActivity', () => {
+    it('[FR-TERMINAL-2120] should leave shell-dock sessions out of the project snapshot', () => {
+      const state = makeState([
+        ['agent', meta({ activityState: 'done' })],
+        ['shell', meta({ groupKey: 'shell:project:ws:alpha', activityState: 'done' })],
+      ]);
+
+      expect(listProjectActivity(state)).toEqual([
+        { sessionId: 'agent', workspaceSlug: 'ws', projectSlug: 'alpha', state: 'done' },
+      ]);
     });
   });
 });

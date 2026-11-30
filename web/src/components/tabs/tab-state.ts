@@ -21,7 +21,8 @@ const PERSIST_KEY = 'engy:tabs:v1';
 
 export const TERMINALS_TAB_ID = 'terminals';
 export const TERMINALS_PATH = '/terminals';
-const TERMINALS_TITLE = 'Terminals';
+const TERMINALS_TITLE = 'CMD';
+const TERMINALS_DOCUMENT_TITLE = 'Command Center';
 
 export function normalizeVirtualPath(raw: string): string {
   if (!raw) return '/';
@@ -118,7 +119,7 @@ export function deriveDocumentTitle(virtualPath: string): string {
       return dirName ? `${dirName} · Open · Engy` : 'Open · Engy';
     }
     if (section === 'inbox') return 'Inbox · Engy';
-    if (section === 'terminals') return `${TERMINALS_TITLE} · Engy`;
+    if (section === 'terminals') return `${TERMINALS_DOCUMENT_TITLE} · Engy`;
     return 'Engy';
   }
   const parts: string[] = [];

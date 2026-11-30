@@ -1,5 +1,6 @@
 import { WebSocket } from 'ws';
-import type { AppState, TerminalRailGroup } from '../trpc/context';
+import type { AppState, TerminalRailGroup, TurnEndReason } from '../trpc/context';
+import { isShellGroupKey } from '@/components/terminal/group-key';
 
 interface TerminalSessionListItem {
   sessionId: string;
@@ -18,6 +19,8 @@ interface TerminalSessionListItem {
   renamedLabel?: string;
   railGroup?: TerminalRailGroup;
   lastTitle?: string;
+  sessionTitle?: string;
+  lastTurnEnd?: TurnEndReason;
   needsAttention: boolean;
   attentionMessage?: string;
   orchestrator: boolean;
@@ -93,6 +96,8 @@ export function listTerminalSessions(
         renamedLabel: m.renamedLabel,
         railGroup: m.railGroup,
         lastTitle: m.lastTitle,
+        sessionTitle: m.sessionTitle,
+        lastTurnEnd: m.lastTurnEnd,
         needsAttention: m.needsAttention === true,
         attentionMessage: m.attentionMessage,
         orchestrator: m.orchestrator === true,
@@ -108,4 +113,16 @@ export function listTerminalSessions(
         hookDriven: m.hookDriven === true,
       };
     });
+}
+
+/** Per-project activity snapshot for the project badges. Shell-dock terminals are left out. */
+export function listProjectActivity(state: Pick<AppState, 'terminalSessionMeta'>) {
+  return Array.from(state.terminalSessionMeta.entries())
+    .filter(([, m]) => m.projectSlug != null && !isShellGroupKey(m.groupKey))
+    .map(([sessionId, m]) => ({
+      sessionId,
+      workspaceSlug: m.workspaceSlug,
+      projectSlug: m.projectSlug,
+      state: m.activityState ?? 'idle',
+    }));
 }

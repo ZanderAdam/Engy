@@ -1,21 +1,37 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
-export function useSideDock() {
+/**
+ * A collapsible dock that runs a terminal action once it can take one. With `waitForMount`,
+ * the dock's terminals mount after it opens (the mobile sheet), so queued actions wait for
+ * `markMounted`.
+ */
+export function useSideDock({ waitForMount = false }: { waitForMount?: boolean } = {}) {
   const [collapsed, setCollapsed] = useState(true);
   const queuedAction = useRef<(() => void) | null>(null);
+  const mounted = useRef(false);
 
-  // On mobile the dock mounts only once expanded, so its event listeners exist
-  // only after this effect's commit.
-  useEffect(() => {
-    if (collapsed) return;
+  const flush = useCallback(() => {
     queuedAction.current?.();
     queuedAction.current = null;
-  }, [collapsed]);
+  }, []);
+
+  useEffect(() => {
+    if (collapsed) {
+      mounted.current = false;
+      return;
+    }
+    if (!waitForMount) flush();
+  }, [collapsed, waitForMount, flush]);
+
+  const markMounted = useCallback(() => {
+    mounted.current = true;
+    flush();
+  }, [flush]);
 
   const runInDock = (action: () => void) => {
-    if (!collapsed) {
+    if (!collapsed && (!waitForMount || mounted.current)) {
       action();
       return;
     }
@@ -23,5 +39,5 @@ export function useSideDock() {
     setCollapsed(false);
   };
 
-  return { collapsed, setCollapsed, runInDock };
+  return { collapsed, setCollapsed, runInDock, markMounted };
 }

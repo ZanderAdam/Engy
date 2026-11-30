@@ -1,5 +1,11 @@
 import { isAgentTypeId, type AgentTypeId } from '@/lib/agent-types';
-import type { TerminalActivityState, TerminalRailGroup, TerminalScope, TerminalTab } from './types';
+import type {
+  TerminalActivityState,
+  TerminalRailGroup,
+  TerminalScope,
+  TerminalTab,
+  TurnEndReason,
+} from './types';
 
 /** One entry of `GET /api/terminal/sessions` (see terminal-session-list.ts). */
 export interface SessionListItem {
@@ -18,6 +24,8 @@ export interface SessionListItem {
   renamedLabel?: string;
   railGroup?: TerminalRailGroup;
   lastTitle?: string;
+  sessionTitle?: string;
+  lastTurnEnd?: TurnEndReason;
   needsAttention?: boolean;
   attentionMessage?: string;
   orchestrator?: boolean;
@@ -61,6 +69,8 @@ export function sessionToTab(s: SessionListItem, fallbackGroupKey: string): Term
     // Seeds the subtitle for a session no browser has ever attached to —
     // otherwise a hook-derived title never reaches a tab built from this list.
     oscTitle: s.lastTitle,
+    sessionTitle: s.sessionTitle,
+    lastTurnEnd: s.lastTurnEnd,
     needsAttention: s.needsAttention,
     orchestrator: s.orchestrator,
   };

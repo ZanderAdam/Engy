@@ -108,6 +108,27 @@ export const register: Register = (on) => {
   on('classic.SubagentStop', forward);
   on('classic.CwdChanged', forward);
 
+  on('turn.start', async ($, e, next) => {
+    if (e.agentId === undefined) await postToEngy($, { hook_event_name: 'TurnStart' });
+    return next(e);
+  });
+  on('turn.complete', async ($, e, next) => {
+    const result = await next(e);
+    if (e.agentId === undefined) {
+      await postToEngy($, { hook_event_name: 'TurnComplete', reason: e.reason });
+    }
+    return result;
+  });
+  // The tool input and result stay in the session: Engy only needs to know a tool ran.
+  on('classic.PostToolUse', async ($, e, next) => {
+    await postToEngy($, { hook_event_name: e.hook_event_name, agent_id: e.agent_id });
+    return next(e);
+  });
+  on('classic.PostToolUseFailure', async ($, e, next) => {
+    await postToEngy($, { hook_event_name: e.hook_event_name, agent_id: e.agent_id });
+    return next(e);
+  });
+
   on('classic.SessionStart', async ($, e, next) => {
     const [result, response] = await Promise.all([next(e), postToEngy($, e)]);
     const context = parseAdditionalContext(response);

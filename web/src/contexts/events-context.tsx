@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 import type { TerminalActivityState } from '@engy/common';
+import type { TurnEndReason } from '@/components/terminal/types';
 import { isEventForWorkspace } from './event-scope';
 import { tokenSubprotocols } from '@/lib/client-auth';
 
@@ -67,6 +68,9 @@ interface TerminalActivityChangePayload {
   state?: TerminalActivityState;
   removed?: boolean;
   hookDriven?: boolean;
+  shell?: boolean;
+  sessionTitle?: string;
+  lastTurnEnd?: TurnEndReason;
 }
 
 interface TerminalAttentionPayload {

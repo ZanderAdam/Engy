@@ -3,17 +3,9 @@ import type { SessionListItem } from './session-to-tab';
 import {
   buildBoardRows,
   cardDetails,
-  COLUMN_HOLD_MS,
-  countByColumn,
-  holdColumns,
-  isColumnCollapsed,
-  msUntilNextColumnChange,
   projectColor,
-  shownColumn,
-  TERMINAL_COLUMNS,
-  terminalColumnOf,
+  terminalStatusOf,
   type BoardProject,
-  type ColumnHolds,
 } from './terminal-board-model';
 
 function session(overrides: Partial<SessionListItem> = {}): SessionListItem {
@@ -44,26 +36,32 @@ function project(overrides: Partial<BoardProject> = {}): BoardProject {
 }
 
 describe('terminal board model', () => {
-  describe('terminalColumnOf', () => {
+  describe('terminalStatusOf', () => {
     it.each([
       ['waiting', 'needs'],
       ['active', 'running'],
       ['done', 'done'],
-      ['idle', 'done'],
-    ] as const)('[FR-TERMINAL-2040] should put a %s session in the %s column', (state, column) => {
-      expect(terminalColumnOf(session({ activityState: state }))).toBe(column);
+      ['idle', 'idle'],
+    ] as const)('[FR-TERMINAL-2040] should give a %s session the %s status', (state, status) => {
+      expect(terminalStatusOf(session({ activityState: state }))).toBe(status);
     });
 
-    it('[FR-TERMINAL-2040] should put a session that needs attention in needs you', () => {
-      expect(terminalColumnOf(session({ activityState: 'active', needsAttention: true }))).toBe(
+    it('[FR-TERMINAL-2040] should give a session that needs attention the needs status', () => {
+      expect(terminalStatusOf(session({ activityState: 'active', needsAttention: true }))).toBe(
         'needs',
       );
     });
 
-    it('[FR-TERMINAL-2040] should put a failed session in error whatever its activity', () => {
+    it('[FR-TERMINAL-2040] should give a failed session the error status whatever its activity', () => {
       const lastFailure = { type: 'rate_limit', message: '', at: 1 };
-      expect(terminalColumnOf(session({ activityState: 'active', lastFailure }))).toBe('error');
-      expect(terminalColumnOf(session({ activityState: 'done', lastFailure }))).toBe('error');
+      expect(terminalStatusOf(session({ activityState: 'active', lastFailure }))).toBe('error');
+      expect(terminalStatusOf(session({ activityState: 'done', lastFailure }))).toBe('error');
+    });
+
+    it('[FR-TERMINAL-2040] should give a session whose last turn ended with an error the error status', () => {
+      expect(terminalStatusOf(session({ activityState: 'done', lastTurnEnd: 'error' }))).toBe(
+        'error',
+      );
     });
   });
 
@@ -82,7 +80,7 @@ describe('terminal board model', () => {
         [],
       );
 
-      expect(rows.map((r) => [r.label, r.sessionCount])).toEqual([
+      expect(rows.map((r) => [r.label, r.sessions.length])).toEqual([
         ['Engy / initial', 0],
         ['carry / monorepo', 0],
       ]);
@@ -103,10 +101,23 @@ describe('terminal board model', () => {
         ],
       );
 
-      expect(rows[0].cells.running.map((s) => s.sessionId)).toEqual(['a']);
-      expect(rows[0].cells.needs.map((s) => s.sessionId)).toEqual(['b']);
-      expect(rows[0].sessionCount).toBe(2);
-      expect(rows[1].cells.done.map((s) => s.sessionId)).toEqual(['c']);
+      expect(rows[0].sessions.map((s) => s.sessionId)).toEqual(['a', 'b']);
+      expect(rows[0].needsCount).toBe(1);
+      expect(rows[1].sessions.map((s) => s.sessionId)).toEqual(['c']);
+    });
+
+    it('[FR-TERMINAL-2040] should list a row in terminal order, whatever the status', () => {
+      const [row] = buildBoardRows(
+        [project()],
+        [
+          session({ sessionId: 'a', activityState: 'waiting' }),
+          session({ sessionId: 'b', activityState: 'done' }),
+          session({ sessionId: 'c', activityState: 'active' }),
+          session({ sessionId: 'unnumbered' }),
+        ],
+        ['c', 'a', 'b'],
+      );
+      expect(row.sessions.map((s) => s.sessionId)).toEqual(['c', 'a', 'b', 'unnumbered']);
     });
 
     it('[FR-TERMINAL-2040] should leave out parked sessions and sessions without a project', () => {
@@ -117,7 +128,7 @@ describe('terminal board model', () => {
           session({ sessionId: 'workspace-only', projectSlug: undefined }),
         ],
       );
-      expect(row.sessionCount).toBe(0);
+      expect(row.sessions).toHaveLength(0);
     });
 
     it('[FR-TERMINAL-2040] should hide an archived project without live sessions', () => {
@@ -133,48 +144,6 @@ describe('terminal board model', () => {
     it('[FR-TERMINAL-2040] should add a row for a session whose project is not listed', () => {
       const rows = buildBoardRows([], [session({ workspaceSlug: 'ws', projectSlug: 'gone' })]);
       expect(rows.map((r) => r.label)).toEqual(['ws / gone']);
-    });
-
-    it('[FR-TERMINAL-2070] should place sessions by the column function it is given', () => {
-      const [row] = buildBoardRows(
-        [project()],
-        [session({ activityState: 'active' })],
-        () => 'error',
-      );
-      expect(row.cells.error).toHaveLength(1);
-    });
-  });
-
-  describe('countByColumn', () => {
-    it('[FR-TERMINAL-2040] should count sessions per column over all rows', () => {
-      const rows = buildBoardRows(
-        [project(), project({ projectSlug: 'b' })],
-        [
-          session({ sessionId: 'a', activityState: 'waiting' }),
-          session({ sessionId: 'b', projectSlug: 'b', activityState: 'waiting' }),
-          session({ sessionId: 'c', activityState: 'done' }),
-        ],
-      );
-      expect(countByColumn(rows)).toEqual({ needs: 2, running: 0, error: 0, done: 1 });
-    });
-  });
-
-  describe('isColumnCollapsed', () => {
-    const counts = { needs: 0, running: 2, error: 0, done: 1 };
-
-    it('[FR-TERMINAL-2100] should collapse an empty column while another column has sessions', () => {
-      expect(isColumnCollapsed(counts, 'needs', {})).toBe(true);
-      expect(isColumnCollapsed(counts, 'running', {})).toBe(false);
-    });
-
-    it('[FR-TERMINAL-2100] should keep every column open when the board has no sessions', () => {
-      const empty = { needs: 0, running: 0, error: 0, done: 0 };
-      expect(TERMINAL_COLUMNS.some((c) => isColumnCollapsed(empty, c, {}))).toBe(false);
-    });
-
-    it('[FR-TERMINAL-2100] should follow the user toggle over the default', () => {
-      expect(isColumnCollapsed(counts, 'needs', { needs: false })).toBe(false);
-      expect(isColumnCollapsed(counts, 'running', { running: true })).toBe(true);
     });
   });
 
@@ -195,102 +164,39 @@ describe('terminal board model', () => {
           activityStateAt: at,
         }),
         'needs',
-        'lobby sync',
       );
-      expect(details).toEqual({ time: '09h05', context: 'Allow Bash(rm -rf dist)?' });
+      expect(details).toEqual({ at, context: 'Allow Bash(rm -rf dist)?' });
     });
 
-    it('[FR-TERMINAL-2050] should show the failure message and time for an error', () => {
+    it('[FR-TERMINAL-2050] should show the failure message and the failure time for an error', () => {
       const details = cardDetails(
         session({ lastFailure: { type: 'rate_limit', message: 'Tests failing', at } }),
         'error',
-        'skeleton AI',
       );
-      expect(details).toEqual({ time: '09h05', context: 'Tests failing' });
+      expect(details).toEqual({ at, context: 'Tests failing' });
     });
 
     it('[FR-TERMINAL-2050] should fall back to the failure type when there is no message', () => {
       const details = cardDetails(
         session({ lastFailure: { type: 'rate_limit', message: '', at } }),
         'error',
-        'x',
       );
       expect(details.context).toBe('rate_limit');
     });
 
-    it('[FR-TERMINAL-2050] should show the last title unless it is already the label', () => {
-      const s = session({ lastTitle: 'Done. 1 commit', activityStateAt: at });
-      expect(cardDetails(s, 'done', 'worktree cleanup').context).toBe('Done. 1 commit');
-      expect(cardDetails(s, 'done', 'Done. 1 commit').context).toBeNull();
-    });
-
     it('[FR-TERMINAL-2050] should show no time before the first state change', () => {
-      expect(cardDetails(session(), 'done', 'x').time).toBeNull();
-    });
-  });
-
-  describe('column hold', () => {
-    const at = (state: SessionListItem['activityState'], id = 's1') =>
-      session({ sessionId: id, activityState: state });
-
-    function advance(holds: ColumnHolds, sessions: SessionListItem[], now: number) {
-      return holdColumns(holds, sessions, now);
-    }
-
-    it('[FR-TERMINAL-2070] should show a new session in its column at once', () => {
-      const holds = advance({}, [at('active')], 0);
-      expect(shownColumn(holds.s1, at('active'))).toBe('running');
+      expect(cardDetails(session(), 'idle').at).toBeNull();
     });
 
-    it('[FR-TERMINAL-2070] should keep the old column until the new one holds for the hold time', () => {
-      let holds = advance({}, [at('active')], 0);
-      holds = advance(holds, [at('done')], 1_000);
-      expect(shownColumn(holds.s1, at('done'))).toBe('running');
-
-      holds = advance(holds, [at('done')], 1_000 + COLUMN_HOLD_MS - 1);
-      expect(shownColumn(holds.s1, at('done'))).toBe('running');
-
-      holds = advance(holds, [at('done')], 1_000 + COLUMN_HOLD_MS);
-      expect(shownColumn(holds.s1, at('done'))).toBe('done');
+    it('[FR-TERMINAL-2210] should say a turn error for the error status', () => {
+      const details = cardDetails(session({ lastTurnEnd: 'error', activityStateAt: at }), 'error');
+      expect(details).toEqual({ at, context: 'Turn ended with an error' });
     });
 
-    it('[FR-TERMINAL-2070] should not move a card whose column flips back inside the hold time', () => {
-      let holds = advance({}, [at('active')], 0);
-      holds = advance(holds, [at('done')], 1_000);
-      holds = advance(holds, [at('active')], 2_000);
-      holds = advance(holds, [at('active')], 2_000 + COLUMN_HOLD_MS);
-      expect(shownColumn(holds.s1, at('active'))).toBe('running');
-      expect(msUntilNextColumnChange(holds, 2_000 + COLUMN_HOLD_MS)).toBeNull();
-    });
-
-    it('[FR-TERMINAL-2070] should restart the hold when the pending column changes', () => {
-      let holds = advance({}, [at('active')], 0);
-      holds = advance(holds, [at('done')], 1_000);
-      holds = advance(holds, [at('waiting')], 3_000);
-      holds = advance(holds, [at('waiting')], 1_000 + COLUMN_HOLD_MS);
-      expect(shownColumn(holds.s1, at('waiting'))).toBe('running');
-
-      holds = advance(holds, [at('waiting')], 3_000 + COLUMN_HOLD_MS);
-      expect(shownColumn(holds.s1, at('waiting'))).toBe('needs');
-    });
-
-    it('[FR-TERMINAL-2070] should not count a move inside one column as a change', () => {
-      let holds = advance({}, [at('done')], 0);
-      const before = holds;
-      holds = advance(holds, [at('idle')], 1_000);
-      expect(holds).toBe(before);
-    });
-
-    it('[FR-TERMINAL-2070] should drop the hold of a removed session', () => {
-      const holds = advance({}, [at('active', 'a'), at('active', 'b')], 0);
-      expect(Object.keys(advance(holds, [at('active', 'a')], 1))).toEqual(['a']);
-    });
-
-    it('[FR-TERMINAL-2070] should return the time left on the soonest pending move', () => {
-      let holds = advance({}, [at('active', 'a'), at('active', 'b')], 0);
-      holds = advance(holds, [at('done', 'a'), at('active', 'b')], 1_000);
-      holds = advance(holds, [at('done', 'a'), at('done', 'b')], 2_000);
-      expect(msUntilNextColumnChange(holds, 3_000)).toBe(COLUMN_HOLD_MS - 2_000);
+    it('[FR-TERMINAL-2210] should say why the last turn ended when it was not an answer', () => {
+      expect(cardDetails(session({ lastTurnEnd: 'aborted' }), 'idle').context).toBe('Interrupted');
+      expect(cardDetails(session({ lastTurnEnd: 'refusal' }), 'done').context).toBe('Refused');
+      expect(cardDetails(session({ lastTurnEnd: 'answer' }), 'done').context).toBeNull();
     });
   });
 });

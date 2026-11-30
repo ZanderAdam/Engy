@@ -11,7 +11,10 @@ import type {
 } from '@engy/common';
 import type { CommentScope } from '../services/comment';
 import { createGithubState, type GithubState } from '../github/types';
+import type { TurnEndReason } from '@/components/terminal/types';
 import type { DISPATCH_STATUSES, StoredEvidence } from '../db/schema';
+
+export type { TurnEndReason };
 
 export interface CreateDirResult {
   results: Array<{ path: string; success: boolean; error?: string }>;
@@ -85,6 +88,13 @@ export interface TerminalSessionMeta {
   // Bounds the hookDriven override: past this window relay `{t:'act'}` is
   // trusted again, so a dropped Stop hook cannot pin the session forever.
   lastHookAt?: number;
+  // Set by the session mod's turn events, which are exact, so relay `{t:'act'}`
+  // inference no longer applies. Cleared when a new agent process starts.
+  turnDriven?: boolean;
+  turnRunning?: boolean;
+  lastTurnEnd?: TurnEndReason;
+  // Claude's own name for the conversation (`session_title` on its hooks).
+  sessionTitle?: string;
   // Separate from scopeLabel so a rename stays distinguishable from the default
   // scope name, which the tooltip still shows.
   renamedLabel?: string;

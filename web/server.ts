@@ -15,7 +15,7 @@ import {
   isTtsEnabledForWorkspace,
 } from './src/server/ws/voice-server';
 import { broadcastTerminalSessionsChange } from './src/server/ws/broadcast';
-import { listTerminalSessions } from './src/server/ws/terminal-session-list';
+import { listProjectActivity, listTerminalSessions } from './src/server/ws/terminal-session-list';
 import { handleTerminalRailGroupRequest } from './src/server/ws/terminal-rail-group';
 import {
   loadPersistedTerminalSessions,
@@ -189,16 +189,8 @@ app.prepare().then(async () => {
     // per-project badges. Returns every project-scoped session's current state;
     // live updates arrive via the TERMINAL_ACTIVITY_CHANGE broadcast.
     if (req.method === 'GET' && url.pathname === '/api/terminal/activity') {
-      const sessions = Array.from(state.terminalSessionMeta.entries())
-        .filter(([, m]) => m.projectSlug != null)
-        .map(([sessionId, m]) => ({
-          sessionId,
-          workspaceSlug: m.workspaceSlug,
-          projectSlug: m.projectSlug,
-          state: m.activityState ?? 'idle',
-        }));
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ sessions }));
+      res.end(JSON.stringify({ sessions: listProjectActivity(state) }));
       return;
     }
 

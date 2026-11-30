@@ -20,6 +20,23 @@
 @custom-variant data-vertical (&[data-orientation=vertical]);
 
 @theme inline {
+  --animate-attention-hop: attention-hop 2.4s ease-in-out infinite;
+  @keyframes attention-hop {
+    0%,
+    76%,
+    100% {
+      transform: translateY(0);
+    }
+    82% {
+      transform: translateY(-4px);
+    }
+    88% {
+      transform: translateY(0);
+    }
+    93% {
+      transform: translateY(-2px);
+    }
+  }
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-sans);

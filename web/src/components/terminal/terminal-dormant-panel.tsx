@@ -2,6 +2,7 @@
 
 import { RiRestartLine } from '@remixicon/react';
 import type { TerminalTab } from './types';
+import { resolveTerminalLabel } from './terminal-label';
 
 interface TerminalDormantPanelProps {
   tab: TerminalTab;
@@ -15,12 +16,12 @@ interface TerminalDormantPanelProps {
  * is not something to do behind their back for every terminal they left open.
  */
 export function TerminalDormantPanel({ tab, onRestore }: TerminalDormantPanelProps) {
-  const { scopeLabel, workingDir } = tab.scope;
+  const { workingDir } = tab.scope;
 
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
       <div className="max-w-xl space-y-1">
-        <p className="text-sm text-foreground">{tab.oscTitle ?? scopeLabel}</p>
+        <p className="text-sm text-foreground">{resolveTerminalLabel(tab)}</p>
         <p className="text-xs text-muted-foreground">Stopped &middot; {workingDir}</p>
         {tab.brief && (
           <p className="max-h-60 overflow-y-auto whitespace-pre-wrap pt-2 text-left text-xs text-foreground/80">

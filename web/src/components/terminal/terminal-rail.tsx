@@ -28,7 +28,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { TerminalSessionLabel } from './terminal-session-label';
-import { resolveRenameSeed } from './terminal-label';
+import { resolveRenameSeed, resolveTerminalName, resolveTerminalStatus } from './terminal-label';
 import { TerminalNewMenuContent } from './terminal-new-menu';
 import {
   useCommandCenterMode,
@@ -69,6 +69,12 @@ import { setRailGroupCollapsed, useCollapsedRailGroups } from './use-collapsed-r
 import { CollapsibleRailGroup } from './collapsible-rail-group';
 import { canParkTerminal, useParkSession } from './use-park-session';
 import { randomId } from '@/lib/random-id';
+
+function railButtonName(tab: TerminalTab): string {
+  const status = resolveTerminalStatus(tab);
+  const name = resolveTerminalName(tab);
+  return status ? `${name}: ${status}` : name;
+}
 
 interface RailDragHandlers extends RailDropHandlers {
   draggable: boolean;
@@ -461,7 +467,7 @@ export function TerminalRail({
   }
 
   function renderExpandedRow(tab: TerminalTab) {
-    const renameSeed = resolveRenameSeed(tab.scope);
+    const renameSeed = resolveRenameSeed(tab);
     return editingId === tab.sessionId ? (
       <input
         key={tab.sessionId}
@@ -782,7 +788,7 @@ function TerminalRailDot({
           type="button"
           onClick={onFocus}
           {...dragProps}
-          aria-label={`Focus terminal ${spoken}${tab.scope.scopeLabel}${tab.oscTitle ? `: ${tab.oscTitle}` : ''}`}
+          aria-label={`Focus terminal ${spoken}${railButtonName(tab)}`}
           aria-current={active || undefined}
           className={cn(
             'relative flex size-6 items-center justify-center rounded-[5px] transition-colors',

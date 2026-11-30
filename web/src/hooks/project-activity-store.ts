@@ -69,6 +69,26 @@ export function remove(sessionId: string): void {
   if (bySession.delete(sessionId)) recompute();
 }
 
+interface ActivityChange {
+  sessionId: string;
+  sessionWorkspaceSlug?: string;
+  projectSlug?: string;
+  state?: TerminalActivityState;
+  removed?: boolean;
+  shell?: boolean;
+}
+
+/** Apply one TERMINAL_ACTIVITY_CHANGE. Shell-dock terminals do not count. */
+export function applyChange(change: ActivityChange): void {
+  if (change.removed || change.shell) {
+    remove(change.sessionId);
+    return;
+  }
+  if (change.state && change.sessionWorkspaceSlug && change.projectSlug) {
+    apply(change.sessionId, change.sessionWorkspaceSlug, change.projectSlug, change.state);
+  }
+}
+
 export function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   return () => {
