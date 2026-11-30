@@ -6,9 +6,11 @@ import {
   COLUMN_HOLD_MS,
   countByColumn,
   holdColumns,
+  isColumnCollapsed,
   msUntilNextColumnChange,
   projectColor,
   shownColumn,
+  TERMINAL_COLUMNS,
   terminalColumnOf,
   type BoardProject,
   type ColumnHolds,
@@ -154,6 +156,25 @@ describe('terminal board model', () => {
         ],
       );
       expect(countByColumn(rows)).toEqual({ needs: 2, running: 0, error: 0, done: 1 });
+    });
+  });
+
+  describe('isColumnCollapsed', () => {
+    const counts = { needs: 0, running: 2, error: 0, done: 1 };
+
+    it('[FR-TERMINAL-2100] should collapse an empty column while another column has sessions', () => {
+      expect(isColumnCollapsed(counts, 'needs', {})).toBe(true);
+      expect(isColumnCollapsed(counts, 'running', {})).toBe(false);
+    });
+
+    it('[FR-TERMINAL-2100] should keep every column open when the board has no sessions', () => {
+      const empty = { needs: 0, running: 0, error: 0, done: 0 };
+      expect(TERMINAL_COLUMNS.some((c) => isColumnCollapsed(empty, c, {}))).toBe(false);
+    });
+
+    it('[FR-TERMINAL-2100] should follow the user toggle over the default', () => {
+      expect(isColumnCollapsed(counts, 'needs', { needs: false })).toBe(false);
+      expect(isColumnCollapsed(counts, 'running', { running: true })).toBe(true);
     });
   });
 

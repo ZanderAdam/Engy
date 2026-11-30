@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { deriveScope, deriveShellScope, isPrsTabPath } from './use-terminal-scope';
+import {
+  deriveScope,
+  deriveShellScope,
+  isPrsTabPath,
+  isResolvedTerminalScope,
+} from './use-terminal-scope';
 import { shellEscape } from '@/lib/shell';
 
 describe('deriveShellScope', () => {
@@ -110,6 +115,23 @@ describe('deriveScope', () => {
       const scope = deriveScope('my-ws', '/ws-dir', [], 1);
       expect(scope.workspaceSlug).toBe('my-ws');
     });
+  });
+});
+
+describe('isResolvedTerminalScope', () => {
+  it('[FR-TERMINAL-2060] should accept a project scope once the project has loaded', () => {
+    const scope = deriveScope('ws', '/ws', ['/repo'], 1, 'proj', 5);
+    expect(isResolvedTerminalScope(scope)).toBe(true);
+  });
+
+  it('[FR-TERMINAL-2060] should refuse a project scope whose project has not loaded', () => {
+    const scope = deriveScope('ws', '/ws', ['/repo'], 1, 'proj', 5);
+    expect(isResolvedTerminalScope({ ...scope, projectId: undefined })).toBe(false);
+  });
+
+  it('[FR-TERMINAL-2060] should refuse a scope whose workspace has not loaded', () => {
+    const scope = deriveScope('ws', '/ws', ['/repo'], 1);
+    expect(isResolvedTerminalScope({ ...scope, workingDir: '' })).toBe(false);
   });
 });
 

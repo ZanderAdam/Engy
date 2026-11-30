@@ -14,8 +14,19 @@ import { TerminalNewMenuContent } from './terminal-new-menu';
 // options, it triggers the SAME TerminalNewMenuContent the dock header + button
 // uses — one option source, no drift (splits are omitted: no reference panel).
 export function TerminalDockWatermark() {
-  const { openTerminal, extraDropdownGroups, containerEnabled, defaultScope } = useTerminalDock();
+  const { openTerminal, extraDropdownGroups, containerEnabled, defaultScope, global } =
+    useTerminalDock();
   const isMobile = useIsMobile();
+
+  if (global && !defaultScope) {
+    return (
+      <div className="flex flex-1 items-center justify-center p-4">
+        <p className="text-center text-xs text-muted-foreground">
+          No terminals open. Pick a card on the board, or start one from a project row.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3">

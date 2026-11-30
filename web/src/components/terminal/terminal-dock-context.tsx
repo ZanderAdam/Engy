@@ -14,6 +14,7 @@ export interface TerminalDockContextValue {
   extraDropdownGroups?: TerminalDropdownGroup[];
   containerEnabled?: boolean;
   defaultScope?: TerminalScope;
+  global?: boolean;
 }
 
 export const TerminalDockContext = createContext<TerminalDockContextValue | null>(null);

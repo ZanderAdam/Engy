@@ -34,7 +34,7 @@ import { cloneScopeForNewTerminal } from './command-center/new-terminal-scope';
 import { useIsMobile } from '@/hooks/use-mobile';
 
 export function TerminalDockActions({ activePanel, panels }: IDockviewHeaderActionsProps) {
-  const { openTerminal, onCollapse, extraDropdownGroups, containerEnabled, defaultScope } =
+  const { openTerminal, onCollapse, extraDropdownGroups, containerEnabled, defaultScope, global } =
     useTerminalDock();
   const isMobile = useIsMobile();
   const [, forceRender] = useState(0);
@@ -52,7 +52,8 @@ export function TerminalDockActions({ activePanel, panels }: IDockviewHeaderActi
     };
   }, [panels]);
 
-  const commandCenter = useCommandCenterMode();
+  const boardDock = !!global && !defaultScope;
+  const commandCenter = useCommandCenterMode() || !!global;
   const panelById = new Map(panels.map((p) => [p.id, p]));
   const liveTabs = panels.map((panel) => (panel.params as TerminalPanelParams).tab);
   const groups = groupTabsByWorktree(liveTabs);
@@ -158,8 +159,14 @@ export function TerminalDockActions({ activePanel, panels }: IDockviewHeaderActi
         <button
           disabled
           className="flex h-8 w-8 items-center justify-center text-muted-foreground/40"
-          aria-label="Add terminal (disabled in Command Center)"
-          title="In Command Center, use a project group's + in the terminal list"
+          aria-label={
+            boardDock ? 'Add terminal (use a board row)' : 'Add terminal (disabled in Command Center)'
+          }
+          title={
+            boardDock
+              ? "Use a project row's New terminal on the board"
+              : "In Command Center, use a project group's + in the terminal list"
+          }
         >
           <RiAddLine className="size-3" />
         </button>

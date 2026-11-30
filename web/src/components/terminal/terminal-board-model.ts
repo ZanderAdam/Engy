@@ -1,3 +1,4 @@
+import { laneCollapsed } from '@/components/projects/task-views/kanban-collapse';
 import type { SessionListItem } from './session-to-tab';
 
 export const TERMINAL_COLUMNS = ['needs', 'running', 'error', 'done'] as const;
@@ -119,6 +120,17 @@ export function countByColumn(rows: BoardRow[]): Record<TerminalColumn, number> 
     for (const column of TERMINAL_COLUMNS) counts[column] += row.cells[column].length;
   }
   return counts;
+}
+
+export type ColumnCollapseOverrides = Partial<Record<TerminalColumn, boolean>>;
+
+export function isColumnCollapsed(
+  counts: Record<TerminalColumn, number>,
+  column: TerminalColumn,
+  overrides: ColumnCollapseOverrides,
+): boolean {
+  const hasAnySessions = TERMINAL_COLUMNS.some((c) => counts[c] > 0);
+  return laneCollapsed(column, counts[column], overrides[column], hasAnySessions);
 }
 
 const PROJECT_COLORS = [

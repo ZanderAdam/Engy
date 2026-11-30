@@ -5,7 +5,7 @@ import { DockviewReact, type DockviewApi, type SerializedDockview } from "dockvi
 import type { TerminalActions } from "./terminal";
 import { focusWhenFocusable } from "./focus-when-focusable";
 import { createPendingFocus } from "./pending-focus";
-import { canServeTerminalOpen, takeTerminalOpen } from "./pending-terminal-open";
+import { createPendingOpen } from "./pending-open";
 import { isStoppedTerminal, type TerminalActivityState, type TerminalTab, type TerminalScope, type TerminalPanelParams, type SplitPosition, type TerminalDropdownGroup, type TerminalRailGroup } from "./types";
 import { TerminalDockContext, type TerminalDockContextValue } from "./terminal-dock-context";
 import { TerminalDockPanel } from "./terminal-dock-panel";
@@ -23,6 +23,7 @@ import { sessionToTab, type SessionListItem } from "./session-to-tab";
 import { publishTerminalSessions, clearTerminalSessions, terminalRailKey } from "./terminal-session-store";
 import { orderTabsByPanelIds, reorderIndex } from "./tab-order";
 import { registerPrimaryInjectTarget, isPrimaryReadyFor } from "./terminal-inject-priority";
+import { COMMAND_CENTER_GROUP_KEY } from "./command-center/use-command-center-mode";
 
 /** Pure decision for the `terminal:inject` race: which session id (if any)
  * this manager should write `context` to.
@@ -110,6 +111,7 @@ interface TerminalManagerProps {
   // session-change event rather than only this groupKey's. Layout persists under
   // a dedicated key so it doesn't clobber the per-project docks.
   global?: boolean;
+  hideDormant?: boolean;
 }
 
 const ENGY_THEME = {
@@ -161,7 +163,7 @@ function seedActivityStore(sessions: SessionListItem[]): void {
   for (const s of sessions) applyServerActivity(s.sessionId, s.activityState ?? 'idle');
 }
 
-export function TerminalManager({ onCollapse, onReveal, defaultScope, extraDropdownGroups, containerEnabled, disableExternalEvents = false, publishKey, global = false }: TerminalManagerProps) {
+export function TerminalManager({ onCollapse, onReveal, defaultScope, extraDropdownGroups, containerEnabled, disableExternalEvents = false, publishKey, global = false, hideDormant = false }: TerminalManagerProps) {
   const tabCtx = useOptionalTab();
   const myTabId = tabCtx?.tabId ?? null;
 
@@ -209,6 +211,10 @@ export function TerminalManager({ onCollapse, onReveal, defaultScope, extraDropd
         : `terminal-layout:${defaultScopeRef.current?.groupKey ?? ''}`,
     [],
   );
+  const getFallbackGroupKey = useCallback(
+    () => defaultScopeRef.current?.groupKey ?? COMMAND_CENTER_GROUP_KEY,
+    [],
+  );
   const buildSessionsUrl = useCallback((): string | null => {
     if (globalRef.current) return '/api/terminal/sessions?all=1';
     const scope = defaultScopeRef.current;
@@ -224,7 +230,6 @@ export function TerminalManager({ onCollapse, onReveal, defaultScope, extraDropd
   // Bumped whenever the tab set or active panel changes, to re-publish the
   // snapshot for the rail (see the publish effect below).
   const [tabsVersion, setTabsVersion] = useState(0);
-  const [sessionsRestored, setSessionsRestored] = useState(false);
   const bumpTabs = useCallback(() => setTabsVersion((v) => v + 1), []);
 
   const openTerminal = useCallback((scope?: TerminalScope, position?: SplitPosition) => {
@@ -268,6 +273,27 @@ export function TerminalManager({ onCollapse, onReveal, defaultScope, extraDropd
       ...(position && { position }),
     });
   }, []);
+
+  // A fromJSON restore wipes panels opened before it, and on a freshly mounted
+  // dock (mobile, StrictMode) the open would land on a disposed dockview.
+  const [pendingOpen] = useState(() =>
+    createPendingOpen((scope: TerminalScope | undefined) => openTerminal(scope)),
+  );
+  const markRestored = useCallback((api: DockviewApi) => pendingOpen.restored(api), [pendingOpen]);
+  const openWhenRestored = useCallback(
+    (scope?: TerminalScope) => pendingOpen.request(scope, dockviewApiRef.current),
+    [pendingOpen],
+  );
+
+  const hideDormantRef = useRef(hideDormant);
+  useEffect(() => {
+    hideDormantRef.current = hideDormant;
+  }, [hideDormant]);
+  const dockSessions = useCallback(
+    (sessions: SessionListItem[]) =>
+      hideDormantRef.current ? sessions.filter((s) => !s.dormant) : sessions,
+    [],
+  );
 
   const discardDormant = trpc.terminal.discardDormantSession.useMutation({
     onError: (err) => console.error('Failed to discard dormant session:', err),
@@ -520,12 +546,12 @@ export function TerminalManager({ onCollapse, onReveal, defaultScope, extraDropd
     function onOpen(e: Event) {
       const { scope, tabId } = (e as CustomEvent<OpenEvent>).detail;
       if (tabId !== undefined && tabId !== myTabId) return;
-      openTerminal(scope);
+      openWhenRestored(scope);
     }
 
     window.addEventListener('terminal:open', onOpen);
     return () => window.removeEventListener('terminal:open', onOpen);
-  }, [openTerminal, disableExternalEvents, myTabId]);
+  }, [openWhenRestored, disableExternalEvents, myTabId]);
 
   // terminal:focus is always listened for (not gated by disableExternalEvents)
   // because it's an intentional user action from TaskTerminalButton, not a broadcast
@@ -620,11 +646,11 @@ export function TerminalManager({ onCollapse, onReveal, defaultScope, extraDropd
   // fetch updated session list and add any new sessions as tabs
   useOnServerEvent('TERMINAL_SESSIONS_CHANGE', useCallback((payload) => {
     const scope = defaultScopeRef.current;
-    if (!scope) return;
+    if (!scope && !globalRef.current) return;
     // Project docks only react to their own groupKey; the global (Command
     // Center) dock reacts to every session so terminals opened in any project
     // show up here immediately.
-    if (!globalRef.current && payload.groupKey && payload.groupKey !== scope.groupKey) return;
+    if (!globalRef.current && payload.groupKey && payload.groupKey !== scope?.groupKey) return;
 
     const api = dockviewApiRef.current;
     if (!api) return;
@@ -644,9 +670,9 @@ export function TerminalManager({ onCollapse, onReveal, defaultScope, extraDropd
           .then((res) => res.json())
           .then((data: { sessions: SessionListItem[] }) => {
             seedActivityStore(data.sessions);
-            for (const s of data.sessions) {
+            for (const s of dockSessions(data.sessions)) {
               if (!tabsRef.current.has(s.sessionId)) {
-                const tab = sessionToTab(s, scope.groupKey);
+                const tab = sessionToTab(s, getFallbackGroupKey());
                 tabsRef.current.set(s.sessionId, tab);
                 liveApi.addPanel({
                   id: s.sessionId,
@@ -679,7 +705,7 @@ export function TerminalManager({ onCollapse, onReveal, defaultScope, extraDropd
     // 'destroyed' without reason (natural PTY exit) keeps the tab so its
     // final output stays readable — the WS exit event marks it exited.
     // 'attached'/'detached' are informational — no action needed
-  }, [updateTabLabel, applyRailGroup, buildSessionsUrl, pendingFocus, commitTab, handleStatusChange]));
+  }, [updateTabLabel, applyRailGroup, buildSessionsUrl, dockSessions, getFallbackGroupKey, pendingFocus, commitTab, handleStatusChange]));
 
   // needsAttention has no broadcast of its own — every hook event that can
   // change it (Notification sets it, Stop/UserPromptSubmit clear it, and the
@@ -792,12 +818,16 @@ export function TerminalManager({ onCollapse, onReveal, defaultScope, extraDropd
       api.onDidAddGroup(() => scheduleLayoutSave());
       api.onDidRemoveGroup(() => scheduleLayoutSave());
 
-      if (!defaultScopeRef.current?.workingDir) {
+      if (!globalRef.current && !defaultScopeRef.current?.workingDir) {
+        markRestored(api);
         return;
       }
 
       const url = buildSessionsUrl();
-      if (!url) return;
+      if (!url) {
+        markRestored(api);
+        return;
+      }
 
       authFetch(url)
         .then((res) => {
@@ -809,9 +839,10 @@ export function TerminalManager({ onCollapse, onReveal, defaultScope, extraDropd
           // first, and its flush would use up the pending focus.
           if (dockviewApiRef.current !== api) return;
           seedActivityStore(data.sessions);
-          const fallbackGroupKey = defaultScopeRef.current!.groupKey;
-          const activeSessions = new Set(data.sessions.map((s) => s.sessionId));
-          const sessionMap = new Map(data.sessions.map((s) => [s.sessionId, s]));
+          const sessions = dockSessions(data.sessions);
+          const fallbackGroupKey = getFallbackGroupKey();
+          const activeSessions = new Set(sessions.map((s) => s.sessionId));
+          const sessionMap = new Map(sessions.map((s) => [s.sessionId, s]));
 
           // Global mode never persists layout (see scheduleLayoutSave), so build
           // the dock fresh from the server list rather than a stale saved layout.
@@ -834,7 +865,7 @@ export function TerminalManager({ onCollapse, onReveal, defaultScope, extraDropd
                 restoringRef.current = false;
 
                 const restoredIds = new Set(savedPanelIds);
-                for (const s of data.sessions) {
+                for (const s of sessions) {
                   if (!restoredIds.has(s.sessionId)) {
                     const tab = sessionToTab(s, fallbackGroupKey);
                     tabsRef.current.set(s.sessionId, tab);
@@ -851,7 +882,7 @@ export function TerminalManager({ onCollapse, onReveal, defaultScope, extraDropd
 
                 scheduleLayoutSave();
                 pendingFocus.flush(api);
-                setSessionsRestored(true);
+                markRestored(api);
                 return;
               } catch (err) {
                 restoringRef.current = false;
@@ -863,7 +894,8 @@ export function TerminalManager({ onCollapse, onReveal, defaultScope, extraDropd
             }
           }
 
-          for (const s of data.sessions) {
+          for (const s of sessions) {
+            if (tabsRef.current.has(s.sessionId)) continue;
             const tab = sessionToTab(s, fallbackGroupKey);
             tabsRef.current.set(s.sessionId, tab);
             api.addPanel({
@@ -876,11 +908,11 @@ export function TerminalManager({ onCollapse, onReveal, defaultScope, extraDropd
             });
           }
           pendingFocus.flush(api);
-          setSessionsRestored(true);
+          markRestored(api);
         })
         .catch((err: unknown) => {
           console.error('Failed to restore terminal sessions:', err);
-          setSessionsRestored(true);
+          if (dockviewApiRef.current === api) markRestored(api);
         });
     },
     [
@@ -890,20 +922,12 @@ export function TerminalManager({ onCollapse, onReveal, defaultScope, extraDropd
       scheduleLayoutSave,
       bumpTabs,
       buildSessionsUrl,
+      dockSessions,
+      getFallbackGroupKey,
       getLayoutKey,
+      markRestored,
     ],
   );
-
-  const tabActive = tabCtx?.isActive ?? true;
-  useEffect(() => {
-    const dock = {
-      receivesExternalEvents: !disableExternalEvents,
-      sessionsRestored,
-      tabActive,
-      scope: defaultScope,
-    };
-    if (canServeTerminalOpen(dock) && takeTerminalOpen(dock.scope.groupKey)) openTerminal();
-  }, [disableExternalEvents, sessionsRestored, tabActive, defaultScope, openTerminal]);
 
   // Publish the live tab snapshot for the terminal rail whenever tabs or the
   // active panel change. Keyed by tab + scope and cleared on unmount so a scope
@@ -946,8 +970,9 @@ export function TerminalManager({ onCollapse, onReveal, defaultScope, extraDropd
       extraDropdownGroups,
       containerEnabled,
       defaultScope,
+      global,
     }),
-    [openTerminal, handleStatusChange, handleReady, handleOscTitle, renameTerminal, onCollapse, extraDropdownGroups, containerEnabled, defaultScope],
+    [openTerminal, handleStatusChange, handleReady, handleOscTitle, renameTerminal, onCollapse, extraDropdownGroups, containerEnabled, defaultScope, global],
   );
 
   const dockviewRef = useRef<HTMLDivElement>(null);

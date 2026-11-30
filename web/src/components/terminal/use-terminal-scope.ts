@@ -107,26 +107,40 @@ export function useBottomTerminalScope(): TerminalScope {
   return deriveShellScope(scope);
 }
 
+export function isResolvedTerminalScope(scope: TerminalScope): boolean {
+  if (!scope.workingDir) return false;
+  return scope.scopeType !== 'project' || scope.projectId !== undefined;
+}
+
 export function useTerminalScope(): TerminalScope {
   const params = useVirtualParams();
   const searchParams = useVirtualSearchParams();
   const pathname = useVirtualPathname();
   const workspaceSlug = params.workspace ?? '';
-  const projectSlug = params.project;
-
   const { data: workspace } = trpc.workspace.get.useQuery(
     { slug: workspaceSlug },
     { enabled: !!workspaceSlug },
   );
-
-  // In combined mode all worktrees share one project-level groupKey, so the
-  // default terminal targets the default branch and ignores `?wt`. In split mode
-  // each branch gets its own groupKey (path substitution below uses the resolved
-  // repoMap, empty until the worktree exists — so an unmaterialized branch still
-  // gets a unique groupKey while `--add-dir` flags fall back to the main repos).
+  // Combined mode shares one project groupKey across worktrees, so `?wt` is ignored.
   const combined = workspace?.combinedWorktrees ?? false;
   const ignoresWt = combined || isPrsTabPath(pathname);
   const worktreeBranch = ignoresWt ? undefined : normalizeWtParam(searchParams.get('wt'));
+  return useScopeFor(workspaceSlug, params.project, worktreeBranch);
+}
+
+export function useProjectTerminalScope(workspaceSlug: string, projectSlug: string): TerminalScope {
+  return useScopeFor(workspaceSlug, projectSlug);
+}
+
+function useScopeFor(
+  workspaceSlug: string,
+  projectSlug: string | undefined,
+  worktreeBranch?: string,
+): TerminalScope {
+  const { data: workspace } = trpc.workspace.get.useQuery(
+    { slug: workspaceSlug },
+    { enabled: !!workspaceSlug },
+  );
 
   const { data: project } = trpc.project.getBySlug.useQuery(
     { workspaceId: workspace?.id ?? 0, slug: projectSlug ?? '' },
@@ -134,7 +148,7 @@ export function useTerminalScope(): TerminalScope {
   );
 
   const { repoMap: worktreeRepoMap } = useProjectWorktreeMap({
-    projectId: project?.id,
+    projectId: worktreeBranch ? project?.id : undefined,
   });
 
   if (!workspace) {
