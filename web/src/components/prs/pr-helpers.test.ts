@@ -3,7 +3,6 @@ import {
   ciStatusLabel,
   ciStatusClassName,
   reviewDecisionLabel,
-  formatRelativeTime,
   summarizeChecks,
   prActivityAt,
   buildAttentionToast,
@@ -73,28 +72,6 @@ describe('reviewDecisionLabel', () => {
 
   it('should return the raw value for unknown decisions', () => {
     expect(reviewDecisionLabel('SOME_OTHER')).toBe('SOME_OTHER');
-  });
-});
-
-describe('formatRelativeTime', () => {
-  it('should return "just now" for very recent timestamps', () => {
-    const now = new Date().toISOString();
-    expect(formatRelativeTime(now)).toBe('just now');
-  });
-
-  it('should return minutes for timestamps within an hour', () => {
-    const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000).toISOString();
-    expect(formatRelativeTime(fiveMinutesAgo)).toBe('5m ago');
-  });
-
-  it('should return hours for timestamps within a day', () => {
-    const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
-    expect(formatRelativeTime(twoHoursAgo)).toBe('2h ago');
-  });
-
-  it('should return days for timestamps older than a day', () => {
-    const threeDaysAgo = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
-    expect(formatRelativeTime(threeDaysAgo)).toBe('3d ago');
   });
 });
 

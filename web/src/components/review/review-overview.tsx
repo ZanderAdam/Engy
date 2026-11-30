@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { RiArrowDownSLine, RiArrowUpSLine, RiGitCommitLine } from '@remixicon/react';
 import { Button } from '@/components/ui/button';
-import { formatRelativeTime } from '@/components/prs/pr-helpers';
+import { formatRelativeTime } from '@/lib/relative-time';
 import type { ConversationItem, PrDetail } from '@/server/github/pr-detail';
 import { cn } from '@/lib/utils';
 import { MarkdownView } from './markdown-view';

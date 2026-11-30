@@ -9,7 +9,7 @@ import {
   RiTerminalLine,
   RiZzzLine,
 } from '@remixicon/react';
-import { formatRelativeTime } from '@/components/prs/pr-helpers';
+import { formatRelativeTime } from '@/lib/relative-time';
 import { AttentionBadge, ChecksPopover, ReviewDecisionBadge } from '@/components/prs/pr-badges';
 import { KeptBadge } from '@/components/prs/kept-badge';
 import type { KeptReview } from '@/components/prs/use-kept-reviews';

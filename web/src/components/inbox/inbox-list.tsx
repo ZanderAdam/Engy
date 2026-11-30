@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { RiCheckLine, RiTeamLine, RiTimeLine, RiZzzLine } from '@remixicon/react';
-import { formatRelativeTime } from '@/components/prs/pr-helpers';
+import { formatRelativeTime } from '@/lib/relative-time';
 import { AttentionBadge } from '@/components/prs/pr-badges';
 import { ReviewAvatar } from '@/components/review/review-avatar';
 import { Button } from '@/components/ui/button';
