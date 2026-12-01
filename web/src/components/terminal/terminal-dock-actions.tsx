@@ -8,6 +8,7 @@ import {
   RiCloseLine,
   RiGitBranchLine,
   RiListUnordered,
+  RiPauseLine,
 } from '@remixicon/react';
 import type { IDockviewHeaderActionsProps } from 'dockview';
 import { cn } from '@/lib/utils';
@@ -29,9 +30,10 @@ import { TerminalWorkerButton } from './terminal-worker-button';
 import { TerminalOrchestratorButton } from './terminal-orchestrator-button';
 import { groupTabsByWorktree, type TerminalWorktreeGroup } from './worktree-grouping';
 import { useCommandCenterMode } from './command-center/use-command-center-mode';
-import { groupTabsByProject } from './command-center/grouping';
 import { cloneScopeForNewTerminal } from './command-center/new-terminal-scope';
 import { useIsMobile } from '@/hooks/use-mobile';
+import { railSections, splitParkedTabs } from './rail-order';
+import { CollapsibleRailGroup } from './collapsible-rail-group';
 
 export function TerminalDockActions({ activePanel, panels }: IDockviewHeaderActionsProps) {
   const { openTerminal, onCollapse, extraDropdownGroups, containerEnabled, defaultScope, global } =
@@ -42,6 +44,7 @@ export function TerminalDockActions({ activePanel, panels }: IDockviewHeaderActi
   // worktree-grouped list (the mobile equivalent of the desktop rail).
   const [showList, setShowList] = useState(false);
   const [closingTab, setClosingTab] = useState<TerminalTab | null>(null);
+  const [parkedOpen, setParkedOpen] = useState(false);
 
   useEffect(() => {
     const disposables = panels.map((panel) =>
@@ -55,34 +58,45 @@ export function TerminalDockActions({ activePanel, panels }: IDockviewHeaderActi
   const boardDock = !!global && !defaultScope;
   const commandCenter = useCommandCenterMode() || !!global;
   const panelById = new Map(panels.map((p) => [p.id, p]));
-  const liveTabs = panels.map((panel) => (panel.params as TerminalPanelParams).tab);
-  const groups = groupTabsByWorktree(liveTabs);
+  const panelTabs = panels.map((panel) => (panel.params as TerminalPanelParams).tab);
+  const groups = groupTabsByWorktree(panelTabs);
+  const { liveTabs, parkedTabs } = splitParkedTabs(panelTabs);
   const showGroupHeaders = groups.length > 1;
 
-  // Command Center mode hosts terminals from every project, so the mobile list
-  // groups by project (with a per-project "+"); otherwise a single unlabelled
-  // section keeps the plain worktree grouping.
-  const mobileSections = commandCenter
-    ? groupTabsByProject(liveTabs).map((pg) => ({
-        key: pg.key,
-        projectLabel: pg.label,
-        isProject: pg.isProject,
-        workspaceSlug: pg.workspaceSlug,
-        worktreeGroups: pg.worktreeGroups,
-      }))
-    : [
-        {
-          key: '__all__',
-          projectLabel: undefined,
-          isProject: false,
-          workspaceSlug: undefined,
-          worktreeGroups: groups,
-        },
-      ];
+  const mobileSections = railSections(liveTabs, commandCenter, true);
 
   function focusPanel(sessionId: string) {
     panelById.get(sessionId)?.api.setActive();
     setShowList(false);
+  }
+
+  function renderMobileRow(tab: TerminalTab) {
+    const isActive = activePanel?.id === tab.sessionId;
+    return (
+      <div
+        key={tab.sessionId}
+        className={cn(
+          'flex items-start rounded-sm',
+          isActive && 'bg-muted',
+          isStoppedTerminal(tab.status) && 'opacity-60',
+        )}
+      >
+        <button
+          onClick={() => focusPanel(tab.sessionId)}
+          aria-current={isActive || undefined}
+          className="flex min-w-0 flex-1 items-start px-2 py-2.5 text-left"
+        >
+          <TerminalSessionLabel tab={tab} />
+        </button>
+        <button
+          onClick={() => setClosingTab(tab)}
+          aria-label={`Close terminal ${tab.scope.scopeLabel}`}
+          className="flex size-11 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted-foreground/20 hover:text-foreground"
+        >
+          <RiCloseLine className="size-4" />
+        </button>
+      </div>
+    );
   }
 
   function openClonedTerminal(worktreeGroups: TerminalWorktreeGroup[]) {
@@ -313,40 +327,33 @@ export function TerminalDockActions({ activePanel, panels }: IDockviewHeaderActi
                           showWorktreeHeaders && 'ml-3 border-l border-border/60 pl-1',
                         )}
                       >
-                        {group.tabs.map((liveTab) => {
-                          const isActive = activePanel?.id === liveTab.sessionId;
-                          return (
-                            <div
-                              key={liveTab.sessionId}
-                              className={cn(
-                                'flex items-start rounded-sm',
-                                isActive && 'bg-muted',
-                                isStoppedTerminal(liveTab.status) && 'opacity-60',
-                              )}
-                            >
-                              <button
-                                onClick={() => focusPanel(liveTab.sessionId)}
-                                aria-current={isActive || undefined}
-                                className="flex min-w-0 flex-1 items-start px-2 py-2.5 text-left"
-                              >
-                                <TerminalSessionLabel tab={liveTab} />
-                              </button>
-                              <button
-                                onClick={() => setClosingTab(liveTab)}
-                                aria-label={`Close terminal ${liveTab.scope.scopeLabel}`}
-                                className="flex size-11 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted-foreground/20 hover:text-foreground"
-                              >
-                                <RiCloseLine className="size-4" />
-                              </button>
-                            </div>
-                          );
-                        })}
+                        {group.tabs.map(renderMobileRow)}
                       </div>
                     </div>
                   ))}
                 </div>
               );
             })}
+            {parkedTabs.length > 0 && (
+              <div className="pt-1">
+                <CollapsibleRailGroup
+                  accessibleName="parked terminals"
+                  tabs={parkedTabs}
+                  open={parkedOpen}
+                  onOpenChange={setParkedOpen}
+                  label={
+                    <>
+                      <RiPauseLine className="size-3 shrink-0" />
+                      <span className="truncate">Parked</span>
+                    </>
+                  }
+                  headerClassName="gap-1.5 px-2 pt-2 pb-1 text-xs font-semibold text-foreground/80"
+                  contentClassName="ml-3 flex flex-col gap-0.5 border-l border-border/60 pl-1"
+                >
+                  {parkedTabs.map(renderMobileRow)}
+                </CollapsibleRailGroup>
+              </div>
+            )}
           </div>
         </div>
       )}
