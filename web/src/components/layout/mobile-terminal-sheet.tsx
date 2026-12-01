@@ -4,10 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { RiArrowRightSLine, RiLayoutGridLine } from '@remixicon/react';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
-import {
-  useTerminalScope,
-  useBottomTerminalScope,
-} from '@/components/terminal/use-terminal-scope';
+import { useTerminalScope, useBottomTerminalScope } from '@/components/terminal/use-terminal-scope';
 import { useOptionalTab } from '@/components/tabs/tab-context';
 import { isShellGroupKey } from '@/components/terminal/group-key';
 import { TerminalManager } from '@/components/terminal/terminal-manager';
@@ -45,7 +42,10 @@ const SHELL_QUEUED_EVENTS = ['terminal:focus'] as const;
 // slide-in captures a mid-animation box — and a rapidly toggled (interrupted)
 // animation fires no end event to heal from. Frame-stability sidesteps
 // animation events entirely.
-export function useSettledWhenOpen(open: boolean, ref: React.RefObject<HTMLDivElement | null>): boolean {
+export function useSettledWhenOpen(
+  open: boolean,
+  ref: React.RefObject<HTMLDivElement | null>,
+): boolean {
   const [settled, setSettled] = useState(false);
 
   useEffect(() => {

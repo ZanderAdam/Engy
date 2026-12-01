@@ -5,8 +5,8 @@ import {
   type TurnEndReason,
 } from './types';
 
-export const TERMINAL_STATUSES = ['needs', 'running', 'error', 'done', 'idle'] as const;
-export type TerminalStatus = (typeof TERMINAL_STATUSES)[number];
+export const BOARD_STATUSES = ['needs', 'running', 'error', 'done', 'idle'] as const;
+type BoardStatus = (typeof BOARD_STATUSES)[number];
 
 interface StatusStyle {
   label: string;
@@ -15,7 +15,7 @@ interface StatusStyle {
   motion?: string;
 }
 
-export const TERMINAL_STATUS_STYLES: Record<TerminalStatus, StatusStyle> = {
+export const BOARD_STATUS_STYLES: Record<BoardStatus, StatusStyle> = {
   needs: {
     label: 'Needs you',
     border: 'border-amber-400 shadow-[0_0_10px] shadow-amber-400/25',
@@ -32,7 +32,7 @@ export const TERMINAL_STATUS_STYLES: Record<TerminalStatus, StatusStyle> = {
   idle: { label: 'Idle', border: 'border-border', badge: TERMINAL_ACTIVITY_BOX_STYLES.idle },
 };
 
-export function terminalStatusOf(session: SessionListItem): TerminalStatus {
+export function boardStatusOf(session: SessionListItem): BoardStatus {
   if (session.activityState === 'waiting' || session.needsAttention) return 'needs';
   if (session.lastFailure || session.lastTurnEnd === 'error') return 'error';
   if (session.activityState === 'active') return 'running';
@@ -113,7 +113,7 @@ export function buildBoardRows(
     projectSlug,
     label,
     sessions: rowSessions,
-    needsCount: rowSessions.filter((s) => terminalStatusOf(s) === 'needs').length,
+    needsCount: rowSessions.filter((s) => boardStatusOf(s) === 'needs').length,
   });
 
   const rows: BoardRow[] = [];
@@ -159,7 +159,7 @@ interface CardDetails {
   context: string | null;
 }
 
-export function cardDetails(session: SessionListItem, status: TerminalStatus): CardDetails {
+export function cardDetails(session: SessionListItem, status: BoardStatus): CardDetails {
   if (status === 'error' && session.lastFailure) {
     const { message, type, at } = session.lastFailure;
     return { at, context: message || type };

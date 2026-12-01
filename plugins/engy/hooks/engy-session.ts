@@ -76,6 +76,16 @@ async function forward<E, R>($: EngineInterface, e: E, next: (e: E) => Promise<R
   return next(e);
 }
 
+// The tool input and result stay in the session: Engy only needs to know a tool ran.
+async function forwardToolRan<E extends { hook_event_name: string; agent_id?: string }, R>(
+  $: EngineInterface,
+  e: E,
+  next: (e: E) => Promise<R>,
+): Promise<R> {
+  await postToEngy($, { hook_event_name: e.hook_event_name, agent_id: e.agent_id });
+  return next(e);
+}
+
 function parseAdditionalContext(response: string | undefined): string | undefined {
   if (!response) return undefined;
   try {
@@ -119,15 +129,8 @@ export const register: Register = (on) => {
     }
     return result;
   });
-  // The tool input and result stay in the session: Engy only needs to know a tool ran.
-  on('classic.PostToolUse', async ($, e, next) => {
-    await postToEngy($, { hook_event_name: e.hook_event_name, agent_id: e.agent_id });
-    return next(e);
-  });
-  on('classic.PostToolUseFailure', async ($, e, next) => {
-    await postToEngy($, { hook_event_name: e.hook_event_name, agent_id: e.agent_id });
-    return next(e);
-  });
+  on('classic.PostToolUse', forwardToolRan);
+  on('classic.PostToolUseFailure', forwardToolRan);
 
   on('classic.SessionStart', async ($, e, next) => {
     const [result, response] = await Promise.all([next(e), postToEngy($, e)]);

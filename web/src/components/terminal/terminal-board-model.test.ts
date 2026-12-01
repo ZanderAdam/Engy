@@ -4,7 +4,7 @@ import {
   buildBoardRows,
   cardDetails,
   projectColor,
-  terminalStatusOf,
+  boardStatusOf,
   type BoardProject,
 } from './terminal-board-model';
 
@@ -36,32 +36,30 @@ function project(overrides: Partial<BoardProject> = {}): BoardProject {
 }
 
 describe('terminal board model', () => {
-  describe('terminalStatusOf', () => {
+  describe('boardStatusOf', () => {
     it.each([
       ['waiting', 'needs'],
       ['active', 'running'],
       ['done', 'done'],
       ['idle', 'idle'],
     ] as const)('[FR-TERMINAL-2040] should give a %s session the %s status', (state, status) => {
-      expect(terminalStatusOf(session({ activityState: state }))).toBe(status);
+      expect(boardStatusOf(session({ activityState: state }))).toBe(status);
     });
 
     it('[FR-TERMINAL-2040] should give a session that needs attention the needs status', () => {
-      expect(terminalStatusOf(session({ activityState: 'active', needsAttention: true }))).toBe(
+      expect(boardStatusOf(session({ activityState: 'active', needsAttention: true }))).toBe(
         'needs',
       );
     });
 
     it('[FR-TERMINAL-2040] should give a failed session the error status whatever its activity', () => {
       const lastFailure = { type: 'rate_limit', message: '', at: 1 };
-      expect(terminalStatusOf(session({ activityState: 'active', lastFailure }))).toBe('error');
-      expect(terminalStatusOf(session({ activityState: 'done', lastFailure }))).toBe('error');
+      expect(boardStatusOf(session({ activityState: 'active', lastFailure }))).toBe('error');
+      expect(boardStatusOf(session({ activityState: 'done', lastFailure }))).toBe('error');
     });
 
     it('[FR-TERMINAL-2040] should give a session whose last turn ended with an error the error status', () => {
-      expect(terminalStatusOf(session({ activityState: 'done', lastTurnEnd: 'error' }))).toBe(
-        'error',
-      );
+      expect(boardStatusOf(session({ activityState: 'done', lastTurnEnd: 'error' }))).toBe('error');
     });
   });
 

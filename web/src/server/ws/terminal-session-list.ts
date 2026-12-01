@@ -115,7 +115,6 @@ export function listTerminalSessions(
     });
 }
 
-/** Per-project activity snapshot for the project badges. Shell-dock terminals are left out. */
 export function listProjectActivity(state: Pick<AppState, 'terminalSessionMeta'>) {
   return Array.from(state.terminalSessionMeta.entries())
     .filter(([, m]) => m.projectSlug != null && !isShellGroupKey(m.groupKey))

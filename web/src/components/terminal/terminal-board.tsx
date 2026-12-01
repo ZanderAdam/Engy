@@ -8,6 +8,7 @@ import {
   useOptionalMobileOverlay,
 } from '@/components/layout/mobile-overlay-context';
 import { useSettledWhenOpen } from '@/components/layout/mobile-terminal-sheet';
+import { useOptionalTab } from '@/components/tabs/tab-context';
 import { ThreePanelLayout } from '@/components/layout/three-panel-layout';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
@@ -23,9 +24,9 @@ import {
   cardDetails,
   isBoardSession,
   projectColor,
-  TERMINAL_STATUS_STYLES,
-  TERMINAL_STATUSES,
-  terminalStatusOf,
+  BOARD_STATUS_STYLES,
+  BOARD_STATUSES,
+  boardStatusOf,
   type BoardProject,
   type BoardRow,
 } from './terminal-board-model';
@@ -95,9 +96,9 @@ function BoardCard({
   const name = resolveTerminalName(tab);
   const status = resolveTerminalStatus(tab);
   const { branch } = useSessionBranch(tab.scope);
-  const terminalStatus = terminalStatusOf(session);
-  const style = TERMINAL_STATUS_STYLES[terminalStatus];
-  const { at, context } = cardDetails(session, terminalStatus);
+  const boardStatus = boardStatusOf(session);
+  const style = BOARD_STATUS_STYLES[boardStatus];
+  const { at, context } = cardDetails(session, boardStatus);
   return (
     <button
       type="button"
@@ -131,9 +132,9 @@ function BoardCard({
         <span
           className={cn(
             'truncate text-[11px]',
-            terminalStatus === 'needs' && 'text-amber-400',
-            terminalStatus === 'error' && 'text-destructive',
-            terminalStatus !== 'needs' && terminalStatus !== 'error' && 'text-muted-foreground',
+            boardStatus === 'needs' && 'text-amber-400',
+            boardStatus === 'error' && 'text-destructive',
+            boardStatus !== 'needs' && boardStatus !== 'error' && 'text-muted-foreground',
           )}
         >
           {context}
@@ -228,13 +229,13 @@ function BoardLane({
 function StatusLegend() {
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
-      {TERMINAL_STATUSES.map((status) => (
+      {BOARD_STATUSES.map((status) => (
         <span key={status} className="flex items-center gap-1">
           <span
-            className={cn('h-2.5 w-3.5 border', TERMINAL_STATUS_STYLES[status].border)}
+            className={cn('h-2.5 w-3.5 border', BOARD_STATUS_STYLES[status].border)}
             aria-hidden
           />
-          {TERMINAL_STATUS_STYLES[status].label}
+          {BOARD_STATUS_STYLES[status].label}
         </span>
       ))}
     </div>
@@ -284,13 +285,14 @@ function BoardContent({ rows, ...props }: Omit<BoardProps, 'rows'> & { rows: Boa
   );
 }
 
-// Full screen below the identity bar, like the terminal sheet of a project page.
 function MobileDockSheet({
   open,
+  hidden,
   onClose,
   onMounted,
 }: {
   open: boolean;
+  hidden: boolean;
   onClose: () => void;
   onMounted: () => void;
 }) {
@@ -309,11 +311,15 @@ function MobileDockSheet({
     <Sheet open={open} modal={false} onOpenChange={(o) => !o && onClose()}>
       <SheetContent
         side="right"
-        className="flex h-auto w-full flex-col gap-0 border-l border-border bg-background p-0"
+        className={cn(
+          'flex h-auto w-full flex-col gap-0 border-l border-border bg-background p-0',
+          hidden && 'hidden',
+        )}
         showCloseButton={false}
         style={{ top: headerOffset }}
-        overlayStyle={{ top: headerOffset }}
+        overlayStyle={{ top: headerOffset, display: hidden ? 'none' : undefined }}
         onInteractOutside={(e) => e.preventDefault()}
+        onEscapeKeyDown={(e) => hidden && e.preventDefault()}
       >
         <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border px-2">
           <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close terminals">
@@ -331,6 +337,7 @@ function MobileDockSheet({
 
 export function TerminalBoardPage() {
   const isMobile = useIsMobile();
+  const isTabActive = useOptionalTab()?.isActive ?? true;
   const sessions = useAllTerminals();
   const projects = useBoardProjects();
   const numbered = useNumberedTerminals();
@@ -384,7 +391,12 @@ export function TerminalBoardPage() {
         <div className="flex min-h-0 flex-1 flex-col">
           <MobileIdentityBar />
           {content}
-          <MobileDockSheet open={!dockCollapsed} onClose={collapseDock} onMounted={markMounted} />
+          <MobileDockSheet
+            open={!dockCollapsed}
+            hidden={!isTabActive}
+            onClose={collapseDock}
+            onMounted={markMounted}
+          />
         </div>
       </MobileOverlayProvider>
     );

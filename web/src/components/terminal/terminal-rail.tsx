@@ -28,7 +28,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { TerminalSessionLabel } from './terminal-session-label';
-import { resolveRenameSeed, resolveTerminalName, resolveTerminalStatus } from './terminal-label';
+import { resolveTerminalName, resolveTerminalStatus } from './terminal-label';
 import { TerminalNewMenuContent } from './terminal-new-menu';
 import {
   useCommandCenterMode,
@@ -467,7 +467,7 @@ export function TerminalRail({
   }
 
   function renderExpandedRow(tab: TerminalTab) {
-    const renameSeed = resolveRenameSeed(tab);
+    const renameSeed = resolveTerminalName(tab);
     return editingId === tab.sessionId ? (
       <input
         key={tab.sessionId}

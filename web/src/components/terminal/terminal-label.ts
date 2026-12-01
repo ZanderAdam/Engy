@@ -16,7 +16,3 @@ export function resolveTerminalName(tab: LabelSource): string {
 export function resolveTerminalStatus(tab: LabelSource): string | undefined {
   return tab.oscTitle && tab.oscTitle !== resolveTerminalName(tab) ? tab.oscTitle : undefined;
 }
-
-export function resolveRenameSeed(tab: LabelSource): string {
-  return resolveTerminalName(tab);
-}

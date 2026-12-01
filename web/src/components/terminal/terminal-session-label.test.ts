@@ -5,12 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { trpc, getTrpcClientOptions } from '@/lib/trpc';
 import { TerminalSessionLabel } from './terminal-session-label';
-import {
-  resolveRenameSeed,
-  resolveTerminalLabel,
-  resolveTerminalName,
-  resolveTerminalStatus,
-} from './terminal-label';
+import { resolveTerminalLabel, resolveTerminalName, resolveTerminalStatus } from './terminal-label';
 import type { TerminalTab } from './types';
 
 function tab(overrides: Partial<TerminalTab> = {}): TerminalTab {
@@ -149,15 +144,17 @@ describe('TerminalSessionLabel', () => {
   });
 });
 
-describe('resolveRenameSeed', () => {
+describe('rename seed (resolveTerminalName)', () => {
   const scope = tab().scope;
 
   it('[FR-TERMINAL-970] should seed the rename input with the current manual rename', () => {
-    expect(resolveRenameSeed({ scope: { ...scope, renamedLabel: 'my rename' } })).toBe('my rename');
+    expect(resolveTerminalName({ scope: { ...scope, renamedLabel: 'my rename' } })).toBe(
+      'my rename',
+    );
   });
 
   it("[FR-TERMINAL-970] should seed the rename input with Claude's session title, else the scope", () => {
-    expect(resolveRenameSeed({ scope, sessionTitle: 'Fix the badge' })).toBe('Fix the badge');
-    expect(resolveRenameSeed({ scope, oscTitle: 'agent title' })).toBe('claude: web');
+    expect(resolveTerminalName({ scope, sessionTitle: 'Fix the badge' })).toBe('Fix the badge');
+    expect(resolveTerminalName({ scope, oscTitle: 'agent title' })).toBe('claude: web');
   });
 });

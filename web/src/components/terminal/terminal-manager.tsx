@@ -161,10 +161,10 @@ export function reduceServerActivity(
   existing: TerminalTab,
   change: ServerActivityChange,
 ): TerminalTab | null {
-  if (!change.state) return null;
+  const activityState = change.state ?? existing.activityState;
   const sessionTitle = change.sessionTitle ?? existing.sessionTitle;
   if (
-    change.state === existing.activityState &&
+    activityState === existing.activityState &&
     sessionTitle === existing.sessionTitle &&
     change.lastTurnEnd === existing.lastTurnEnd
   ) {
@@ -172,7 +172,7 @@ export function reduceServerActivity(
   }
   return {
     ...existing,
-    activityState: change.state,
+    activityState,
     sessionTitle,
     lastTurnEnd: change.lastTurnEnd,
   };

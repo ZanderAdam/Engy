@@ -78,7 +78,6 @@ interface ActivityChange {
   shell?: boolean;
 }
 
-/** Apply one TERMINAL_ACTIVITY_CHANGE. Shell-dock terminals do not count. */
 export function applyChange(change: ActivityChange): void {
   if (change.removed || change.shell) {
     remove(change.sessionId);

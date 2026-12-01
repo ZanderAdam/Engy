@@ -14,7 +14,7 @@ import {
   type TerminalPanelParams,
   type TerminalTab,
 } from './types';
-import { resolveRenameSeed, resolveTerminalLabel, resolveTerminalStatus } from './terminal-label';
+import { resolveTerminalLabel, resolveTerminalName, resolveTerminalStatus } from './terminal-label';
 import { useSessionBranch } from './use-session-branch';
 import { AttentionBadge } from './attention-badge';
 import { canParkTerminal, useParkSession } from './use-park-session';
@@ -45,7 +45,7 @@ export function TerminalDockTab({ api, params }: IDockviewPanelHeaderProps<Termi
   const scopeLabel = tab.scope.scopeLabel;
   const mainLabel = resolveTerminalLabel(tab);
   const status = resolveTerminalStatus(tab);
-  const renameSeed = resolveRenameSeed(tab);
+  const renameSeed = resolveTerminalName(tab);
   const { branch } = useSessionBranch(tab.scope);
   const isDir = tab.scope.scopeType === 'dir';
   const displayLabel = isDir ? collapseLabel(mainLabel) : mainLabel;

@@ -321,6 +321,12 @@ describe('reduceServerActivity (FR-TERMINAL-800)', () => {
     expect(result).toBeNull();
   });
 
+  it('[FR-TERMINAL-2190] should take a session title from a broadcast with no state', () => {
+    const existing = tab({ activityState: 'active' });
+    const result = reduceServerActivity(existing, { sessionTitle: 'Fix the rail' });
+    expect(result).toEqual(tab({ activityState: 'active', sessionTitle: 'Fix the rail' }));
+  });
+
   it('[FR-TERMINAL-2190] should take a new session title and turn end from the broadcast', () => {
     const existing = tab({ activityState: 'done', sessionTitle: 'old' });
     const result = reduceServerActivity(existing, {

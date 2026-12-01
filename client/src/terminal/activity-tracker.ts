@@ -1,8 +1,5 @@
 import type { TerminalActivityState } from '@engy/common';
 
-// The "view" signal arrives as a relayed { t: 'ack' } (acknowledge); idle is
-// also reached via user input (resetOnUserInput). suppressOutput() guards
-// against reconnect/resize redraw bursts.
 type ActivityEvent = 'start' | 'idle' | 'waiting' | 'done';
 
 interface ActivityTracker {
@@ -102,8 +99,6 @@ export function createActivityTracker({
     settleIdle();
   }
 
-  // User viewed/focused the terminal in a browser — mirrors the web tracker's
-  // acknowledge so the daemon-computed badge state clears once seen.
   function acknowledge() {
     settleIdle();
   }
