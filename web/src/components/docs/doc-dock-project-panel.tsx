@@ -10,8 +10,9 @@ import { DynamicDocumentEditor } from '@/components/editor/dynamic-document-edit
 import { EngyThreadStore } from '@/components/editor/document-editor';
 import { ImagePreview } from '@/components/editor/image-preview';
 import { TextFileEditor } from '@/components/editor/text-file-editor';
+import { HtmlFileView } from '@/components/editor/html-file-view';
 import { UnsupportedFilePreview } from '@/components/editor/unsupported-file-preview';
-import { fileKind } from '@/lib/file-types';
+import { fileKind, isHtmlPath } from '@/lib/file-types';
 import { useOnFileChange, useWatchPaths } from '@/contexts/events-context';
 import { useVirtualSearchParams } from '@/components/tabs/tab-context';
 import { useDocDock } from './doc-dock-context';
@@ -189,6 +190,15 @@ export function ProjectDocDockPanel({ params, api }: IDockviewPanelProps<DocPane
     );
   } else if (kind === 'binary') {
     editor = <UnsupportedFilePreview fileName={fileName} />;
+  } else if (kind === 'text' && isHtmlPath(filePath)) {
+    editor = (
+      <HtmlFileView
+        key={filePath}
+        content={fileData?.content ?? ''}
+        onSave={handleSave}
+        fileName={fileName}
+      />
+    );
   } else if (kind === 'text') {
     editor = (
       <TextFileEditor

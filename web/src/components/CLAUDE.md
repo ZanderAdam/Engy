@@ -27,7 +27,7 @@ Feature components for the Next.js 16 + React 19 frontend. See `../../CLAUDE.md`
 
 - Three-panel resizable layout lives in `layout/`. Don't duplicate panel logic in features — compose.
 - Terminal infrastructure (`terminal/`), diff viewer (`diff/`), BlockNote editor (`editor/`), kanban/eisenhower views (`projects/task-views/`) are feature islands — keep their internal state local, expose minimal props.
-- `providers.tsx` is the top-level wiring (ThemeProvider + trpc.Provider + QueryClientProvider). Don't add app state here — use a dedicated context in `@/contexts/`.
+- `providers.tsx` is the top-level wiring (ThemeProvider + NonceProvider + LoginEnabledProvider + trpc.Provider + QueryClientProvider). Don't add app state here — use a dedicated context in `@/contexts/`.
 
 ## Tests
 

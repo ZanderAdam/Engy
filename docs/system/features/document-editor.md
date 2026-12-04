@@ -28,6 +28,8 @@ The document editor is the primary authoring surface for workspace and project d
 | `web/src/components/editor/mermaid/visual/parse.ts` | `parseFlowchart` / `detectDiagramType` — pragmatic line-based mermaid flowchart parser |
 | `web/src/components/editor/mermaid/visual/serialize.ts` | `serializeFlowchart` — emits valid mermaid from a `FlowModel` |
 | `web/src/components/editor/mermaid/visual/model-ops.ts` | Pure `FlowModel` mutation helpers — `addNode`, `addConnectedNode`, `deleteNode`, `addEdge`, `deleteEdge`, `updateNodeLabel`, `updateNodeShape`, `updateEdgeLabel`, `duplicateNode` |
+| `web/src/components/editor/html-file-view.tsx` | `HtmlFileView` — renders an HTML doc in a sandboxed `srcdoc` iframe, with a switch to `TextFileEditor` for the source |
+| `web/src/lib/html-preview.ts` | `stampScriptNonce` — adds the page CSP nonce to each `<script>` tag of an HTML doc |
 
 ## Autosave and markdown normalisation
 
@@ -67,6 +69,10 @@ Markdown round-trip is handled by the bridge: on load, `codeBlockToMermaid` conv
 
 The visual flowchart editor uses a pragmatic line-based parser (`parseFlowchart`) that extracts a `FlowModel` (keyword, direction, typed nodes with shape, typed edges with style/label, subgraphs, and raw unsupported statements). Unknown content lands in `model.raw` so a parse–edit–serialize cycle never silently drops the user's content. `detectDiagramType` checks the first non-comment, non-blank line to distinguish `flowchart`/`graph` diagrams from all other mermaid types. `FlowModel` mutations (`addNode`, `addConnectedNode`, `addEdge`, `deleteNode`, `deleteEdge`, etc.) are pure functions that never mutate their input, making the visual editor's React state predictable without a DOM.
 
+## HTML documents
+
+A `.html` or `.htm` file in workspace or project docs opens in `HtmlFileView`. The view shows the page in an iframe with `sandbox="allow-scripts"` and the file content as `srcdoc`. The sandbox has no `allow-same-origin`, so the page runs in an opaque origin and cannot read the Engy token in `localStorage` or touch the parent page. A `srcdoc` document inherits the CSP of the Engy page, so `stampScriptNonce` adds the page nonce (from `NonceProvider`) to each `<script>` tag. With the nonce and `strict-dynamic`, inline scripts and CDN scripts run. Inline event handlers, remote `fetch`, remote images and remote stylesheets stay blocked, and relative asset paths do not resolve, so only single-file pages render fully. A header button switches to the source in `TextFileEditor`, which autosaves as before.
+
 ## Requirements
 
 | ID | Requirement (EARS) |
@@ -103,6 +109,8 @@ The visual flowchart editor uses a pragmatic line-based parser (`parseFlowchart`
 | FR-EDITOR-310 | WHILE a document has any comment thread, the system SHALL keep the comments panel available and SHALL let the user switch between open and resolved threads, each with its count, so a resolved thread can be reopened. |
 | FR-EDITOR-320 | WHILE a commentable document's comments panel is hidden (the document has no threads, or the user collapsed the panel), the system SHALL show the Live comments toggle in the editor toolbar, so live mode can be turned on before the first comment. |
 | FR-EDITOR-330 | WHEN the system renders a mermaid diagram, the system SHALL draw node labels as plain SVG text, not HTML inside `foreignObject`, so the sanitizer keeps the labels while it stays strict. |
+| FR-EDITOR-340 | WHEN the user opens a `.html` or `.htm` file in workspace or project docs, the system SHALL render it in an iframe sandboxed with `allow-scripts` only, and SHALL let the user switch to the editable source and back. |
+| FR-EDITOR-350 | WHEN the system renders an HTML document, the system SHALL add the page's CSP nonce to each `<script>` tag of the document, so its inline and external scripts run under the CSP that the `srcdoc` iframe inherits. |
 
 ## Sources
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { RiDownloadLine, RiFileCopyLine } from '@remixicon/react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { toast } from 'sonner';
@@ -9,12 +9,13 @@ interface TextFileEditorProps {
   content: string;
   onSave: (next: string) => void;
   fileName: string;
+  headerActions?: ReactNode;
 }
 
 const AUTOSAVE_DEBOUNCE_MS = 600;
 
 /** Editable plain-text viewer for non-markdown text files. */
-export function TextFileEditor({ content, onSave, fileName }: TextFileEditorProps) {
+export function TextFileEditor({ content, onSave, fileName, headerActions }: TextFileEditorProps) {
   const [value, setValue] = useState(content);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onSaveRef = useRef(onSave);
@@ -75,6 +76,7 @@ export function TextFileEditor({ content, onSave, fileName }: TextFileEditorProp
         <span className="truncate text-xs text-muted-foreground">{fileName}</span>
         <TooltipProvider delayDuration={300}>
           <div className="flex items-center gap-0.5">
+            {headerActions}
             <Tooltip>
               <TooltipTrigger asChild>
                 <button

@@ -1,5 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { isImagePath, imageMimeType, isMarkdownPath, isTextPath, fileKind } from './file-types';
+import {
+  isImagePath,
+  imageMimeType,
+  isHtmlPath,
+  isMarkdownPath,
+  isTextPath,
+  fileKind,
+} from './file-types';
 
 describe('file-types', () => {
   describe('isImagePath', () => {
@@ -55,6 +62,20 @@ describe('file-types', () => {
     it('should reject non-markdown paths', () => {
       for (const p of ['notes.txt', 'code.ts', 'diagram.png', 'LICENSE']) {
         expect(isMarkdownPath(p)).toBe(false);
+      }
+    });
+  });
+
+  describe('isHtmlPath', () => {
+    it('[FR-EDITOR-340] should accept html extensions case-insensitively', () => {
+      for (const p of ['page.html', 'docs/report.HTM', 'a.Html']) {
+        expect(isHtmlPath(p)).toBe(true);
+      }
+    });
+
+    it('should reject non-html paths', () => {
+      for (const p of ['readme.md', 'page.xhtml', 'html/notes.txt', 'html']) {
+        expect(isHtmlPath(p)).toBe(false);
       }
     });
   });

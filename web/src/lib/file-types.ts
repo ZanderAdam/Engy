@@ -40,6 +40,11 @@ export function isMarkdownPath(filePath: string): boolean {
   return ext === 'md' || ext === 'markdown' || ext === 'mdx';
 }
 
+export function isHtmlPath(filePath: string): boolean {
+  const ext = extensionOf(filePath);
+  return ext === 'html' || ext === 'htm';
+}
+
 /** True when the path names a browser-previewable image (by extension). */
 export function isImagePath(filePath: string): boolean {
   return imageMimeType(filePath) !== null;

@@ -95,7 +95,7 @@ Anyone who can reach Engy can run commands on the host through the daemon. Treat
 - **Contain every path.** Each daemon file, git and watcher handler checks its path with `assertDaemonRootAllowed` in `client/src/ws/client.ts`, and writes through the helpers in `client/src/ws/path-guard.ts`. The server checks with `assertWithinAllowedRoots` in `web/src/server/lib/path-security.ts`. Add the check to each new handler. Do not loosen a root to fix an "outside allowed workspace roots" error.
 - **No shell strings.** Spawn processes with an argument array. An agent terminal command is the one shell string, so quote every value in it. Refuse a user value that starts with `-` where it becomes a CLI argument (git refs, names, agent flags), or put it after `--`.
 - **No bypass modes on the host.** `--dangerously-skip-permissions` and `--dangerously-bypass-approvals-and-sandbox` run only inside a devcontainer or Coder workspace, and never for an agent-started session.
-- **Keep the CSP strict.** No inline script without the nonce, no `eval`, and no new script origins (`web/src/lib/csp.ts`). Load new assets from the app itself.
+- **Keep the CSP strict.** No inline script without the nonce, no `eval`, and no new script origins (`web/src/lib/csp.ts`). Load new assets from the app itself. The one exception is the HTML doc preview (`web/src/components/editor/html-file-view.tsx`): it adds the nonce to the doc's scripts, so the doc can read and leak the page nonce, and it must keep its iframe `sandbox` without `allow-same-origin`.
 - **Prove each refusal with a test.** A new gate or guard needs a test that the bad request is refused, plus the FR row in its area doc.
 
 ## Subagents

@@ -3,7 +3,8 @@
 import type { ReactNode } from 'react';
 import { TextFileEditor } from './text-file-editor';
 import { NonTextFileView } from './non-text-file-view';
-import { fileKind } from '@/lib/file-types';
+import { HtmlFileView } from './html-file-view';
+import { fileKind, isHtmlPath } from '@/lib/file-types';
 
 type FileKind = ReturnType<typeof fileKind>;
 
@@ -64,8 +65,16 @@ export function FileContentPreview({
   if (fileLoading) return centered('Loading...');
   if (fileError) return failure('Failed to load file', fileError.message);
 
+  if (kind === 'text' && isHtmlPath(fileName)) {
+    return (
+      <HtmlFileView key={textKey} content={textContent} onSave={onSaveText} fileName={fileName} />
+    );
+  }
+
   if (kind === 'text') {
-    return <TextFileEditor key={textKey} content={textContent} onSave={onSaveText} fileName={fileName} />;
+    return (
+      <TextFileEditor key={textKey} content={textContent} onSave={onSaveText} fileName={fileName} />
+    );
   }
 
   return <>{children}</>;

@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { trpc, getTrpcClientOptions } from "@/lib/trpc";
 import { useTokenBootstrap } from "@/hooks/use-token-bootstrap";
 import { LoginEnabledProvider } from "@/contexts/login-context";
+import { NonceProvider } from "@/contexts/nonce-context";
 import { adoptSessionToken, hasClientToken } from "@/lib/client-auth";
 import { ThemeProvider } from "./theme-provider";
 
@@ -43,11 +44,13 @@ export function Providers({
 
   return (
     <ThemeProvider nonce={nonce}>
-      <LoginEnabledProvider enabled={loginEnabled}>
-        <trpc.Provider client={trpcClient} queryClient={queryClient}>
-          <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
-        </trpc.Provider>
-      </LoginEnabledProvider>
+      <NonceProvider nonce={nonce}>
+        <LoginEnabledProvider enabled={loginEnabled}>
+          <trpc.Provider client={trpcClient} queryClient={queryClient}>
+            <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+          </trpc.Provider>
+        </LoginEnabledProvider>
+      </NonceProvider>
     </ThemeProvider>
   );
 }
