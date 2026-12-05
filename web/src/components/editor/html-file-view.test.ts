@@ -51,10 +51,12 @@ describe('HtmlFileView', () => {
   });
 
   describe('preview', () => {
-    it('[FR-EDITOR-340] should render the page in an iframe sandboxed to scripts only', () => {
+    it('[FR-EDITOR-340] should render the page in a sandboxed iframe without same-origin access', () => {
       render('<h1>Report</h1>');
-      expect(iframe()?.getAttribute('sandbox')).toBe('allow-scripts');
-      expect(iframe()?.getAttribute('srcdoc')).toBe('<h1>Report</h1>');
+      expect(iframe()?.getAttribute('sandbox')).toBe(
+        'allow-scripts allow-popups allow-popups-to-escape-sandbox',
+      );
+      expect(iframe()?.getAttribute('srcdoc')).toContain('<h1>Report</h1>');
     });
 
     it('[FR-EDITOR-350] should stamp the page nonce on the document scripts', () => {
@@ -82,7 +84,7 @@ describe('HtmlFileView', () => {
       typeInto(container.querySelector('textarea')!, '<h1>New</h1>');
       clickToggle('View page');
       expect(onSave).toHaveBeenCalledWith('<h1>New</h1>');
-      expect(iframe()?.getAttribute('srcdoc')).toBe('<h1>New</h1>');
+      expect(iframe()?.getAttribute('srcdoc')).toContain('<h1>New</h1>');
       clickToggle('View source');
       expect(container.querySelector('textarea')?.value).toBe('<h1>New</h1>');
     });
@@ -102,7 +104,7 @@ describe('HtmlFileView', () => {
         children: null,
       };
       act(() => root.render(createElement(FileContentPreview, props)));
-      expect(iframe()?.getAttribute('srcdoc')).toBe('<h1>Report</h1>');
+      expect(iframe()?.getAttribute('srcdoc')).toContain('<h1>Report</h1>');
     });
   });
 });

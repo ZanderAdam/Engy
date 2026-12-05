@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { RiCodeLine, RiEyeLine } from '@remixicon/react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { useNonce } from '@/contexts/nonce-context';
-import { stampScriptNonce } from '@/lib/html-preview';
+import { preparePreviewHtml } from '@/lib/html-preview';
 import { TextFileEditor } from './text-file-editor';
 
 interface HtmlFileViewProps {
@@ -43,7 +43,7 @@ export function HtmlFileView({ content, onSave, fileName }: HtmlFileViewProps) {
   const [draft, setDraft] = useState(content);
   const [loadedContent, setLoadedContent] = useState(content);
   const nonce = useNonce();
-  const srcDoc = useMemo(() => stampScriptNonce(draft, nonce), [draft, nonce]);
+  const srcDoc = useMemo(() => preparePreviewHtml(draft, nonce), [draft, nonce]);
 
   // A saved edit reaches `content` only after the write and refetch finish; the
   // draft keeps a quick toggle from showing, and re-saving, the old text.
@@ -82,7 +82,7 @@ export function HtmlFileView({ content, onSave, fileName }: HtmlFileViewProps) {
       </div>
       <iframe
         title={fileName}
-        sandbox="allow-scripts"
+        sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
         srcDoc={srcDoc}
         className="min-h-0 w-full flex-1 border-0 bg-white"
       />

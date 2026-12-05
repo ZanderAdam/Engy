@@ -29,7 +29,7 @@ The document editor is the primary authoring surface for workspace and project d
 | `web/src/components/editor/mermaid/visual/serialize.ts` | `serializeFlowchart` — emits valid mermaid from a `FlowModel` |
 | `web/src/components/editor/mermaid/visual/model-ops.ts` | Pure `FlowModel` mutation helpers — `addNode`, `addConnectedNode`, `deleteNode`, `addEdge`, `deleteEdge`, `updateNodeLabel`, `updateNodeShape`, `updateEdgeLabel`, `duplicateNode` |
 | `web/src/components/editor/html-file-view.tsx` | `HtmlFileView` — renders an HTML doc in a sandboxed `srcdoc` iframe, with a switch to `TextFileEditor` for the source |
-| `web/src/lib/html-preview.ts` | `stampScriptNonce` — adds the page CSP nonce to each `<script>` tag of an HTML doc |
+| `web/src/lib/html-preview.ts` | `preparePreviewHtml` — adds the page CSP nonce to each `<script>` tag of an HTML doc and injects `routePreviewLinks`, the in-frame click handler for links |
 
 ## Autosave and markdown normalisation
 
@@ -71,7 +71,7 @@ The visual flowchart editor uses a pragmatic line-based parser (`parseFlowchart`
 
 ## HTML documents
 
-A `.html` or `.htm` file in workspace or project docs opens in `HtmlFileView`. The view shows the page in an iframe with `sandbox="allow-scripts"` and the file content as `srcdoc`. The sandbox has no `allow-same-origin`, so the page runs in an opaque origin and cannot read the Engy token in `localStorage` or touch the parent page. A `srcdoc` document inherits the CSP of the Engy page, so `stampScriptNonce` adds the page nonce (from `NonceProvider`) to each `<script>` tag. With the nonce and `strict-dynamic`, inline scripts and CDN scripts run. Inline event handlers, remote `fetch`, remote images and remote stylesheets stay blocked, and relative asset paths do not resolve, so only single-file pages render fully. A header button switches to the source in `TextFileEditor`, which autosaves as before.
+A `.html` or `.htm` file in workspace or project docs opens in `HtmlFileView`. The view shows the page in an iframe with `sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"` and the file content as `srcdoc`. The sandbox has no `allow-same-origin`, so the page runs in an opaque origin and cannot read the Engy token in `localStorage` or touch the parent page. A `srcdoc` document inherits the CSP of the Engy page, so `preparePreviewHtml` adds the page nonce (from `NonceProvider`) to each `<script>` tag. With the nonce and `strict-dynamic`, inline scripts and CDN scripts run. Inline event handlers, remote `fetch`, remote images and remote stylesheets stay blocked, and relative asset paths do not resolve, so only single-file pages render fully. The inherited `frame-src 'none'` blanks the frame on any navigation, and a `srcdoc` frame resolves `#x` against the Engy page URL. So `preparePreviewHtml` injects `routePreviewLinks` as the first script: a `window` click listener that sets `location.hash` for `#` links and calls `window.open(…, 'noopener')` for absolute links (the popup flags let that tab open outside the sandbox). It runs after the page's own handlers and skips a click they already prevented. Link `href`s stay as written. Relative links to other files still blank the frame. A header button switches to the source in `TextFileEditor`, which autosaves as before.
 
 ## Requirements
 
@@ -109,8 +109,10 @@ A `.html` or `.htm` file in workspace or project docs opens in `HtmlFileView`. T
 | FR-EDITOR-310 | WHILE a document has any comment thread, the system SHALL keep the comments panel available and SHALL let the user switch between open and resolved threads, each with its count, so a resolved thread can be reopened. |
 | FR-EDITOR-320 | WHILE a commentable document's comments panel is hidden (the document has no threads, or the user collapsed the panel), the system SHALL show the Live comments toggle in the editor toolbar, so live mode can be turned on before the first comment. |
 | FR-EDITOR-330 | WHEN the system renders a mermaid diagram, the system SHALL draw node labels as plain SVG text, not HTML inside `foreignObject`, so the sanitizer keeps the labels while it stays strict. |
-| FR-EDITOR-340 | WHEN the user opens a `.html` or `.htm` file in workspace or project docs, the system SHALL render it in an iframe sandboxed with `allow-scripts` only, and SHALL let the user switch to the editable source and back. |
+| FR-EDITOR-340 | WHEN the user opens a `.html` or `.htm` file in workspace or project docs, the system SHALL render it in an iframe sandboxed with `allow-scripts`, `allow-popups` and `allow-popups-to-escape-sandbox` and never `allow-same-origin`, and SHALL let the user switch to the editable source and back. |
 | FR-EDITOR-350 | WHEN the system renders an HTML document, the system SHALL add the page's CSP nonce to each `<script>` tag of the document, so its inline and external scripts run under the CSP that the `srcdoc` iframe inherits. |
+| FR-EDITOR-360 | WHEN the user clicks an absolute `http`, `https` or `//` link in a rendered HTML document, the system SHALL open it in a new browser tab and keep the document in the frame, unless the document's own script already handled the click. |
+| FR-EDITOR-370 | WHEN the user clicks an in-page `#` link in a rendered HTML document, the system SHALL scroll to that target inside the frame, unless the document's own script already handled the click. |
 
 ## Sources
 

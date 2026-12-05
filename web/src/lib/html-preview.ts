@@ -1,11 +1,35 @@
 /**
- * Adds the page's CSP nonce to every `<script>` element. A `srcdoc` iframe inherits
- * the parent page's CSP, so without the nonce its scripts would not run. Parsed, not
- * regex-replaced, so a `"<script"` inside a script's own string is left alone.
+ * Runs inside the preview frame, so it must stay self-contained. `frame-src 'none'` blanks
+ * the frame on any navigation, and a srcdoc frame resolves `#x` against the Engy page URL,
+ * so anchors scroll by hash and absolute links open a new tab. Listens on `window` so the
+ * page's own element and document handlers run first and can still take the click.
  */
-export function stampScriptNonce(html: string, nonce: string | undefined): string {
+export function routePreviewLinks(): void {
+  window.addEventListener('click', (event) => {
+    if (event.defaultPrevented || !(event.target instanceof Element)) return;
+    const link = event.target.closest('a[href]');
+    if (!(link instanceof HTMLAnchorElement)) return;
+    const href = (link.getAttribute('href') ?? '').trim();
+    if (href.startsWith('#')) {
+      event.preventDefault();
+      location.hash = href;
+    } else if (/^(https?:)?\/\//i.test(href)) {
+      event.preventDefault();
+      window.open(link.href, '_blank', 'noopener');
+    }
+  });
+}
+
+/**
+ * A `srcdoc` frame inherits the app CSP, so each `<script>` needs the page nonce to run.
+ * Parsed, not regex-replaced, so a `"<script"` inside a script's own string is left alone.
+ */
+export function preparePreviewHtml(html: string, nonce: string | undefined): string {
   if (!nonce || typeof DOMParser === 'undefined') return html;
   const doc = new DOMParser().parseFromString(html, 'text/html');
+  const linkRouter = doc.createElement('script');
+  linkRouter.textContent = `(${routePreviewLinks.toString()})();`;
+  doc.head.prepend(linkRouter);
   for (const script of doc.querySelectorAll('script')) script.setAttribute('nonce', nonce);
   const doctype = doc.doctype ? new XMLSerializer().serializeToString(doc.doctype) : '';
   return doctype + doc.documentElement.outerHTML;
