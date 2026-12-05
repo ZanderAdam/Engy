@@ -1,16 +1,24 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { RiCodeLine, RiEyeLine } from '@remixicon/react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { useNonce } from '@/contexts/nonce-context';
+import type { LivePageFormat } from '@/lib/file-types';
 import { preparePreviewHtml } from '@/lib/html-preview';
+import { mdxToPreviewHtml } from '@/lib/mdx-preview';
 import { TextFileEditor } from './text-file-editor';
 
-interface HtmlFileViewProps {
+interface LivePageViewProps {
   content: string;
   onSave: (next: string) => void;
   fileName: string;
+  format: LivePageFormat;
+}
+
+interface PageHtml {
+  html: string | null;
+  error: string | null;
 }
 
 type Mode = 'preview' | 'source';
@@ -38,12 +46,39 @@ function ModeToggle({ mode, onToggle }: { mode: Mode; onToggle: () => void }) {
   );
 }
 
-export function HtmlFileView({ content, onSave, fileName }: HtmlFileViewProps) {
+function usePageHtml(source: string, format: LivePageFormat): PageHtml {
+  const [mdxPage, setMdxPage] = useState<PageHtml>({ html: null, error: null });
+
+  useEffect(() => {
+    if (format !== 'mdx') return;
+    let cancelled = false;
+    mdxToPreviewHtml(source).then(
+      (html) => {
+        if (!cancelled) setMdxPage({ html, error: null });
+      },
+      (error: unknown) => {
+        if (cancelled) return;
+        setMdxPage({ html: null, error: error instanceof Error ? error.message : String(error) });
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [source, format]);
+
+  return format === 'html' ? { html: source, error: null } : mdxPage;
+}
+
+export function LivePageView({ content, onSave, fileName, format }: LivePageViewProps) {
   const [mode, setMode] = useState<Mode>('preview');
   const [draft, setDraft] = useState(content);
   const [loadedContent, setLoadedContent] = useState(content);
   const nonce = useNonce();
-  const srcDoc = useMemo(() => preparePreviewHtml(draft, nonce), [draft, nonce]);
+  const { html, error } = usePageHtml(draft, format);
+  const srcDoc = useMemo(
+    () => (html === null ? null : preparePreviewHtml(html, nonce)),
+    [html, nonce],
+  );
 
   // A saved edit reaches `content` only after the write and refetch finish; the
   // draft keeps a quick toggle from showing, and re-saving, the old text.
@@ -80,12 +115,41 @@ export function HtmlFileView({ content, onSave, fileName }: HtmlFileViewProps) {
           <ModeToggle mode={mode} onToggle={toggle} />
         </TooltipProvider>
       </div>
-      <iframe
-        title={fileName}
-        sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
-        srcDoc={srcDoc}
-        className="min-h-0 w-full flex-1 border-0 bg-white"
-      />
+      <PageFrame fileName={fileName} srcDoc={srcDoc} error={error} />
     </div>
+  );
+}
+
+function PageFrame({
+  fileName,
+  srcDoc,
+  error,
+}: {
+  fileName: string;
+  srcDoc: string | null;
+  error: string | null;
+}) {
+  if (error) {
+    return (
+      <div className="flex flex-col items-center justify-center gap-2 py-20">
+        <p className="text-sm font-medium">Failed to render {fileName}</p>
+        <p className="font-mono text-xs text-muted-foreground">{error}</p>
+      </div>
+    );
+  }
+  if (srcDoc === null) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <p className="text-sm text-muted-foreground">Rendering...</p>
+      </div>
+    );
+  }
+  return (
+    <iframe
+      title={fileName}
+      sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
+      srcDoc={srcDoc}
+      className="min-h-0 w-full flex-1 border-0 bg-white"
+    />
   );
 }

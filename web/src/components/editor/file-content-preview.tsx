@@ -3,8 +3,8 @@
 import type { ReactNode } from 'react';
 import { TextFileEditor } from './text-file-editor';
 import { NonTextFileView } from './non-text-file-view';
-import { HtmlFileView } from './html-file-view';
-import { fileKind, isHtmlPath } from '@/lib/file-types';
+import { LivePageView } from './live-page-view';
+import { fileKind, livePageFormat } from '@/lib/file-types';
 
 type FileKind = ReturnType<typeof fileKind>;
 
@@ -21,7 +21,7 @@ interface FileContentPreviewProps {
   textContent: string;
   textKey: string;
   onSaveText: (content: string) => void;
-  renderHtml?: boolean;
+  livePages?: boolean;
   /** Rendered for a loaded markdown file — each call site supplies its own editor. */
   children: ReactNode;
 }
@@ -57,7 +57,7 @@ export function FileContentPreview({
   textContent,
   textKey,
   onSaveText,
-  renderHtml = false,
+  livePages = false,
   children,
 }: FileContentPreviewProps): ReactNode {
   if (kind === 'image' || kind === 'binary') {
@@ -67,9 +67,16 @@ export function FileContentPreview({
   if (fileLoading) return centered('Loading...');
   if (fileError) return failure('Failed to load file', fileError.message);
 
-  if (kind === 'text' && renderHtml && isHtmlPath(fileName)) {
+  const pageFormat = livePages ? livePageFormat(fileName) : null;
+  if (kind === 'text' && pageFormat) {
     return (
-      <HtmlFileView key={textKey} content={textContent} onSave={onSaveText} fileName={fileName} />
+      <LivePageView
+        key={textKey}
+        content={textContent}
+        onSave={onSaveText}
+        fileName={fileName}
+        format={pageFormat}
+      />
     );
   }
 

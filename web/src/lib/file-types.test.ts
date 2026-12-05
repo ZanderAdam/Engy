@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   isImagePath,
   imageMimeType,
-  isHtmlPath,
+  livePageFormat,
   isMarkdownPath,
   isTextPath,
   fileKind,
@@ -54,9 +54,14 @@ describe('file-types', () => {
 
   describe('isMarkdownPath', () => {
     it('should accept markdown extensions', () => {
-      for (const p of ['readme.md', 'NOTES.MARKDOWN', 'doc.mdx']) {
+      for (const p of ['readme.md', 'NOTES.MARKDOWN']) {
         expect(isMarkdownPath(p)).toBe(true);
       }
+    });
+
+    it('[FR-EDITOR-390] should leave mdx to the live page view', () => {
+      expect(isMarkdownPath('doc.mdx')).toBe(false);
+      expect(fileKind('doc.mdx')).toBe('text');
     });
 
     it('should reject non-markdown paths', () => {
@@ -66,16 +71,20 @@ describe('file-types', () => {
     });
   });
 
-  describe('isHtmlPath', () => {
-    it('[FR-EDITOR-340] should accept html extensions case-insensitively', () => {
+  describe('livePageFormat', () => {
+    it('[FR-EDITOR-340] should detect html pages case-insensitively', () => {
       for (const p of ['page.html', 'docs/report.HTM', 'a.Html']) {
-        expect(isHtmlPath(p)).toBe(true);
+        expect(livePageFormat(p)).toBe('html');
       }
     });
 
-    it('should reject non-html paths', () => {
-      for (const p of ['readme.md', 'page.xhtml', 'html/notes.txt', 'html']) {
-        expect(isHtmlPath(p)).toBe(false);
+    it('[FR-EDITOR-390] should detect mdx pages', () => {
+      expect(livePageFormat('docs/Guide.MDX')).toBe('mdx');
+    });
+
+    it('should return null for other paths', () => {
+      for (const p of ['readme.md', 'page.xhtml', 'html/notes.txt', 'html', 'mdx']) {
+        expect(livePageFormat(p)).toBeNull();
       }
     });
   });

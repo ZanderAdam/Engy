@@ -106,7 +106,7 @@ export function WorkspaceDocDockPanel({ params, api }: IDockviewPanelProps<DocPa
       textContent={fileData?.content ?? ''}
       textKey={filePath}
       onSaveText={handleSave}
-      renderHtml
+      livePages
     >
       <DynamicDocumentEditor
         ref={editorRef}

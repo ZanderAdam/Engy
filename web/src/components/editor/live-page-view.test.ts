@@ -3,20 +3,35 @@ import { act, createElement, type ComponentProps } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NonceProvider } from '@/contexts/nonce-context';
-import { HtmlFileView } from './html-file-view';
+import { LivePageView } from './live-page-view';
 import { FileContentPreview } from './file-content-preview';
 
-describe('HtmlFileView', () => {
+describe('LivePageView', () => {
   let container: HTMLDivElement;
   let root: ReturnType<typeof createRoot>;
 
-  function render(content: string, options: { nonce?: string; onSave?: (next: string) => void } = {}) {
-    const view = createElement(HtmlFileView, {
+  function render(
+    content: string,
+    options: { nonce?: string; onSave?: (next: string) => void; format?: 'html' | 'mdx' } = {},
+  ) {
+    const format = options.format ?? 'html';
+    const view = createElement(LivePageView, {
       content,
       onSave: options.onSave ?? (() => {}),
-      fileName: 'report.html',
+      fileName: `report.${format}`,
+      format,
     });
     act(() => root.render(createElement(NonceProvider, { nonce: options.nonce }, view)));
+  }
+
+  function settle(check: () => void) {
+    return vi.waitFor(
+      async () => {
+        await act(async () => {});
+        check();
+      },
+      { timeout: 5000 },
+    );
   }
 
   function iframe(): HTMLIFrameElement | null {
@@ -90,18 +105,36 @@ describe('HtmlFileView', () => {
     });
   });
 
+  describe('mdx', () => {
+    it('[FR-EDITOR-390] should render compiled MDX in the sandboxed frame', async () => {
+      render('# Hello\n\nexport const n = 2\n\nTwo is {n}.', { format: 'mdx', nonce: 'n0nce' });
+      await settle(() => expect(iframe()).not.toBeNull());
+      const doc = new DOMParser().parseFromString(iframe()!.getAttribute('srcdoc')!, 'text/html');
+      expect(iframe()?.getAttribute('sandbox')).not.toContain('allow-same-origin');
+      expect(doc.querySelector('script[type="importmap"]')?.getAttribute('nonce')).toBe('n0nce');
+      expect(doc.querySelector('script[type="module"]')?.textContent).toContain('MDXContent');
+    });
+
+    it('[FR-EDITOR-390] should show the compile error instead of the page', async () => {
+      render('# Hello\n\n<Box', { format: 'mdx', nonce: 'n0nce' });
+      await settle(() => expect(container.textContent).toContain('Failed to render report.mdx'));
+      expect(container.textContent).toContain('3:5: Unexpected end of file');
+      expect(iframe()).toBeNull();
+    });
+  });
+
   describe('FileContentPreview', () => {
-    function renderPreview(renderHtml: boolean) {
+    function renderPreview(livePages: boolean, fileName = 'report.html') {
       const props: ComponentProps<typeof FileContentPreview> = {
         kind: 'text',
-        fileName: 'report.html',
+        fileName,
         image: { isLoading: false, error: null },
         fileLoading: false,
         fileError: null,
         textContent: '<h1>Report</h1>',
-        textKey: 'report.html',
+        textKey: fileName,
         onSaveText: () => {},
-        renderHtml,
+        livePages,
         children: null,
       };
       act(() => root.render(createElement(FileContentPreview, props)));
@@ -114,6 +147,12 @@ describe('HtmlFileView', () => {
 
     it('[FR-EDITOR-340] should show .html as source text outside docs', () => {
       renderPreview(false);
+      expect(iframe()).toBeNull();
+      expect(container.querySelector('textarea')?.value).toBe('<h1>Report</h1>');
+    });
+
+    it('[FR-EDITOR-390] should show .mdx as source text outside docs', () => {
+      renderPreview(false, 'guide.mdx');
       expect(iframe()).toBeNull();
       expect(container.querySelector('textarea')?.value).toBe('<h1>Report</h1>');
     });

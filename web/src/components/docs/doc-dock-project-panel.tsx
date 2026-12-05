@@ -10,9 +10,9 @@ import { DynamicDocumentEditor } from '@/components/editor/dynamic-document-edit
 import { EngyThreadStore } from '@/components/editor/document-editor';
 import { ImagePreview } from '@/components/editor/image-preview';
 import { TextFileEditor } from '@/components/editor/text-file-editor';
-import { HtmlFileView } from '@/components/editor/html-file-view';
+import { LivePageView } from '@/components/editor/live-page-view';
 import { UnsupportedFilePreview } from '@/components/editor/unsupported-file-preview';
-import { fileKind, isHtmlPath } from '@/lib/file-types';
+import { fileKind, livePageFormat } from '@/lib/file-types';
 import { useOnFileChange, useWatchPaths } from '@/contexts/events-context';
 import { useVirtualSearchParams } from '@/components/tabs/tab-context';
 import { useDocDock } from './doc-dock-context';
@@ -158,6 +158,7 @@ export function ProjectDocDockPanel({ params, api }: IDockviewPanelProps<DocPane
     }
   }, [utils, isSpecMd, workspaceSlug, projectSlug, filePath, worktreeBranch]);
 
+  const pageFormat = livePageFormat(filePath);
   const editorBody = isSpecMd ? (spec?.body ?? '') : (fileData?.content ?? '');
   const fileName = filePath.split('/').pop() ?? filePath;
 
@@ -190,13 +191,14 @@ export function ProjectDocDockPanel({ params, api }: IDockviewPanelProps<DocPane
     );
   } else if (kind === 'binary') {
     editor = <UnsupportedFilePreview fileName={fileName} />;
-  } else if (kind === 'text' && isHtmlPath(filePath)) {
+  } else if (kind === 'text' && pageFormat) {
     editor = (
-      <HtmlFileView
+      <LivePageView
         key={filePath}
         content={fileData?.content ?? ''}
         onSave={handleSave}
         fileName={fileName}
+        format={pageFormat}
       />
     );
   } else if (kind === 'text') {

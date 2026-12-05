@@ -37,12 +37,16 @@ function extensionOf(filePath: string): string {
 /** True when the path names a markdown document. */
 export function isMarkdownPath(filePath: string): boolean {
   const ext = extensionOf(filePath);
-  return ext === 'md' || ext === 'markdown' || ext === 'mdx';
+  return ext === 'md' || ext === 'markdown';
 }
 
-export function isHtmlPath(filePath: string): boolean {
+export type LivePageFormat = 'html' | 'mdx';
+
+export function livePageFormat(filePath: string): LivePageFormat | null {
   const ext = extensionOf(filePath);
-  return ext === 'html' || ext === 'htm';
+  if (ext === 'html' || ext === 'htm') return 'html';
+  if (ext === 'mdx') return 'mdx';
+  return null;
 }
 
 /** True when the path names a browser-previewable image (by extension). */

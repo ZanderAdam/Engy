@@ -20,7 +20,7 @@ export function routePreviewLinks(): void {
   });
 }
 
-const SCRIPT_CDNS = 'https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com';
+export const SCRIPT_CDN_HOSTS = ['cdn.jsdelivr.net', 'unpkg.com', 'cdnjs.cloudflare.com'];
 
 /**
  * The nonce plus the inherited `'strict-dynamic'` would let a doc load scripts from any
@@ -29,7 +29,7 @@ const SCRIPT_CDNS = 'https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cl
  */
 const PREVIEW_POLICY = [
   "default-src 'none'",
-  `script-src 'unsafe-inline' ${SCRIPT_CDNS}`,
+  `script-src 'unsafe-inline' ${SCRIPT_CDN_HOSTS.map((host) => `https://${host}`).join(' ')}`,
   "style-src 'unsafe-inline'",
   'img-src data: blob:',
   'font-src data:',
