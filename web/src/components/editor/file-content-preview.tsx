@@ -21,6 +21,7 @@ interface FileContentPreviewProps {
   textContent: string;
   textKey: string;
   onSaveText: (content: string) => void;
+  renderHtml?: boolean;
   /** Rendered for a loaded markdown file — each call site supplies its own editor. */
   children: ReactNode;
 }
@@ -56,6 +57,7 @@ export function FileContentPreview({
   textContent,
   textKey,
   onSaveText,
+  renderHtml = false,
   children,
 }: FileContentPreviewProps): ReactNode {
   if (kind === 'image' || kind === 'binary') {
@@ -65,7 +67,7 @@ export function FileContentPreview({
   if (fileLoading) return centered('Loading...');
   if (fileError) return failure('Failed to load file', fileError.message);
 
-  if (kind === 'text' && isHtmlPath(fileName)) {
+  if (kind === 'text' && renderHtml && isHtmlPath(fileName)) {
     return (
       <HtmlFileView key={textKey} content={textContent} onSave={onSaveText} fileName={fileName} />
     );

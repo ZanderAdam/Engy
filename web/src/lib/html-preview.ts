@@ -20,6 +20,22 @@ export function routePreviewLinks(): void {
   });
 }
 
+const SCRIPT_CDNS = 'https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com';
+
+/**
+ * The nonce plus the inherited `'strict-dynamic'` would let a doc load scripts from any
+ * host and send data out. A meta policy can only add limits, so placed first it caps the
+ * doc to inline code, a few CDNs, and no network or image requests.
+ */
+const PREVIEW_POLICY = [
+  "default-src 'none'",
+  `script-src 'unsafe-inline' ${SCRIPT_CDNS}`,
+  "style-src 'unsafe-inline'",
+  'img-src data: blob:',
+  'font-src data:',
+  'media-src data: blob:',
+].join('; ');
+
 /**
  * A `srcdoc` frame inherits the app CSP, so each `<script>` needs the page nonce to run.
  * Parsed, not regex-replaced, so a `"<script"` inside a script's own string is left alone.
@@ -29,7 +45,10 @@ export function preparePreviewHtml(html: string, nonce: string | undefined): str
   const doc = new DOMParser().parseFromString(html, 'text/html');
   const linkRouter = doc.createElement('script');
   linkRouter.textContent = `(${routePreviewLinks.toString()})();`;
-  doc.head.prepend(linkRouter);
+  const policy = doc.createElement('meta');
+  policy.setAttribute('http-equiv', 'Content-Security-Policy');
+  policy.setAttribute('content', PREVIEW_POLICY);
+  doc.head.prepend(policy, linkRouter);
   for (const script of doc.querySelectorAll('script')) script.setAttribute('nonce', nonce);
   const doctype = doc.doctype ? new XMLSerializer().serializeToString(doc.doctype) : '';
   return doctype + doc.documentElement.outerHTML;

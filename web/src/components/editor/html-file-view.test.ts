@@ -91,7 +91,7 @@ describe('HtmlFileView', () => {
   });
 
   describe('FileContentPreview', () => {
-    it('[FR-EDITOR-340] should open an .html text file in the page view', () => {
+    function renderPreview(renderHtml: boolean) {
       const props: ComponentProps<typeof FileContentPreview> = {
         kind: 'text',
         fileName: 'report.html',
@@ -101,10 +101,21 @@ describe('HtmlFileView', () => {
         textContent: '<h1>Report</h1>',
         textKey: 'report.html',
         onSaveText: () => {},
+        renderHtml,
         children: null,
       };
       act(() => root.render(createElement(FileContentPreview, props)));
+    }
+
+    it('[FR-EDITOR-340] should open an .html text file in the page view in docs', () => {
+      renderPreview(true);
       expect(iframe()?.getAttribute('srcdoc')).toContain('<h1>Report</h1>');
+    });
+
+    it('[FR-EDITOR-340] should show .html as source text outside docs', () => {
+      renderPreview(false);
+      expect(iframe()).toBeNull();
+      expect(container.querySelector('textarea')?.value).toBe('<h1>Report</h1>');
     });
   });
 });

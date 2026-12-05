@@ -32,6 +32,19 @@ describe('html-preview', () => {
       expect(prepared.querySelector('a')?.getAttribute('href')).toBe('#bottom');
     });
 
+    it('[FR-EDITOR-380] should put a script and network policy first in the head', () => {
+      const html = '<head><meta http-equiv="Content-Security-Policy" content="script-src *"></head>';
+      const head = parse(preparePreviewHtml(html, 'abc')).head;
+      const policy = head.firstElementChild;
+      expect(policy?.getAttribute('http-equiv')).toBe('Content-Security-Policy');
+      const content = policy?.getAttribute('content') ?? '';
+      expect(content).toContain("default-src 'none'");
+      expect(content).toContain(
+        "script-src 'unsafe-inline' https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com",
+      );
+      expect(head.children[1]?.tagName).toBe('SCRIPT');
+    });
+
     it('should keep the doctype and the page content', () => {
       const html = '<!DOCTYPE html><html><head><title>R</title></head><body><h1>Hi</h1></body></html>';
       const prepared = preparePreviewHtml(html, 'abc');
