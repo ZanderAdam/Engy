@@ -385,7 +385,7 @@ function TerminalsTab({ isActive, onActivate }: { isActive: boolean; onActivate:
         'flex shrink-0 cursor-pointer items-center gap-1.5 border-r border-border px-3 text-xs font-semibold transition-all',
         isActive
           ? 'bg-secondary text-foreground shadow-[inset_0_-1px_0_0_var(--foreground)]'
-          : 'text-muted-foreground/50 opacity-60 hover:bg-muted/40 hover:text-foreground hover:opacity-100',
+          : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground',
       )}
     >
       <RiTerminalBoxLine className="size-3.5" />
@@ -507,18 +507,14 @@ function TabStrip({
                   'group flex min-w-0 shrink-0 cursor-pointer items-center gap-1.5 border-r border-border px-3 text-xs transition-all',
                   isActive
                     ? 'bg-secondary text-foreground shadow-[inset_0_-1px_0_0_var(--foreground)]'
-                    : 'text-muted-foreground/50 opacity-60 hover:bg-muted/40 hover:text-foreground hover:opacity-100',
+                    : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground',
                 )}
               >
                 <span className="flex min-w-0 max-w-[22rem] flex-col justify-center gap-0.5 py-1">
                   <span className="flex items-center gap-1 truncate leading-tight">
                     {segments.map((seg, i) => (
                       <span key={i} className="flex items-center gap-1">
-                        {i > 0 && (
-                          <span className={isActive ? 'text-muted-foreground/60' : 'opacity-60'}>
-                            ›
-                          </span>
-                        )}
+                        {i > 0 && <span className="text-muted-foreground/60">›</span>}
                         <span
                           className={cn(
                             'truncate',
