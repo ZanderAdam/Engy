@@ -22,6 +22,7 @@ import {
   RiFileCopyLine,
   RiCheckLine,
   RiChat3Line,
+  RiChatNewLine,
   RiCloseLine,
   RiDownloadLine,
   RiRefreshLine,
@@ -38,6 +39,8 @@ import { anchorForRange, snapshotAnchors } from "./comments/snapshot";
 import { reconcileAnchors } from "./comments/reconcile";
 import { countThreads, type ThreadCounts } from "./comments/thread-counts";
 import { liveToggleSlot } from "./comments/live-toggle-slot";
+import { CommentModeController } from "./comments/comment-mode";
+import { cn } from "@/lib/utils";
 import { formatCommentsForExport } from "@/lib/doc-feedback";
 import { SendToTerminalButton } from "../terminal/send-to-terminal-button";
 import { LiveCommentsToggle } from "../terminal/live-comments-toggle";
@@ -156,6 +159,9 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorPro
   const hasThreads = threadCounts.open + threadCounts.resolved > 0;
   const isMobile = useIsMobile();
   const [commentsCollapsed, setCommentsCollapsed] = useState(isMobile);
+  const [commentModeOn, setCommentModeOn] = useState(false);
+  const commentModeActive = comments && isMobile && commentModeOn;
+  const editorSurfaceRef = useRef<HTMLDivElement>(null);
   const [copied, setCopied] = useState(false);
   const [copiedMarkdown, setCopiedMarkdown] = useState(false);
   const [saveStatus, setSaveStatus] = useState<'idle' | 'unsaved' | 'saved'>('idle');
@@ -450,8 +456,11 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorPro
       renderEditor={false}
       comments={false}
       slashMenu={false}
+      editable={!commentModeActive}
+      formattingToolbar={!commentModeActive}
+      sideMenu={!commentModeActive}
     >
-      {comments && <FloatingComposerController />}
+      {comments && !commentModeActive && <FloatingComposerController />}
       {mentionDirs && mentionDirs.length > 0 && (
         <SuggestionMenuController
           triggerCharacter="@"
@@ -483,9 +492,13 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorPro
       />
       <div className="relative flex w-full h-full overflow-hidden">
         <div
-          className="relative flex-1 min-w-[280px] overflow-hidden"
+          ref={editorSurfaceRef}
+          className={cn(
+            "relative flex-1 min-w-[280px] overflow-hidden",
+            commentModeActive && "select-none [-webkit-touch-callout:none]",
+          )}
           onClickCapture={(event) => {
-            if (!onLinkClick || !(event.target instanceof Element)) return;
+            if (commentModeActive || !onLinkClick || !(event.target instanceof Element)) return;
             if (!isPlainPrimaryClick(event)) return;
             const href = event.target.closest('a')?.getAttribute('href');
             if (href && onLinkClick(href)) {
@@ -494,13 +507,19 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorPro
             }
           }}
         >
-          <div className="h-full overflow-y-auto">
+          <div className={cn("h-full overflow-y-auto", commentModeActive && "pb-24")}>
             <BlockNoteViewEditor />
           </div>
+          {commentModeActive && (
+            <CommentModeController editor={editor} surfaceRef={editorSurfaceRef} />
+          )}
           {saveStatus !== 'idle' && (
             <span
               role="status"
-              className="absolute bottom-3 right-3 text-xs text-muted-foreground/70 animate-in fade-in duration-200"
+              className={cn(
+                "absolute right-3 text-xs text-muted-foreground/70 animate-in fade-in duration-200",
+                commentModeActive ? "bottom-20" : "bottom-3",
+              )}
             >
               {saveStatus === 'unsaved' ? 'Unsaved changes' : 'Saved'}
             </span>
@@ -508,6 +527,18 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorPro
           <TooltipProvider delayDuration={300}>
             <div className="absolute top-2 right-2 z-10 flex items-center gap-1 rounded-sm border border-border bg-background/80 backdrop-blur px-1 py-0.5">
               {liveSlot === 'toolbar' && liveToggle}
+              {comments && isMobile && (
+                <Button
+                  variant={commentModeOn ? 'secondary' : 'ghost'}
+                  size="sm"
+                  aria-pressed={commentModeOn}
+                  onClick={() => setCommentModeOn((on) => !on)}
+                  className="h-9 gap-1 px-3 text-sm"
+                >
+                  <RiChatNewLine className="size-3.5" />
+                  {commentModeOn ? 'Done' : 'Comment'}
+                </Button>
+              )}
               {comments && hasThreads && commentsCollapsed && (
                 <Tooltip>
                   <TooltipTrigger asChild>

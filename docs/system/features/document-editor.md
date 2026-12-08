@@ -62,6 +62,10 @@ When comments are enabled, `snapshotAnchors` captures a `TextQuoteSelector` (exa
 
 `findTextQuoteMatch` uses a two-strategy approach: (1) exact substring match across all occurrences, scoring by prefix/suffix context overlap to pick the best candidate; (2) if no exact match, a normalised fallback that collapses whitespace and lowercases before matching. The fallback maps normalised offsets back to original document positions via a character index map. When neither strategy finds a match the function returns `null` and the thread is shown as orphaned in the sidebar.
 
+## Comment mode on mobile
+
+On Android, every text selection made by touch opens the browser's own Copy / Share menu over the spot where BlockNote shows its formatting toolbar, so a comment cannot be started that way. On a mobile viewport, a commentable document therefore has a Comment toggle in the editor toolbar (`web/src/components/editor/comments/comment-mode.tsx`). While it is on, the editor is read-only, touch selection is off, and the user taps a first word and a last word. `wordRangeAt` and `spanRange` (`comments/tap-select.ts`) turn the taps into a ProseMirror text selection, which BlockNote's `ShowSelectionExtension` paints. A bar at the bottom of the editor starts the comment, and the composer opens as a bottom panel. A selection set by code does not open the Android menu (checked on a device).
+
 ## Mermaid integration
 
 A custom `mermaid` block spec is registered in the BlockNote schema alongside the default block specs. In the editor, mermaid diagrams render via the mermaid library and can be opened in a visual flowchart editor.
@@ -112,6 +116,7 @@ An `.mdx` file in workspace or project docs also opens in `LivePageView`, not in
 | FR-EDITOR-310 | WHILE a document has any comment thread, the system SHALL keep the comments panel available and SHALL let the user switch between open and resolved threads, each with its count, so a resolved thread can be reopened. |
 | FR-EDITOR-320 | WHILE a commentable document's comments panel is hidden (the document has no threads, or the user collapsed the panel), the system SHALL show the Live comments toggle in the editor toolbar, so live mode can be turned on before the first comment. |
 | FR-EDITOR-330 | WHEN the system renders a mermaid diagram, the system SHALL draw node labels as plain SVG text, not HTML inside `foreignObject`, so the sanitizer keeps the labels while it stays strict. |
+| FR-EDITOR-340 | WHILE comment mode is on, WHEN the user taps a word and then a second word, the system SHALL select from the start of the earlier word to the end of the later word, in either tap order and across blocks, SHALL ignore a tap that lands on no word or inside a code block, and SHALL anchor the comment saved from that pick to the picked text while the editor stays read-only. |
 | FR-EDITOR-350 | WHEN the user opens a `.html` or `.htm` file in workspace or project docs, the system SHALL render it in an iframe sandboxed with `allow-scripts`, `allow-popups` and `allow-popups-to-escape-sandbox` and never `allow-same-origin`, and SHALL let the user switch to the editable source and back. |
 | FR-EDITOR-360 | WHEN the system renders an HTML document, the system SHALL add the page's CSP nonce to each `<script>` tag of the document, so its inline and external scripts run under the CSP that the `srcdoc` iframe inherits. |
 | FR-EDITOR-370 | WHEN the user clicks an absolute `http`, `https` or `//` link in a rendered HTML document, the system SHALL open it in a new browser tab and keep the document in the frame, unless the document's own script already handled the click. |
