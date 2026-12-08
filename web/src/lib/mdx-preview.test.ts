@@ -56,7 +56,7 @@ describe('mdx-preview', () => {
       expect(moduleCode).not.toContain('<!--');
     });
 
-    it('[FR-EDITOR-390] should show module load errors and blocked hosts in the page', async () => {
+    it('should add listeners that show module load errors and blocked hosts', async () => {
       const doc = parse(await mdxToPreviewHtml('# Hi'));
       const classic = [...doc.querySelectorAll('script:not([type])')].map((s) => s.textContent);
       expect(classic.join('')).toContain("addEventListener('error'");

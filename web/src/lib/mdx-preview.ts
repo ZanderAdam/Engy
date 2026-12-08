@@ -38,7 +38,7 @@ const SHOW_LOAD_ERRORS = `window.addEventListener('error', (event) => {
 }, true);
 window.addEventListener('securitypolicyviolation', (event) => {
   const root = document.getElementById('mdx-root');
-  if (root && root.children.length === 0 && event.effectiveDirective.startsWith('script-src')) {
+  if (root && root.childNodes.length === 0 && /^https?:/.test(event.blockedURI)) {
     root.textContent = 'MDX error: blocked ' + event.blockedURI +
       '. Scripts can load only from ${SCRIPT_CDN_HOSTS.join(', ')}.';
   }
@@ -46,22 +46,17 @@ window.addEventListener('securitypolicyviolation', (event) => {
 
 /**
  * Module code can hold `<!--` or `</script` only inside strings, templates, regexes and
- * comments, where `\x3C` still means `<`; a raw one would end or confuse the script tag.
+ * comments, where `\x3C` still means `<` (except in `String.raw`); a raw one would end or
+ * confuse the script tag.
  */
 function escapeForScript(code: string): string {
   return code.replace(/<(\/script|!--)/gi, '\\x3C$1');
 }
 
-interface MdxCompileError extends Error {
-  reason: string;
-  line?: number;
-  column?: number;
-}
-
 function compileErrorMessage(error: unknown): string {
-  if (!(error instanceof Error && 'reason' in error)) return String(error);
-  const { line, column, reason } = error as MdxCompileError;
-  return line ? `${line}:${column}: ${reason}` : reason;
+  if (!(error instanceof Error)) return String(error);
+  const { line, column } = error as Error & { line?: number; column?: number };
+  return line ? `${line}:${column}: ${error.message}` : error.message;
 }
 
 /**
