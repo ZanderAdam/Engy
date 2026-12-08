@@ -2,6 +2,7 @@
 name: ui-test
 description: "This skill should be used after any UI change and before a commit that touches pages, components or dialogs, and when the user asks to 'test the UI', 'validate the UX', 'check the DX', 'run a UX pass', 'test it in the browser', 'playwright check', or 'run user personas'. Drives a fresh dev instance with playwright-cli through tester subagents that act as real users, checks the change works, finds UX and DX problems, and files what is out of scope as tasks. Use it even when the change looks small and the user did not ask for UX feedback."
 context: fork
+gate: true
 ---
 
 # UI Test

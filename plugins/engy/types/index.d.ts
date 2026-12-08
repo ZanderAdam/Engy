@@ -6,6 +6,6 @@ export type EngySession = {
 
 declare module 'claude-code' {
   interface PluginState {
-    engy: { session: EngySession };
+    engy: { session: EngySession; turn: number; gateRuns: Readonly<Record<string, number>> };
   }
 }

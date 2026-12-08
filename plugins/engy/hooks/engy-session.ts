@@ -1,5 +1,6 @@
 import type { EngineInterface, Register } from 'claude-code';
 import type { EngySession } from '../types';
+import { registerGateTurns } from './gate-turns';
 
 const FORWARD_TIMEOUT_MS = 5_000;
 
@@ -146,4 +147,6 @@ export const register: Register = (on) => {
     }
     return next(e);
   });
+
+  registerGateTurns(on);
 };

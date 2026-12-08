@@ -314,6 +314,8 @@ hook's own budget, so without that bound a dead endpoint would hold the turn.
 `SessionStart` is the one event whose response the mod reads: it appends the
 server's flat `{ additionalContext }` to the event's result.
 
+`plugins/engy/hooks/gate-turns.tsx` tracks quality-gate skills. Claude Code loads one hooks module per plugin, so `engy-session.ts` registers its hooks. A skill marks itself as a gate with `gate: true` in its frontmatter (`engy:review` in the plugin, `ui-test` in this repo). `gate-turns.tsx` counts user turns in `$.state`, records the turn each gate last ran, and draws a dim row above the prompt such as `review: 2 turns ago · ui-test: this turn`. It runs in every Claude session, with or without `ENGY_HOOK_URL`, and sends nothing to Engy.
+
 The Engy MCP server comes from the same plugin: `plugins/engy/.mcp.json`
 declares `Engy` with the URL `${ENGY_MCP_URL:-http://localhost:3000/mcp}`, so
 an Engy-spawned session connects to its own `/mcp/<sessionId>` and any other
@@ -697,6 +699,8 @@ in their title string, e.g. `it('[FR-TERMINAL-010] ...', ...)`, and run
 | FR-TERMINAL-2220 | Each lane of the terminal board SHALL collapse to its header row and expand again from it, and the system SHALL remember the collapsed lanes in the browser. |
 | FR-TERMINAL-2230 | On mobile, the Command Center tab SHALL open its terminals in a full-width sheet below the identity bar, with a close button and the title "Command Center" in its header, like the terminal sheet of a project page; the board SHALL leave no gap beside it. A card click or New terminal SHALL run after the sheet's terminals have mounted. WHILE another tab is active, the sheet SHALL be hidden and SHALL keep its terminals and the active terminal, so returning to the Command Center tab shows the terminal that was open. |
 | FR-TERMINAL-2240 | WHEN the user presses Alt+Left or Alt+Right in a browser terminal with no other modifier, the browser SHALL send the word-motion code to the PTY: `ESC b` / `ESC f` on Apple platforms (macOS, iPhone, iPad), and `ESC[1;5D` / `ESC[1;5C` elsewhere, and SHALL cancel the key event so the browser does not go Back or Forward. WHEN the user presses Alt+Up or Alt+Down off Apple platforms, the browser SHALL send `ESC[1;5A` / `ESC[1;5B`. Shells such as zsh do not bind the `ESC[1;3x` codes that xterm 6 sends for these keys. |
+| FR-TERMINAL-2250 | WHEN a skill whose frontmatter sets `gate: true` is expanded for the model (typed, called through the Skill tool or preloaded), the session mod SHALL record the session's current turn count for that skill. The mod SHALL count one turn for each prompt the user sends (origin `composer`, `bridge` or `sdk`), also when it is typed while a turn runs. Gates with the same name without the plugin prefix SHALL share one entry. |
+| FR-TERMINAL-2260 | WHILE at least one gate skill has run in the session, the session mod SHALL show one dim row above the Claude Code prompt that lists each gate by its skill name without the plugin prefix, followed by `this turn`, `1 turn ago` or `N turns ago`. WHILE no gate skill has run, or WHILE a survey shows above the prompt, the mod SHALL show no row. |
 
 ## Sources
 
