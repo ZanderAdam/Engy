@@ -59,7 +59,7 @@ describe('file-types', () => {
       }
     });
 
-    it('[FR-EDITOR-390] should leave mdx to the live page view', () => {
+    it('[FR-EDITOR-400] should leave mdx to the live page view', () => {
       expect(isMarkdownPath('doc.mdx')).toBe(false);
       expect(fileKind('doc.mdx')).toBe('text');
     });
@@ -72,13 +72,13 @@ describe('file-types', () => {
   });
 
   describe('livePageFormat', () => {
-    it('[FR-EDITOR-340] should detect html pages case-insensitively', () => {
+    it('[FR-EDITOR-350] should detect html pages case-insensitively', () => {
       for (const p of ['page.html', 'docs/report.HTM', 'a.Html']) {
         expect(livePageFormat(p)).toBe('html');
       }
     });
 
-    it('[FR-EDITOR-390] should detect mdx pages', () => {
+    it('[FR-EDITOR-400] should detect mdx pages', () => {
       expect(livePageFormat('docs/Guide.MDX')).toBe('mdx');
     });
 

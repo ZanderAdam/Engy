@@ -8,7 +8,7 @@ function parse(html: string): Document {
 
 describe('mdx-preview', () => {
   describe('mdxToPreviewHtml', () => {
-    it('[FR-EDITOR-390] should compile MDX into a module that renders it with Preact', async () => {
+    it('[FR-EDITOR-400] should compile MDX into a module that renders it with Preact', async () => {
       const doc = parse(await mdxToPreviewHtml('# Hi\n\nexport const n = 2\n\nTwo is {n}.'));
       const moduleCode = doc.querySelector('script[type="module"]')?.textContent ?? '';
       expect(moduleCode).toContain('from "preact/jsx-runtime"');
@@ -17,7 +17,7 @@ describe('mdx-preview', () => {
       expect(doc.getElementById('mdx-root')).not.toBeNull();
     });
 
-    it('[FR-EDITOR-390] should map preact and react imports to pinned jsdelivr modules', async () => {
+    it('[FR-EDITOR-400] should map preact and react imports to pinned jsdelivr modules', async () => {
       const doc = parse(await mdxToPreviewHtml('# Hi'));
       const map = JSON.parse(doc.querySelector('script[type="importmap"]')?.textContent ?? '{}');
       for (const specifier of [
@@ -71,7 +71,7 @@ describe('mdx-preview', () => {
       );
     });
 
-    it('[FR-EDITOR-390] should reject invalid MDX with the line and column', async () => {
+    it('[FR-EDITOR-400] should reject invalid MDX with the line and column', async () => {
       await expect(mdxToPreviewHtml('# Hi\n\n<Box')).rejects.toThrow(
         /^3:5: Unexpected end of file/,
       );

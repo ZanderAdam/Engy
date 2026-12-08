@@ -66,7 +66,7 @@ describe('LivePageView', () => {
   });
 
   describe('preview', () => {
-    it('[FR-EDITOR-340] should render the page in a sandboxed iframe without same-origin access', () => {
+    it('[FR-EDITOR-350] should render the page in a sandboxed iframe without same-origin access', () => {
       render('<h1>Report</h1>');
       expect(iframe()?.getAttribute('sandbox')).toBe(
         'allow-scripts allow-popups allow-popups-to-escape-sandbox',
@@ -74,7 +74,7 @@ describe('LivePageView', () => {
       expect(iframe()?.getAttribute('srcdoc')).toContain('<h1>Report</h1>');
     });
 
-    it('[FR-EDITOR-350] should stamp the page nonce on the document scripts', () => {
+    it('[FR-EDITOR-360] should stamp the page nonce on the document scripts', () => {
       render('<script>draw()</script>', { nonce: 'n0nce' });
       const doc = new DOMParser().parseFromString(iframe()!.getAttribute('srcdoc')!, 'text/html');
       expect(doc.querySelector('script')?.getAttribute('nonce')).toBe('n0nce');
@@ -82,7 +82,7 @@ describe('LivePageView', () => {
   });
 
   describe('source toggle', () => {
-    it('[FR-EDITOR-340] should switch to the editable source and back to the page', () => {
+    it('[FR-EDITOR-350] should switch to the editable source and back to the page', () => {
       render('<h1>Report</h1>');
       clickToggle('View source');
       expect(iframe()).toBeNull();
@@ -91,7 +91,7 @@ describe('LivePageView', () => {
       expect(iframe()).not.toBeNull();
     });
 
-    it('[FR-EDITOR-340] should save a source edit and show it in the page before the file reloads', () => {
+    it('[FR-EDITOR-350] should save a source edit and show it in the page before the file reloads', () => {
       vi.useFakeTimers();
       const onSave = vi.fn();
       render('<h1>Old</h1>', { onSave });
@@ -106,7 +106,7 @@ describe('LivePageView', () => {
   });
 
   describe('mdx', () => {
-    it('[FR-EDITOR-390] should render compiled MDX in the sandboxed frame', async () => {
+    it('[FR-EDITOR-400] should render compiled MDX in the sandboxed frame', async () => {
       render('# Hello\n\nexport const n = 2\n\nTwo is {n}.', { format: 'mdx', nonce: 'n0nce' });
       await settle(() => expect(iframe()).not.toBeNull());
       const doc = new DOMParser().parseFromString(iframe()!.getAttribute('srcdoc')!, 'text/html');
@@ -115,7 +115,7 @@ describe('LivePageView', () => {
       expect(doc.querySelector('script[type="module"]')?.textContent).toContain('MDXContent');
     });
 
-    it('[FR-EDITOR-390] should show the compile error instead of the page', async () => {
+    it('[FR-EDITOR-400] should show the compile error instead of the page', async () => {
       render('# Hello\n\n<Box', { format: 'mdx', nonce: 'n0nce' });
       await settle(() => expect(container.textContent).toContain('Failed to render report.mdx'));
       expect(container.textContent).toContain('3:5: Unexpected end of file');
@@ -140,18 +140,18 @@ describe('LivePageView', () => {
       act(() => root.render(createElement(FileContentPreview, props)));
     }
 
-    it('[FR-EDITOR-340] should open an .html text file in the page view in docs', () => {
+    it('[FR-EDITOR-350] should open an .html text file in the page view in docs', () => {
       renderPreview(true);
       expect(iframe()?.getAttribute('srcdoc')).toContain('<h1>Report</h1>');
     });
 
-    it('[FR-EDITOR-340] should show .html as source text outside docs', () => {
+    it('[FR-EDITOR-350] should show .html as source text outside docs', () => {
       renderPreview(false);
       expect(iframe()).toBeNull();
       expect(container.querySelector('textarea')?.value).toBe('<h1>Report</h1>');
     });
 
-    it('[FR-EDITOR-390] should show .mdx as source text outside docs', () => {
+    it('[FR-EDITOR-400] should show .mdx as source text outside docs', () => {
       renderPreview(false, 'guide.mdx');
       expect(iframe()).toBeNull();
       expect(container.querySelector('textarea')?.value).toBe('<h1>Report</h1>');

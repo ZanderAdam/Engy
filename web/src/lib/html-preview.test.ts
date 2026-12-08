@@ -12,27 +12,27 @@ function scriptNonces(html: string): string[] {
 
 describe('html-preview', () => {
   describe('preparePreviewHtml', () => {
-    it('[FR-EDITOR-350] should add the nonce to inline and external script tags', () => {
+    it('[FR-EDITOR-360] should add the nonce to inline and external script tags', () => {
       const html = '<script>run()</script><SCRIPT src="https://cdn.example/lib.js"></SCRIPT>';
       const scripts = [...parse(preparePreviewHtml(html, 'abc')).querySelectorAll('script')];
       expect(scripts.map((s) => s.getAttribute('nonce'))).toEqual(['abc', 'abc', 'abc']);
       expect(scripts[2].getAttribute('src')).toBe('https://cdn.example/lib.js');
     });
 
-    it('[FR-EDITOR-350] should leave a "<script" inside a script string intact', () => {
+    it('[FR-EDITOR-360] should leave a "<script" inside a script string intact', () => {
       const html = '<script>const tag = "<script>";</script>';
       const prepared = preparePreviewHtml(html, 'abc');
       expect(prepared).toContain('const tag = "<script>";');
       expect(scriptNonces(prepared)).toEqual(['abc', 'abc']);
     });
 
-    it('[FR-EDITOR-360] should run the link router first and keep link hrefs as written', () => {
+    it('[FR-EDITOR-370] should run the link router first and keep link hrefs as written', () => {
       const prepared = parse(preparePreviewHtml('<a href="#bottom">down</a>', 'abc'));
       expect(prepared.querySelector('script')?.textContent).toContain('addEventListener');
       expect(prepared.querySelector('a')?.getAttribute('href')).toBe('#bottom');
     });
 
-    it('[FR-EDITOR-380] should put a script and network policy first in the head', () => {
+    it('[FR-EDITOR-390] should put a script and network policy first in the head', () => {
       const html = '<head><meta http-equiv="Content-Security-Policy" content="script-src *"></head>';
       const head = parse(preparePreviewHtml(html, 'abc')).head;
       const policy = head.firstElementChild;
@@ -75,7 +75,7 @@ describe('html-preview', () => {
       return event;
     }
 
-    it('[FR-EDITOR-360] should open absolute http, https and protocol-relative links in a new tab', () => {
+    it('[FR-EDITOR-370] should open absolute http, https and protocol-relative links in a new tab', () => {
       const open = vi.spyOn(window, 'open').mockReturnValue(null);
       for (const href of ['https://example.com/a', ' HTTP://example.com/b', '//example.org/c']) {
         expect(click(href).defaultPrevented).toBe(true);
@@ -87,7 +87,7 @@ describe('html-preview', () => {
       ]);
     });
 
-    it('[FR-EDITOR-370] should scroll to an in-page anchor inside the frame', () => {
+    it('[FR-EDITOR-380] should scroll to an in-page anchor inside the frame', () => {
       const open = vi.spyOn(window, 'open').mockReturnValue(null);
       expect(click(' #bottom').defaultPrevented).toBe(true);
       expect(location.hash).toBe('#bottom');
