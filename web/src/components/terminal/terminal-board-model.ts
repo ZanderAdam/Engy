@@ -61,7 +61,6 @@ export interface BoardProject {
   projectSlug: string;
   projectName: string;
   isDefault: boolean;
-  archived: boolean;
 }
 
 export interface BoardRow {
@@ -86,9 +85,9 @@ function inTerminalOrder(sessions: SessionListItem[], orderedIds: string[]): Ses
 }
 
 /**
- * One row per project, in the order `projects` lists them. A project shows when it is not
- * archived or still has a live session; a session whose project is not listed gets a row
- * named by its slugs, so no live session drops off the board.
+ * One row per project with a live session, in the order `projects` lists them; a session
+ * whose project is not listed gets a row named by its slugs, so no live session drops off
+ * the board.
  */
 export function buildBoardRows(
   projects: BoardProject[],
@@ -122,7 +121,7 @@ export function buildBoardRows(
     const key = boardRowKey(project.workspaceSlug, project.projectSlug);
     listed.add(key);
     const rowSessions = sessionsByRow.get(key) ?? [];
-    if (project.archived && rowSessions.length === 0) continue;
+    if (rowSessions.length === 0) continue;
     rows.push(
       toRow(project.workspaceSlug, project.projectSlug, projectLabel(project), rowSessions),
     );

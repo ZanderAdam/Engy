@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import {
   publishTerminalSessions,
   clearTerminalSessions,
+  readActiveTerminalId,
   readNumberedTerminals,
   readOpenTerminals,
   terminalOrdinal,
@@ -30,11 +31,11 @@ function makeTab(
 
 function snapshot(
   tabs: TerminalTab[],
-  options: { visible?: boolean; commandCenter?: boolean } = {},
+  options: { visible?: boolean; commandCenter?: boolean; activeId?: string } = {},
 ) {
   return {
     tabs,
-    activeId: null,
+    activeId: options.activeId ?? null,
     visible: options.visible ?? true,
     commandCenter: options.commandCenter ?? false,
   };
@@ -177,6 +178,29 @@ describe('terminal-session-store', () => {
       setRailGroupCollapsed('__all__|feat', true);
       expect(numbered()).toEqual(before);
       setRailGroupCollapsed('__all__|feat', false);
+    });
+  });
+
+  describe('active terminal', () => {
+    const SHOWN = terminalRailKey('shown', 'gk');
+    const HIDDEN = terminalRailKey('hidden', 'gk');
+
+    afterEach(() => {
+      clearTerminalSessions(SHOWN);
+      clearTerminalSessions(HIDDEN);
+    });
+
+    it('[FR-TERMINAL-2270] should take the active terminal of the dock on screen', () => {
+      publishTerminalSessions(HIDDEN, snapshot([makeTab('b')], { visible: false, activeId: 'b' }));
+      publishTerminalSessions(SHOWN, snapshot([makeTab('a')], { activeId: 'a' }));
+
+      expect(readActiveTerminalId()).toBe('a');
+    });
+
+    it('[FR-TERMINAL-2270] should have no active terminal when no dock is on screen', () => {
+      publishTerminalSessions(HIDDEN, snapshot([makeTab('b')], { visible: false, activeId: 'b' }));
+
+      expect(readActiveTerminalId()).toBeNull();
     });
   });
 

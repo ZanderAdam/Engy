@@ -30,7 +30,6 @@ function project(overrides: Partial<BoardProject> = {}): BoardProject {
     projectSlug: 'initial',
     projectName: 'initial',
     isDefault: false,
-    archived: false,
     ...overrides,
   };
 }
@@ -64,28 +63,24 @@ describe('terminal board model', () => {
   });
 
   describe('buildBoardRows', () => {
-    it('[FR-TERMINAL-2040] should give every listed project a row, sessions or not', () => {
+    it('[FR-TERMINAL-2040] should hide a project without live sessions', () => {
       const rows = buildBoardRows(
-        [
-          project(),
-          project({
-            workspaceSlug: 'carry',
-            workspaceName: 'carry',
-            projectSlug: 'mono',
-            projectName: 'monorepo',
-          }),
-        ],
-        [],
+        [project(), project({ workspaceSlug: 'carry', workspaceName: 'carry' })],
+        [session({ workspaceSlug: 'carry' })],
       );
+      expect(rows.map((r) => r.label)).toEqual(['carry / initial']);
+    });
 
-      expect(rows.map((r) => [r.label, r.sessions.length])).toEqual([
-        ['Engy / initial', 0],
-        ['carry / monorepo', 0],
-      ]);
+    it('[FR-TERMINAL-2040] should hide a project whose only sessions are parked', () => {
+      const rows = buildBoardRows([project()], [session({ dormant: true })]);
+      expect(rows).toEqual([]);
     });
 
     it('[FR-TERMINAL-2040] should name a default project by its workspace', () => {
-      const [row] = buildBoardRows([project({ isDefault: true, projectName: 'Default' })], []);
+      const [row] = buildBoardRows(
+        [project({ isDefault: true, projectName: 'Default' })],
+        [session()],
+      );
       expect(row.label).toBe('Engy');
     });
 
@@ -122,21 +117,12 @@ describe('terminal board model', () => {
       const [row] = buildBoardRows(
         [project()],
         [
+          session({ sessionId: 'live' }),
           session({ sessionId: 'parked', dormant: true }),
           session({ sessionId: 'workspace-only', projectSlug: undefined }),
         ],
       );
-      expect(row.sessions).toHaveLength(0);
-    });
-
-    it('[FR-TERMINAL-2040] should hide an archived project without live sessions', () => {
-      const rows = buildBoardRows([project({ archived: true })], []);
-      expect(rows).toEqual([]);
-    });
-
-    it('[FR-TERMINAL-2040] should keep an archived project that still has a live session', () => {
-      const rows = buildBoardRows([project({ archived: true })], [session()]);
-      expect(rows).toHaveLength(1);
+      expect(row.sessions.map((s) => s.sessionId)).toEqual(['live']);
     });
 
     it('[FR-TERMINAL-2040] should add a row for a session whose project is not listed', () => {

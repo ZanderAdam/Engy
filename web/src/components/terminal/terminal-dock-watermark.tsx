@@ -22,7 +22,7 @@ export function TerminalDockWatermark() {
     return (
       <div className="flex flex-1 items-center justify-center p-4">
         <p className="text-center text-xs text-muted-foreground">
-          No terminals open. Pick a card on the board, or start one from a project row.
+          No terminals open. Pick a card on the board, or start one from a project page.
         </p>
       </div>
     );

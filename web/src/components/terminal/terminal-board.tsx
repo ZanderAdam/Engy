@@ -18,6 +18,7 @@ import { useIsMobile } from '@/hooks/use-mobile';
 import { formatRelativeTime } from '@/lib/relative-time';
 import { trpc } from '@/lib/trpc';
 import { cn } from '@/lib/utils';
+import { COMMAND_CENTER_GROUP_KEY } from './command-center/use-command-center-mode';
 import { sessionToTab, type SessionListItem } from './session-to-tab';
 import {
   buildBoardRows,
@@ -32,7 +33,11 @@ import {
 } from './terminal-board-model';
 import { resolveTerminalName, resolveTerminalStatus } from './terminal-label';
 import { TerminalManager } from './terminal-manager';
-import { terminalOrdinal, useNumberedTerminals } from './terminal-session-store';
+import {
+  terminalOrdinal,
+  useActiveTerminalId,
+  useNumberedTerminals,
+} from './terminal-session-store';
 import type { TerminalScope } from './types';
 import { setBoardLaneCollapsed, useCollapsedBoardLanes } from './use-collapsed-board-lanes';
 import { useSessionBranch } from './use-session-branch';
@@ -64,7 +69,6 @@ function useBoardProjects(): BoardProject[] | undefined {
         projectSlug: project.slug,
         projectName: project.name,
         isDefault: project.isDefault,
-        archived: project.status === 'archived',
       })),
   );
 }
@@ -86,10 +90,12 @@ function CardTime({ at }: { at: number }) {
 function BoardCard({
   session,
   number,
+  selected,
   onOpen,
 }: {
   session: SessionListItem;
   number: number | null;
+  selected: boolean;
   onOpen: (session: SessionListItem) => void;
 }) {
   const tab = sessionToTab(session, '');
@@ -103,12 +109,14 @@ function BoardCard({
     <button
       type="button"
       onClick={() => onOpen(session)}
+      aria-current={selected || undefined}
       aria-label={`${number === null ? 'Terminal' : `Terminal ${number}`}: ${name}, ${style.label}`}
       title={[name, status, branch, context].filter(Boolean).join('\n')}
       className={cn(
         'flex min-w-0 flex-col gap-1 border bg-card p-2 text-left hover:bg-muted/50',
         style.border,
         style.motion,
+        selected && 'bg-muted ring-2 ring-inset ring-primary hover:bg-muted',
       )}
     >
       <span className="flex items-center gap-1.5">
@@ -170,12 +178,14 @@ function BoardLane({
   row,
   collapsed,
   numberOf,
+  selectedId,
   onOpen,
   onNewTerminal,
 }: {
   row: BoardRow;
   collapsed: boolean;
   numberOf: (sessionId: string) => number | null;
+  selectedId: string | null;
   onOpen: (session: SessionListItem) => void;
   onNewTerminal: (scope: TerminalScope) => void;
 }) {
@@ -210,13 +220,14 @@ function BoardLane({
           <NewTerminalButton row={row} onNewTerminal={onNewTerminal} />
         </span>
       </div>
-      {!collapsed && count > 0 && (
+      {!collapsed && (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-2 px-2 pb-2">
           {row.sessions.map((session) => (
             <BoardCard
               key={session.sessionId}
               session={session}
               number={numberOf(session.sessionId)}
+              selected={session.sessionId === selectedId}
               onOpen={onOpen}
             />
           ))}
@@ -245,11 +256,12 @@ function StatusLegend() {
 interface BoardProps {
   rows: BoardRow[];
   numberOf: (sessionId: string) => number | null;
+  selectedId: string | null;
   onOpen: (session: SessionListItem) => void;
   onNewTerminal: (scope: TerminalScope) => void;
 }
 
-function Board({ rows, numberOf, onOpen, onNewTerminal }: BoardProps) {
+function Board({ rows, numberOf, selectedId, onOpen, onNewTerminal }: BoardProps) {
   const collapsedLanes = useCollapsedBoardLanes();
   return (
     <div className="flex flex-col gap-3">
@@ -263,6 +275,7 @@ function Board({ rows, numberOf, onOpen, onNewTerminal }: BoardProps) {
           row={row}
           collapsed={collapsedLanes.includes(row.key)}
           numberOf={numberOf}
+          selectedId={selectedId}
           onOpen={onOpen}
           onNewTerminal={onNewTerminal}
         />
@@ -277,7 +290,7 @@ function BoardContent({ rows, ...props }: Omit<BoardProps, 'rows'> & { rows: Boa
       {!rows && <p className="text-xs text-muted-foreground">Loading terminals…</p>}
       {rows && rows.length === 0 && (
         <p className="text-xs text-muted-foreground">
-          No projects yet. Create a workspace to start a terminal.
+          No live terminals. Start one from a project page.
         </p>
       )}
       {rows && rows.length > 0 && <Board rows={rows} {...props} />}
@@ -328,7 +341,14 @@ function MobileDockSheet({
           <SheetTitle className="text-xs text-muted-foreground">{TITLE}</SheetTitle>
         </div>
         <div ref={contentRef} className="flex min-h-0 flex-1 bg-[#0a0a0a]">
-          {mounted && <TerminalManager global hideDormant onCollapse={onClose} />}
+          {mounted && (
+            <TerminalManager
+              global
+              hideDormant
+              publishKey={COMMAND_CENTER_GROUP_KEY}
+              onCollapse={onClose}
+            />
+          )}
         </div>
       </SheetContent>
     </Sheet>
@@ -341,6 +361,7 @@ export function TerminalBoardPage() {
   const sessions = useAllTerminals();
   const projects = useBoardProjects();
   const numbered = useNumberedTerminals();
+  const activeTerminalId = useActiveTerminalId();
   const liveSessions = useMemo(() => sessions?.filter(isBoardSession), [sessions]);
   const { focusTerminal, openNewTerminal } = useSendToTerminal();
   const {
@@ -380,6 +401,7 @@ export function TerminalBoardPage() {
     <BoardContent
       rows={rows}
       numberOf={numberOf}
+      selectedId={activeTerminalId}
       onOpen={openSession}
       onNewTerminal={newTerminal}
     />
@@ -413,7 +435,13 @@ export function TerminalBoardPage() {
         centerContent={content}
         rightContent={
           <div className="flex min-h-0 flex-1 flex-col bg-[#0a0a0a]">
-            <TerminalManager global hideDormant onCollapse={collapseDock} onReveal={revealDock} />
+            <TerminalManager
+              global
+              hideDormant
+              publishKey={COMMAND_CENTER_GROUP_KEY}
+              onCollapse={collapseDock}
+              onReveal={revealDock}
+            />
           </div>
         }
       />

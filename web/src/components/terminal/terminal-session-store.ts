@@ -137,6 +137,10 @@ export function readActiveTerminalId(): string | null {
   return null;
 }
 
+export function useActiveTerminalId(): string | null {
+  return useSyncExternalStore(subscribe, readActiveTerminalId, () => null);
+}
+
 export function useNumberedTerminals(): TerminalTab[] {
   return useSyncExternalStore(subscribeNumbered, readNumberedTerminals, () => EMPTY.tabs);
 }
