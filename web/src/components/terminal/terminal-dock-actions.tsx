@@ -30,10 +30,14 @@ import { TerminalWorkerButton } from './terminal-worker-button';
 import { TerminalOrchestratorButton } from './terminal-orchestrator-button';
 import { groupTabsByWorktree, type TerminalWorktreeGroup } from './worktree-grouping';
 import { useCommandCenterMode } from './command-center/use-command-center-mode';
-import { cloneScopeForNewTerminal } from './command-center/new-terminal-scope';
+import { cloneScopeForNewTerminal, newTaskProject } from './command-center/new-terminal-scope';
+import { ProjectNewTaskButton } from './project-new-task-button';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { railSections, splitParkedTabs } from './rail-order';
 import { CollapsibleRailGroup } from './collapsible-rail-group';
+
+const MOBILE_SECTION_ACTION_CLASS =
+  'mr-1 shrink-0 rounded-sm p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground';
 
 export function TerminalDockActions({ activePanel, panels }: IDockviewHeaderActionsProps) {
   const { openTerminal, onCollapse, extraDropdownGroups, containerEnabled, defaultScope, global } =
@@ -289,6 +293,7 @@ export function TerminalDockActions({ activePanel, panels }: IDockviewHeaderActi
           <div className="flex-1 overflow-y-auto p-1.5">
             {mobileSections.map((section) => {
               const showWorktreeHeaders = section.worktreeGroups.length > 1;
+              const taskProject = newTaskProject(section.worktreeGroups);
               return (
                 <div key={section.key} className="flex flex-col gap-0.5 pb-1.5">
                   {section.projectLabel && (
@@ -302,14 +307,25 @@ export function TerminalDockActions({ activePanel, panels }: IDockviewHeaderActi
                         <span className="truncate">{section.projectLabel}</span>
                       </p>
                       {section.isProject && (
-                        <button
-                          type="button"
-                          onClick={() => openClonedTerminal(section.worktreeGroups)}
-                          aria-label={`New terminal in ${section.projectLabel}`}
-                          className="mr-1 shrink-0 rounded-sm p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                        >
-                          <RiAddLine className="size-3.5" />
-                        </button>
+                        <>
+                          {taskProject && (
+                            <ProjectNewTaskButton
+                              project={taskProject}
+                              projectLabel={section.projectLabel}
+                              className={MOBILE_SECTION_ACTION_CLASS}
+                              iconClassName="size-3.5"
+                              onRequested={() => setShowList(false)}
+                            />
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => openClonedTerminal(section.worktreeGroups)}
+                            aria-label={`New terminal in ${section.projectLabel}`}
+                            className={MOBILE_SECTION_ACTION_CLASS}
+                          >
+                            <RiAddLine className="size-3.5" />
+                          </button>
+                        </>
                       )}
                     </div>
                   )}

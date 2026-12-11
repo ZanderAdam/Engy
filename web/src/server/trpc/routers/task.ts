@@ -32,6 +32,7 @@ export const taskRouter = router({
         taskGroupId: z.number().optional(),
         title: taskTitleSchema,
         description: z.string().optional(),
+        status: taskStatusSchema.optional(),
         type: z.enum(['ai', 'human']).default('human'),
         importance: z.enum(['important', 'not_important']).default('not_important'),
         urgency: z.enum(['urgent', 'not_urgent']).default('not_urgent'),

@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import { RiAddLine, RiArrowDownSLine, RiArrowRightSLine } from '@remixicon/react';
+import { RiAddLine, RiArrowDownSLine, RiArrowRightSLine, RiTaskLine } from '@remixicon/react';
 import { MobileIdentityBar } from '@/components/layout/mobile-identity-bar';
 import {
   MobileOverlayProvider,
@@ -9,6 +9,7 @@ import {
 } from '@/components/layout/mobile-overlay-context';
 import { useSettledWhenOpen } from '@/components/layout/mobile-terminal-sheet';
 import { useOptionalTab } from '@/components/tabs/tab-context';
+import { useRequestNewTask } from '@/components/projects/new-task-request';
 import { ThreePanelLayout } from '@/components/layout/three-panel-layout';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
@@ -152,7 +153,10 @@ function BoardCard({
   );
 }
 
-function NewTerminalButton({
+const ROW_ACTION_CLASS =
+  'flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground disabled:opacity-50';
+
+function BoardRowActions({
   row,
   onNewTerminal,
 }: {
@@ -160,17 +164,31 @@ function NewTerminalButton({
   onNewTerminal: (scope: TerminalScope) => void;
 }) {
   const scope = useProjectTerminalScope(row.workspaceSlug, row.projectSlug);
+  const requestNewTask = useRequestNewTask();
+  const { projectId } = scope;
   return (
-    <button
-      type="button"
-      aria-label={`New terminal in ${row.label}`}
-      disabled={!isResolvedTerminalScope(scope)}
-      onClick={() => onNewTerminal(scope)}
-      className="flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground disabled:opacity-50"
-    >
-      <RiAddLine className="size-3" />
-      New terminal
-    </button>
+    <span className="ml-auto flex items-center gap-3">
+      <button
+        type="button"
+        aria-label={`New task in ${row.label}`}
+        disabled={projectId === undefined}
+        onClick={() => projectId !== undefined && requestNewTask(projectId)}
+        className={ROW_ACTION_CLASS}
+      >
+        <RiTaskLine className="size-3" />
+        New task
+      </button>
+      <button
+        type="button"
+        aria-label={`New terminal in ${row.label}`}
+        disabled={!isResolvedTerminalScope(scope)}
+        onClick={() => onNewTerminal(scope)}
+        className={ROW_ACTION_CLASS}
+      >
+        <RiAddLine className="size-3" />
+        New terminal
+      </button>
+    </span>
   );
 }
 
@@ -216,9 +234,7 @@ function BoardLane({
             {row.needsCount} waiting on you
           </span>
         )}
-        <span className="ml-auto">
-          <NewTerminalButton row={row} onNewTerminal={onNewTerminal} />
-        </span>
+        <BoardRowActions row={row} onNewTerminal={onNewTerminal} />
       </div>
       {!collapsed && (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-2 px-2 pb-2">

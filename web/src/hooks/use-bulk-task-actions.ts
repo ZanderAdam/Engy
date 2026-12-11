@@ -25,7 +25,7 @@ export function useBulkTaskActions(opts: {
   onDone: () => void;
 }) {
   const { projectId, projectSlug, tasks, onDone } = opts;
-  const { disabled, launch, workspace, project } = useQuickAction(projectSlug);
+  const { disabled, launch, workspace, project } = useQuickAction({ projectSlug });
   const { data: plans } = trpc.project.getTaskPlans.useQuery({ projectId });
 
   const utils = trpc.useUtils();

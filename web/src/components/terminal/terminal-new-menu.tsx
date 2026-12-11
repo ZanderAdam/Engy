@@ -7,6 +7,7 @@ import {
   RiBox3Line,
   RiSplitCellsHorizontal,
   RiSplitCellsVertical,
+  RiTaskLine,
   RiTerminalLine,
 } from '@remixicon/react';
 import { cn } from '@/lib/utils';
@@ -18,6 +19,7 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
 } from '@/components/ui/dropdown-menu';
+import { useRequestNewTask } from '@/components/projects/new-task-request';
 import {
   toContainerScope,
   type SplitPosition,
@@ -134,6 +136,8 @@ export function TerminalNewMenuContent({
   onSplit,
   splitDisabled,
 }: TerminalNewMenuContentProps) {
+  const requestNewTask = useRequestNewTask();
+  const projectId = defaultScope?.projectId;
   return (
     <>
       <DropdownMenuItem
@@ -150,6 +154,12 @@ export function TerminalNewMenuContent({
         <DropdownMenuItem onClick={() => openTerminal(toContainerScope(defaultScope))}>
           <RiBox3Line className="size-3" />
           Project Terminal (Container)
+        </DropdownMenuItem>
+      )}
+      {projectId !== undefined && (
+        <DropdownMenuItem onClick={() => requestNewTask(projectId)}>
+          <RiTaskLine className="size-3" />
+          New Task
         </DropdownMenuItem>
       )}
       {onSplit && (

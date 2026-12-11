@@ -35,7 +35,8 @@ import {
   setCommandCenterMode,
   COMMAND_CENTER_GROUP_KEY,
 } from './command-center/use-command-center-mode';
-import { cloneScopeForNewTerminal } from './command-center/new-terminal-scope';
+import { cloneScopeForNewTerminal, newTaskProject } from './command-center/new-terminal-scope';
+import { ProjectNewTaskButton } from './project-new-task-button';
 import {
   getTerminalRailBoxStyle,
   type TerminalDropdownGroup,
@@ -143,6 +144,10 @@ export function TerminalRail({
   const byWorktree = useWorktreeGrouping();
   const collapsedGroups = useCollapsedRailGroups();
   const canHover = useCanHover();
+  const sectionActionClass = cn(
+    'mt-1 shrink-0 rounded-sm p-0.5 text-muted-foreground hover:bg-muted-foreground/20 hover:text-foreground',
+    canHover ? 'opacity-0 group-hover/section:opacity-100' : 'opacity-100',
+  );
 
   function focusSession(sessionId: string) {
     window.dispatchEvent(new CustomEvent('terminal:focus', { detail: { sessionId, tabId } }));
@@ -387,6 +392,7 @@ export function TerminalRail({
     const fullLabel = section.workspaceSlug
       ? `${section.workspaceSlug} / ${section.projectLabel}`
       : section.projectLabel;
+    const taskProject = newTaskProject(section.worktreeGroups);
     if (dots) {
       return (
         <div key={section.key} className="flex flex-col items-center gap-1.5">
@@ -439,25 +445,33 @@ export function TerminalRail({
         contentClassName="flex flex-col gap-0.5 pb-1"
         actions={
           section.isProject && (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const cloned = cloneScopeForNewTerminal(section.worktreeGroups);
-                    if (cloned) openTerminalFromRail(cloned);
-                  }}
-                  aria-label={`New terminal in ${section.projectLabel}`}
-                  className={cn(
-                    'mt-1 shrink-0 rounded-sm p-0.5 text-muted-foreground hover:bg-muted-foreground/20 hover:text-foreground',
-                    canHover ? 'opacity-0 group-hover/section:opacity-100' : 'opacity-100',
-                  )}
-                >
-                  <RiAddLine className="size-3" />
-                </button>
-              </TooltipTrigger>
-              <TooltipContent side="left">New terminal in {section.projectLabel}</TooltipContent>
-            </Tooltip>
+            <>
+              {taskProject && (
+                <ProjectNewTaskButton
+                  project={taskProject}
+                  projectLabel={section.projectLabel}
+                  className={sectionActionClass}
+                  iconClassName="size-3"
+                  tooltipSide="left"
+                />
+              )}
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const cloned = cloneScopeForNewTerminal(section.worktreeGroups);
+                      if (cloned) openTerminalFromRail(cloned);
+                    }}
+                    aria-label={`New terminal in ${section.projectLabel}`}
+                    className={sectionActionClass}
+                  >
+                    <RiAddLine className="size-3" />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="left">New terminal in {section.projectLabel}</TooltipContent>
+              </Tooltip>
+            </>
           )
         }
       >

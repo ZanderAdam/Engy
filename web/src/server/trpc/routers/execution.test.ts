@@ -1060,6 +1060,32 @@ describe('execution router', () => {
       expect(updatedTask!.subStatus).toBe('implementing');
     });
 
+    it('[FR-TASK-360] should not auto-start an ai task created with a status other than todo', async () => {
+      const { ws, proj } = await seedProject(caller);
+      getDb()
+        .update(workspaces)
+        .set({ autoStart: true, maxConcurrency: 2 })
+        .where(eq(workspaces.id, ws.id))
+        .run();
+      createMockDaemon(ctx);
+
+      const started = await caller.task.create({
+        projectId: proj.id,
+        title: 'Started by hand',
+        type: 'ai',
+        status: 'in_progress',
+      });
+      const queued = await caller.task.create({ projectId: proj.id, title: 'Queued', type: 'ai' });
+
+      const db = getDb();
+      await vi.waitFor(() => {
+        expect(db.select().from(agentSessions).all()).toHaveLength(1);
+      });
+      const sessions = db.select().from(agentSessions).all();
+      expect(sessions.map((s) => s.taskId)).toEqual([queued.id]);
+      expect(started.status).toBe('in_progress');
+    });
+
     it('[FR-EXECUTION-200] should start implementation when needsPlan=true but plan file exists on disk', async () => {
       const { ws, proj } = await seedProject(caller);
       getDb()

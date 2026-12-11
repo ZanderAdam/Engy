@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { cloneScopeForNewTerminal } from './new-terminal-scope';
+import { cloneScopeForNewTerminal, newTaskProject } from './new-terminal-scope';
 import { groupTabsByWorktree } from '../worktree-grouping';
 import { railSections } from '../rail-order';
 import type { TerminalTab, TerminalScope } from '../types';
@@ -90,6 +90,28 @@ describe('command center', () => {
       ]);
 
       expect(cloneScopeForNewTerminal(groups)).toBeNull();
+    });
+  });
+
+  describe('newTaskProject', () => {
+    it("[FR-TERMINAL-2290] targets the project group's own workspace and project", () => {
+      const groups = groupTabsByWorktree([tab('a', { workspaceSlug: 'other', projectSlug: 'beta' })]);
+
+      expect(newTaskProject(groups)).toEqual({ workspaceSlug: 'other', projectSlug: 'beta' });
+    });
+
+    it('[FR-TERMINAL-2290] needs no projectId on the tab, as sessions rebuilt from the server list have none', () => {
+      const groups = groupTabsByWorktree([tab('a', { projectId: undefined })]);
+
+      expect(newTaskProject(groups)).toEqual({ workspaceSlug: 'ws', projectSlug: 'alpha' });
+    });
+
+    it('[FR-TERMINAL-2290] has no project for a non-project group', () => {
+      const groups = groupTabsByWorktree([
+        tab('w', { scopeType: 'workspace', projectSlug: undefined }),
+      ]);
+
+      expect(newTaskProject(groups)).toBeNull();
     });
   });
 });

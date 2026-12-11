@@ -211,6 +211,7 @@ const createTaskInput = {
   taskGroupId: z.number().optional().describe('Task group ID'),
   title: taskTitleSchema.describe('Task title'),
   description: z.string().optional().describe('Task description'),
+  status: taskStatusSchema.optional().describe('Initial status (default todo)'),
   type: z.enum(['ai', 'human']).default('human').describe('Task type'),
   importance: z
     .enum(['important', 'not_important'])

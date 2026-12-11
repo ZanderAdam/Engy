@@ -54,6 +54,8 @@ import { RiAddLine, RiCloseLine, RiDeleteBinLine, RiQuestionLine } from '@remixi
 import { toast } from 'sonner';
 import { useExecutionStatus } from '@/hooks/use-execution-status';
 import { useTaskHasPlan } from '@/hooks/use-task-has-plan';
+import { useStartTask } from '@/hooks/use-start-task';
+import { taskLabel, taskPlanSlug } from '@/lib/plan-naming';
 import { tasksThatWouldCreateCycle } from '@/lib/task-dependency-graph';
 import { ExecutionTab } from './execution-tab';
 import { TaskSessionsTab } from './task-sessions-tab';
@@ -110,6 +112,8 @@ function useTaskProjectContext(projectId?: number) {
         workspaceId: undefined as number | undefined,
         workspaceSlug: undefined as string | undefined,
         projectSlug: undefined as string | undefined,
+        projectName: undefined as string | undefined,
+        workspaceName: undefined as string | undefined,
       };
     }
     const workspace = workspaces.find((w) => w.id === project.workspaceId);
@@ -122,17 +126,28 @@ function useTaskProjectContext(projectId?: number) {
       workspaceId: project.workspaceId,
       workspaceSlug: workspace?.slug,
       projectSlug: project.slug,
+      projectName: project.name,
+      workspaceName: workspace?.name,
     };
   }, [project, workspaces]);
 }
 
 // ── Create ───────────────────────────────────────────────────────────
 
+function createAndStartHint(disabled: boolean, needsPlan: boolean): string {
+  if (disabled) return 'Needs a project with a directory and a workspace repo';
+  if (needsPlan) return 'Create the task and plan it in a new terminal';
+  return 'Create the task and implement it in a new terminal';
+}
+
 function CreateTask({ open, onOpenChange, projectId, specId, onCreated }: CreateProps) {
   const titleRef = useRef<HTMLInputElement>(null);
   const [hasTitle, setHasTitle] = useState(false);
   const descriptionRef = useRef('');
-  const { mentionDirs } = useTaskProjectContext(projectId);
+  const { mentionDirs, workspaceSlug, projectSlug, projectName, workspaceName } =
+    useTaskProjectContext(projectId);
+  const taskStarter = useStartTask({ workspaceSlug, projectSlug });
+  const startDisabled = !workspaceSlug || !projectSlug || taskStarter.disabled;
   const [type, setType] = useState<'ai' | 'human'>('human');
   const [importance, setImportance] = useState<'important' | 'not_important'>('not_important');
   const [urgency, setUrgency] = useState<'urgent' | 'not_urgent'>('not_urgent');
@@ -159,11 +174,8 @@ function CreateTask({ open, onOpenChange, projectId, specId, onCreated }: Create
     },
   });
 
-  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const titleValue = titleRef.current?.value?.trim() ?? '';
-    if (!titleValue) return;
-    createTask.mutate({
+  function taskInput(titleValue: string) {
+    return {
       projectId,
       specId,
       title: titleValue,
@@ -175,7 +187,40 @@ function CreateTask({ open, onOpenChange, projectId, specId, onCreated }: Create
       blockedBy,
       milestoneRef: placement.milestoneRef ?? undefined,
       taskGroupId: placement.taskGroupId ?? undefined,
-    });
+    };
+  }
+
+  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const titleValue = titleRef.current?.value?.trim() ?? '';
+    if (!titleValue) return;
+    createTask.mutate(taskInput(titleValue));
+  }
+
+  async function handleCreateAndStart() {
+    const titleValue = titleRef.current?.value?.trim() ?? '';
+    if (!titleValue || !workspaceSlug) return;
+    let taskId: number;
+    try {
+      // in_progress keeps server auto-start from running the task a second time.
+      const task = await createTask.mutateAsync({
+        ...taskInput(titleValue),
+        status: 'in_progress',
+      });
+      taskId = task.id;
+    } catch (err) {
+      toast.error('Failed to create task', { description: (err as Error).message });
+      return;
+    }
+    const start = { taskId, taskSlug: taskPlanSlug(workspaceSlug, taskId), planFilePath: '' };
+    const started = needsPlan
+      ? taskStarter.startPlan(start)
+      : taskStarter.startImplement({ ...start, needsPlan: false });
+    if (!started) {
+      toast.error(`Created ${taskLabel(taskId)}, but its terminal could not start`, {
+        description: 'Start it from the task card.',
+      });
+    }
   }
 
   const availableTasks = useMemo(
@@ -197,7 +242,13 @@ function CreateTask({ open, onOpenChange, projectId, specId, onCreated }: Create
         <form onSubmit={handleSubmit}>
           <DialogHeader>
             <DialogTitle>New Task</DialogTitle>
-            <DialogDescription className="sr-only">Create a new task</DialogDescription>
+            {projectName ? (
+              <DialogDescription>
+                In {workspaceName} / {projectName}
+              </DialogDescription>
+            ) : (
+              <DialogDescription className="sr-only">Create a new task</DialogDescription>
+            )}
           </DialogHeader>
 
           <div className="flex flex-col gap-3 py-4">
@@ -258,6 +309,17 @@ function CreateTask({ open, onOpenChange, projectId, specId, onCreated }: Create
           </div>
 
           <DialogFooter>
+            {projectId !== undefined && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={!hasTitle || createTask.isPending || startDisabled}
+                title={createAndStartHint(startDisabled, needsPlan)}
+                onClick={handleCreateAndStart}
+              >
+                Create and start
+              </Button>
+            )}
             <Button type="submit" disabled={!hasTitle || createTask.isPending}>
               {createTask.isPending ? 'Creating...' : 'Create'}
             </Button>

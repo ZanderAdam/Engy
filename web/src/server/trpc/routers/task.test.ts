@@ -42,6 +42,11 @@ describe('task router', () => {
       expect(task.blockedBy).toEqual([]);
     });
 
+    it('[FR-TASK-360] should create a task with a given initial status', async () => {
+      const task = await caller.task.create({ projectId, title: 'Started', status: 'in_progress' });
+      expect(task.status).toBe('in_progress');
+    });
+
     it('should create a task with needsPlan false', async () => {
       const task = await caller.task.create({
         projectId,

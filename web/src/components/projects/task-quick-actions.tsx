@@ -30,9 +30,8 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { trpc } from '@/lib/trpc';
-import { resolveAgentSkills } from '@/lib/agent-types';
-import { planOutputTarget, taskLabel } from '@/lib/plan-naming';
-import { useQuickAction } from '@/hooks/use-quick-action';
+import { taskLabel } from '@/lib/plan-naming';
+import { useStartTask } from '@/hooks/use-start-task';
 import { useExecutionStatus } from '@/hooks/use-execution-status';
 import { useTaskHasPlan } from '@/hooks/use-task-has-plan';
 import { useTabId } from '@/components/tabs/tab-context';
@@ -54,15 +53,18 @@ export function TaskQuickActions({
   needsPlan = true,
   projectSlug: projectSlugProp,
 }: TaskQuickActionsProps) {
-  const { disabled, launch, projectSlug: hookProjectSlug, workspace, project } = useQuickAction();
+  const {
+    disabled,
+    launch,
+    projectSlug: hookProjectSlug,
+    workspace,
+    startPlan,
+    startImplement,
+  } = useStartTask();
   const projectSlug = projectSlugProp ?? hookProjectSlug;
   const tabId = useTabId();
 
-  // Quick actions launch claude (see useQuickAction), so claude's skills apply.
-  const { planSkill, implementSkill } = resolveAgentSkills(workspace ?? {}, 'claude');
-
   const { taskSlug, hasPlan, planFilePath } = useTaskHasPlan(taskId, projectId);
-  const projectDir = project?.projectDir;
 
   const [promptOpen, setPromptOpen] = useState(false);
   const [promptText, setPromptText] = useState('');
@@ -85,36 +87,14 @@ export function TaskQuickActions({
     }
   }
 
-  // Planning always runs on host — read-only analysis, no need for container sandbox
   function handlePlan(replan = false) {
-    if (!projectDir || !projectSlug || !taskSlug) return;
-    const target = planOutputTarget(projectDir, taskSlug, planFilePath || null);
-    const prompt = replan
-      ? `Use ${planSkill} to replan ${taskSlug}, existing plan at ${target}. Replan based on the updated task description.`
-      : `Use ${planSkill} to plan ${taskSlug}, output plan to ${target}`;
-    launch({
-      prompt,
-      scopeLabel: `${replan ? 'replan' : 'plan'}: ${taskLabel(taskId)}`,
-      containerMode: 'host',
-      taskId,
-    });
+    if (!projectSlug) return;
+    startPlan({ taskId, taskSlug, planFilePath }, replan);
   }
 
   function handleImplement() {
-    if (disabled || !projectDir || !projectSlug || !taskSlug) return;
-    const useContainer = workspace?.containerEnabled ?? false;
-    const prompt =
-      needsPlan && planFilePath
-        ? `Use ${implementSkill} for ${taskSlug}, plan at ${projectDir}/${planFilePath}`
-        : `Use ${implementSkill} for ${taskSlug}`;
-    launch({
-      prompt,
-      scopeLabel: `impl: ${taskLabel(taskId)}`,
-      containerMode: useContainer ? 'container' : undefined,
-      taskId,
-      implementing: true,
-    });
-    maybePromote();
+    if (!projectSlug) return;
+    if (startImplement({ taskId, taskSlug, planFilePath, needsPlan })) maybePromote();
   }
 
   function handleToggleNeedsPlan() {

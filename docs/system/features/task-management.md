@@ -39,7 +39,7 @@ The MCP `updateTask` tool accepts an optional `memories[]` array; each entry is 
 
 ## AI task auto-start
 
-When `task.create` is called with `type:'ai'` and `status:'todo'` and neither `taskGroupId` nor `milestoneRef` is set, `triggerAutoStart` is called fire-and-forget after the transaction commits. The same trigger fires on `task.update` when `type` changes from a non-`ai` value to `ai` under the same conditions. The execution mechanics live in the execution-engine area; task management only initiates the trigger.
+When `task.create` is called with `type:'ai'`, a `todo` status (the default; a caller that starts the task itself passes `in_progress`) and neither `taskGroupId` nor `milestoneRef` is set, `triggerAutoStart` is called fire-and-forget after the transaction commits. The same trigger fires on `task.update` when `type` changes from a non-`ai` value to `ai` under the same conditions. The execution mechanics live in the execution-engine area; task management only initiates the trigger.
 
 ## Eisenhower fields
 
@@ -81,6 +81,8 @@ When `task.create` is called with `type:'ai'` and `status:'todo'` and neither `t
 | FR-TASK-330 | WHEN a client asks for a task's sessions (`task.listSessions` / MCP `listTaskSessions`), the system SHALL return, newest first, every linked or spawned-for terminal from any worktree with its state (`live`, `parked` or `ended`), and every background execution of the task or linked to it. |
 | FR-TASK-340 | WHILE a task has sessions, the task dialog SHALL show a Sessions tab. WHEN the user picks Open on a live or parked terminal, the browser SHALL focus it, or switch to its project and worktree first; WHEN the user picks Resume on an ended Claude terminal, the browser SHALL open `claude --resume <conversation id>` in its original directory and container mode, bound to the task. Ended Codex terminals and executions SHALL show no action. |
 | FR-TASK-350 | The task card SHALL give every icon-only control (drag handle, done checkbox, copy id, plan or implement action, more-actions menu, type toggle, status menu, terminal button) an accessible name that says what it does, and SHALL show that name as a tooltip on hover. |
+| FR-TASK-360 | WHEN `task.create` or the MCP `createTask` tool is called with a `status`, the system SHALL store that status instead of the `todo` default; a task created with any status other than `todo` SHALL NOT trigger AI task auto-start. |
+| FR-TASK-370 | WHEN the user picks "Create and start" in the New Task dialog, the browser SHALL create the task with status `in_progress` and SHALL open one claude terminal bound to it, which runs the plan skill on the host when the task needs a plan, or else the implement skill (in the container when the workspace enables containers), with the same prompt as the task card's plan or implement action. WHILE the dialog's project is still loading or has no project directory or workspace repo, "Create and start" SHALL be disabled; a dialog opened without a project SHALL NOT show it. The New Task dialog SHALL name the workspace and project it creates the task in, by their display names. |
 
 ## Sources
 

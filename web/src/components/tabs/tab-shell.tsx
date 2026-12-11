@@ -48,6 +48,7 @@ import {
   type TabsState,
 } from './tab-state';
 import { ProjectActivityBadge } from '@/components/projects/project-activity-badge';
+import { NewTaskDialogHost } from '@/components/projects/new-task-dialog-host';
 
 const PERSIST_DEBOUNCE_MS = 200;
 
@@ -362,6 +363,7 @@ function TabPanel({ tab, isActive, onPushVirtual, onReplaceVirtual, onOpenNewTab
     >
       <TabContext.Provider value={ctxValue}>
         <TabContent virtualPath={tab.virtualPath} />
+        <NewTaskDialogHost />
       </TabContext.Provider>
     </div>
   );

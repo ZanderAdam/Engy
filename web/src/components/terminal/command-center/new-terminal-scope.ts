@@ -26,3 +26,14 @@ export function cloneScopeForNewTerminal(
     taskId: undefined,
   };
 }
+
+export interface ProjectRef {
+  workspaceSlug: string;
+  projectSlug: string;
+}
+
+export function newTaskProject(worktreeGroups: TerminalWorktreeGroup[]): ProjectRef | null {
+  const scope = cloneScopeForNewTerminal(worktreeGroups);
+  if (!scope?.projectSlug) return null;
+  return { workspaceSlug: scope.workspaceSlug, projectSlug: scope.projectSlug };
+}

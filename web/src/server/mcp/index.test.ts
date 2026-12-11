@@ -194,6 +194,13 @@ describe('MCP Server', () => {
         expect(row?.title).toBe('Padded');
       });
 
+      it('[FR-TASK-360] should store a given initial status', async () => {
+        const call = callTool(getMcpServer(), 'createTask');
+        const { data } = await call({ title: 'Already going', projectId, status: 'in_progress' });
+        const row = getDb().select().from(tasks).where(eq(tasks.id, data.id)).get();
+        expect(row?.status).toBe('in_progress');
+      });
+
       it('should return only the id', async () => {
         const mcp = getMcpServer();
         const call = callTool(mcp, 'createTask');

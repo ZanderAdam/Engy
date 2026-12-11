@@ -14,11 +14,18 @@ import { projectGroupKey, normalizeWtParam } from '@/components/terminal/group-k
 import { useProjectWorktreeMap } from '@/hooks/use-project-worktree-map';
 import type { ContainerMode, TerminalScope } from '@/components/terminal/types';
 
-export function useQuickAction(projectSlugOverride?: string) {
+export interface QuickActionTarget {
+  workspaceSlug?: string;
+  projectSlug?: string;
+}
+
+export function useQuickAction(target: QuickActionTarget = {}) {
   const params = useVirtualParams<{ workspace: string; project: string }>();
   const searchParams = useVirtualSearchParams();
-  const workspaceSlug = params.workspace ?? '';
-  const projectSlug = projectSlugOverride ?? params.project ?? '';
+  const workspaceSlug = target.workspaceSlug ?? params.workspace ?? '';
+  const projectSlug = target.projectSlug ?? params.project ?? '';
+  const targetsOtherProject =
+    workspaceSlug !== params.workspace || (!!params.project && projectSlug !== params.project);
 
   const { data: workspace } = trpc.workspace.get.useQuery(
     { slug: workspaceSlug },
@@ -30,12 +37,14 @@ export function useQuickAction(projectSlugOverride?: string) {
   );
 
   // Combined mode runs quick actions on the default branch (worktrees are a
-  // terminal-only dimension), so `?wt` is ignored for cwd and groupKey.
+  // terminal-only dimension), so `?wt` is ignored for cwd and groupKey. `?wt`
+  // names a worktree of the route's project, so another project ignores it too.
   const combined = workspace?.combinedWorktrees ?? false;
-  const worktreeBranch = combined ? undefined : normalizeWtParam(searchParams.get('wt'));
+  const worktreeBranch =
+    combined || targetsOtherProject ? undefined : normalizeWtParam(searchParams.get('wt'));
 
   const { repoMap: worktreeRepoMap } = useProjectWorktreeMap({
-    projectId: project?.id,
+    projectId: worktreeBranch ? project?.id : undefined,
     combined,
   });
 
