@@ -81,6 +81,8 @@ A persistent, multiplexed terminal lives in a side rail so you can keep Claude C
 
 Use Engy from your phone. The Kanban and Eisenhower views collapse into accordion lanes, diffs use a compact viewer, and the terminal exposes on-screen buttons for keys your soft keyboard hides — Tab, Esc, Ctrl, arrows, and a Mode button for Shift+Tab.
 
+To install Engy as an app, open it in Chrome and pick **Install app** from the menu. Chrome offers this only over HTTPS or on `localhost`, so a plain `http://<tailscale-ip>:<port>` URL gets a home-screen shortcut instead. Use `tailscale serve` to get an HTTPS URL (see [Recommended: Tailscale](#recommended-tailscale)).
+
 ### DevContainers & Remote Agents
 
 Engy ships a pre-configured DevContainer setup. Enable it from Workspace settings and the daemon generates the config (`devcontainer.json`, `Dockerfile`, and a firewall init script that locks outbound traffic to an allowlist) in `{ENGY_DIR}/.devcontainers/`, outside the container's mounts, so an agent in the container cannot change what runs on the host. Engy rewrites it on every start. Agents can also run in remote [Coder](https://coder.com) cloud workspaces. Build progress streams as terminal output.
@@ -234,7 +236,24 @@ This bites hardest **behind a reverse proxy** (`tailscale serve`, Caddy, cloudfl
 
 ### Recommended: Tailscale
 
-Bind to your Tailscale interface/IP (`ENGY_BIND_HOST=100.x.y.z`). Traffic is WireGuard-encrypted and reachable only from your tailnet — and when your phone and machine are on the same LAN, Tailscale connects them directly at LAN speed. This is the simplest safe way to reach Engy from another device.
+Keep Engy on loopback and put `tailscale serve` in front of it. You get an HTTPS URL with a real certificate that only your tailnet can reach. Traffic is WireGuard-encrypted, and when your phone and machine are on the same LAN, Tailscale connects them directly at LAN speed. HTTPS also lets Chrome install Engy as an app and lets the microphone work.
+
+```bash
+tailscale serve --bg 3000   # serves https://<machine>.<tailnet>.ts.net
+```
+
+```bash
+# .env
+ENGY_ALLOWED_ORIGINS=https://<machine>.<tailnet>.ts.net
+```
+
+- **First run.** If Serve is off for your tailnet, the command prints a link to turn it on. Accept HTTPS certificates when it asks.
+- **Enroll each device** with `https://<machine>.<tailnet>.ts.net/?token=<token>`.
+- **Keep token mode on.** The bind is loopback, but every tailnet peer is remote (see the warning above).
+- **Tailnet only.** Do not use `tailscale funnel`: it puts Engy on the public internet. The certificate puts the machine's ts.net name in public certificate logs, but only your tailnet can connect.
+- **Stop it** with `tailscale serve --https=443 off`.
+
+Binding straight to your Tailscale IP (`ENGY_BIND_HOST=100.x.y.z`) also works, but it is plain HTTP, so you cannot install the app or use the microphone.
 
 Raw LAN / `0.0.0.0` is **plaintext HTTP** — keystrokes and terminal output are sniffable on the segment. If you must use it, terminate **TLS** in front (a reverse proxy, or a local CA such as `mkcert`) and set `ENGY_ALLOWED_ORIGINS` to your access URL.
 
@@ -289,7 +308,7 @@ If a surface reports **"Path is outside allowed workspace roots"**, the fix is t
 
 ### Keeping it secure
 
-- Keep token mode on. To reach Engy from other devices, bind to your Tailscale IP.
+- Keep token mode on. To reach Engy from other devices, use `tailscale serve`.
 - Never use `ENGY_AUTH_MODE=none` behind a reverse proxy or on a shared machine.
 - Keep `{ENGY_DIR}` private. If the token leaks, delete `auth-token` (or change `ENGY_AUTH_TOKEN` if you set it), restart, and enroll each browser again.
 - Run agents in a devcontainer when you want bypass modes. Engy refuses them on the host.

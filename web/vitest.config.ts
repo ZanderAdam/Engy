@@ -30,6 +30,7 @@ export default defineConfig({
       'src/components/**/*.test.ts',
       'src/contexts/**/*.test.ts',
       'src/hooks/**/*.test.ts',
+      'src/*.test.ts',
     ],
     coverage: {
       provider: 'v8',
