@@ -10,7 +10,8 @@ const devOrigins = [
   process.env.ENGY_BIND_HOST ?? '',
 ]
   .map((origin) => origin.trim())
-  .filter((origin) => origin && !WILDCARD_BINDS.includes(origin));
+  .filter((origin) => origin && !WILDCARD_BINDS.includes(origin))
+  .map((origin) => (URL.canParse(origin) ? new URL(origin).hostname : origin));
 
 const nextConfig: NextConfig = {
   serverExternalPackages: ['better-sqlite3', '@tobilu/qmd', 'node-llama-cpp', 'sherpa-onnx-node'],
