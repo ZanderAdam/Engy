@@ -12,6 +12,7 @@ import { SessionManager } from './session-manager.js';
 import { createTerminalActivityParser, type TerminalActivityParser } from './activity-parse.js';
 import { createActivityTracker } from './activity-tracker.js';
 import type { PersistentSession } from './types.js';
+import { SGR_MOUSE_ON, trackSgrMouse } from './sgr-mouse.js';
 
 const { Terminal: HeadlessTerminal } = headless;
 
@@ -280,6 +281,7 @@ export class TerminalManager {
       state: 'active',
       screen,
       serializeAddon,
+      isSgrMouseOn: trackSgrMouse(screen),
       lastActivity: Date.now(),
     };
     this.sessions.set(sessionId, session);
@@ -450,9 +452,10 @@ export class TerminalManager {
         );
         return;
       }
-      const snapshot = session.serializeAddon.serialize({
+      const screenState = session.serializeAddon.serialize({
         scrollback: SNAPSHOT_SCROLLBACK_LINES,
       });
+      const snapshot = session.isSgrMouseOn() ? screenState + SGR_MOUSE_ON : screenState;
       console.log(
         `[terminal] handleReconnect: session ${sessionId} snapshot ${snapshot.length} chars`,
       );

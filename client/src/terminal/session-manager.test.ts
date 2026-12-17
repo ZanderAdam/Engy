@@ -23,6 +23,7 @@ function makeSession(id: string): PersistentSession {
     state: 'active',
     screen: { dispose: vi.fn() } as unknown as Terminal,
     serializeAddon: { serialize: vi.fn(() => '') } as unknown as SerializeAddon,
+    isSgrMouseOn: () => false,
     lastActivity: Date.now(),
     ptyProcess: mockPtyProcess as unknown as IPty,
     workingDir: '/tmp',

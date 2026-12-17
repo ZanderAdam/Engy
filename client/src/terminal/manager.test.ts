@@ -40,6 +40,7 @@ function makeStubSession(id: string) {
     state: 'active' as const,
     screen: { dispose: vi.fn() } as unknown as Terminal,
     serializeAddon: { serialize: vi.fn(() => '') } as unknown as SerializeAddon,
+    isSgrMouseOn: () => false,
     lastActivity: Date.now(),
     ptyProcess: mockPtyProcess as unknown as IPty,
     workingDir: '/tmp',
@@ -411,6 +412,28 @@ describe('TerminalManager', () => {
     expect(replayMsg.sessionId).toBe('abc');
     expect(replayMsg.snapshot).toContain('line1');
     expect(replayMsg.snapshot).toContain('line2');
+  });
+
+  it('[FR-TERMINAL-455] restores SGR mouse encoding in the snapshot while the program has it on', async () => {
+    manager.spawn({ sessionId: 'abc', workingDir: '/tmp', cols: 80, rows: 24 });
+    onDataCallback?.('\x1b[?1049h\x1b[?1000h\x1b[?1006hcodex');
+    manager.suspend('abc');
+
+    const replayMsg = await reconnectSnapshot('abc');
+
+    expect(replayMsg.snapshot).toContain('\x1b[?1000h');
+    expect(replayMsg.snapshot.endsWith('\x1b[?1006h')).toBe(true);
+  });
+
+  it('[FR-TERMINAL-455] leaves SGR mouse encoding out of the snapshot once the program turns it off', async () => {
+    manager.spawn({ sessionId: 'abc', workingDir: '/tmp', cols: 80, rows: 24 });
+    onDataCallback?.('\x1b[?1000h\x1b[?1006h');
+    onDataCallback?.('\x1b[?1006l\x1b[?1000l');
+    manager.suspend('abc');
+
+    const replayMsg = await reconnectSnapshot('abc');
+
+    expect(replayMsg.snapshot).not.toContain('\x1b[?1006h');
   });
 
   it('[FR-TERMINAL-450] keeps scrollback in snapshots for command sessions', async () => {

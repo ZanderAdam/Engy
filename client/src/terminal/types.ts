@@ -12,6 +12,7 @@ export interface PersistentSession {
   state: SessionState;
   screen: Terminal;
   serializeAddon: SerializeAddon;
+  isSgrMouseOn: () => boolean;
   lastActivity: number;
   suspendedAt?: number;
 }
