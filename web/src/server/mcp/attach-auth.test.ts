@@ -18,7 +18,7 @@ const initializeBody = JSON.stringify({
   },
 });
 
-describe('MCP endpoint auth', () => {
+describe('MCP endpoint', () => {
   let ctx: TestContext;
   let server: Server;
   let port: number;
@@ -95,5 +95,42 @@ describe('MCP endpoint auth', () => {
 
   it('[FR-WS-300] should reject a request with no token', async () => {
     expect(await post('/mcp/sess-a')).toBe(401);
+  });
+
+  describe('session routing', () => {
+    function send(method: string, sessionId: string, body?: string): Promise<Response> {
+      return fetch(`http://127.0.0.1:${port}/mcp`, {
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream',
+          'x-engy-token': MASTER,
+          'mcp-session-id': sessionId,
+        },
+        body,
+      });
+    }
+
+    const toolCallBody = JSON.stringify({
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/call',
+      params: { name: 'listWorkspaces', arguments: {} },
+    });
+
+    it('[FR-MCP-045] should answer a POST for an unknown session with 404 so the client starts a new one', async () => {
+      const res = await send('POST', 'evicted-session', toolCallBody);
+
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ error: 'Session not found' });
+    });
+
+    it('[FR-MCP-040] should answer a GET or DELETE for an unknown session with 404', async () => {
+      for (const method of ['GET', 'DELETE']) {
+        const res = await send(method, 'evicted-session');
+        expect(res.status).toBe(404);
+        expect(await res.json()).toEqual({ error: 'Session not found' });
+      }
+    });
   });
 });

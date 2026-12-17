@@ -510,13 +510,17 @@ export function attachMCP(server: HttpServer): void {
     const sessionId = req.headers['mcp-session-id'] as string | undefined;
 
     if (req.method === 'POST') {
-      const transport = sessionId ? activeSessions.get(sessionId) : undefined;
-      if (transport) {
-        if (sessionId) touchSession(sessionId);
-        transport.handleRequest(req, res);
-      } else {
+      if (!sessionId) {
         handleNewSession(req, res, callerTerminalSessionId);
+        return;
       }
+      const transport = activeSessions.get(sessionId);
+      if (!transport) {
+        rejectUnknownSession(res);
+        return;
+      }
+      touchSession(sessionId);
+      transport.handleRequest(req, res);
     } else if (req.method === 'GET' || req.method === 'DELETE') {
       if (!sessionId) {
         res.writeHead(400).end(JSON.stringify({ error: 'Missing mcp-session-id header' }));
@@ -524,7 +528,7 @@ export function attachMCP(server: HttpServer): void {
       }
       const transport = activeSessions.get(sessionId);
       if (!transport) {
-        res.writeHead(404).end(JSON.stringify({ error: 'Session not found' }));
+        rejectUnknownSession(res);
         return;
       }
       if (req.method === 'DELETE') {
@@ -540,6 +544,12 @@ export function attachMCP(server: HttpServer): void {
       res.writeHead(405).end('Method Not Allowed');
     }
   });
+}
+
+// MCP spec: 404 tells the client to start a new session. The SDK's 400 for an
+// uninitialized transport leaves Codex's call pending until its tool timeout.
+function rejectUnknownSession(res: ServerResponse): void {
+  res.writeHead(404).end(JSON.stringify({ error: 'Session not found' }));
 }
 
 // ── Idle Session Reaper ─────────────────────────────────────────────
