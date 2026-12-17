@@ -101,7 +101,7 @@ describe('terminal-session-store', () => {
       expect(numbered()).toEqual(['main1', 'main2', 'wt1']);
     });
 
-    it('[FR-TERMINAL-900] should follow the project-grouped order in Command Center mode', () => {
+    it('[FR-TERMINAL-900] should follow the project-grouped order in the Command Center dock', () => {
       publishTerminalSessions(
         VISIBLE,
         snapshot(

@@ -28,7 +28,7 @@ import { formatRelativeTime } from '@/lib/relative-time';
 import { trpc } from '@/lib/trpc';
 import { cn } from '@/lib/utils';
 import { CloseTerminalDialog } from './close-terminal-dialog';
-import { COMMAND_CENTER_GROUP_KEY } from './command-center/use-command-center-mode';
+import { COMMAND_CENTER_GROUP_KEY } from './group-key';
 import { sessionToTab, type SessionListItem } from './session-to-tab';
 import {
   buildBoardRows,

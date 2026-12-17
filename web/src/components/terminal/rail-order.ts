@@ -11,15 +11,13 @@ export interface TerminalRailSection {
 }
 
 /**
- * The sections the terminal rail renders. Command Center mode lists terminals
- * from every project, so it groups by project → worktree; the per-project rail
- * has one section grouped by worktree.
+ * The Command Center lists terminals from every project, so it groups by
+ * project → worktree; a project dock has one section grouped by worktree.
  */
 export function railSections(
   tabs: TerminalTab[],
   commandCenter: boolean,
   byWorktree: boolean,
-  singleSectionKey = '__all__',
 ): TerminalRailSection[] {
   if (commandCenter) {
     return groupTabsByProject(tabs, byWorktree).map((pg) => ({
@@ -32,7 +30,7 @@ export function railSections(
   }
   return [
     {
-      key: singleSectionKey,
+      key: '__all__',
       projectLabel: undefined,
       isProject: false,
       workspaceSlug: undefined,
@@ -49,9 +47,8 @@ export function parkedRailSections(
   tabs: TerminalTab[],
   commandCenter: boolean,
   byWorktree: boolean,
-  singleSectionKey?: string,
 ): TerminalRailSection[] {
-  return railSections(tabs, commandCenter, byWorktree, singleSectionKey).map((section) => ({
+  return railSections(tabs, commandCenter, byWorktree).map((section) => ({
     ...section,
     key: `parked:${section.key}`,
   }));

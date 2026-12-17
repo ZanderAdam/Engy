@@ -8,7 +8,6 @@ import {
   RiCloseLine,
   RiFolderLine,
   RiGitBranchLine,
-  RiLayoutGridLine,
   RiListUnordered,
   RiPauseLine,
   RiTerminalLine,
@@ -31,29 +30,19 @@ import { TerminalSessionLabel } from './terminal-session-label';
 import { resolveTerminalName, resolveTerminalStatus } from './terminal-label';
 import { TerminalNewMenuContent } from './terminal-new-menu';
 import {
-  useCommandCenterMode,
-  setCommandCenterMode,
-  COMMAND_CENTER_GROUP_KEY,
-} from './command-center/use-command-center-mode';
-import { cloneScopeForNewTerminal, newTaskProject } from './command-center/new-terminal-scope';
-import { ProjectNewTaskButton } from './project-new-task-button';
-import {
   getTerminalRailBoxStyle,
   type TerminalDropdownGroup,
   type TerminalScope,
   type TerminalRailGroup,
   type TerminalTab,
 } from './types';
-import type { TerminalWorktreeGroup } from './worktree-grouping';
+import { groupTabsByWorktree, type TerminalWorktreeGroup } from './worktree-grouping';
 import {
   orchestratorFirst,
-  parkedRailSections,
   railGroupViewKey,
   railItems,
-  railSections,
   splitParkedTabs,
   type TerminalRailGroupItem,
-  type TerminalRailSection,
 } from './rail-order';
 import {
   planGroupHeaderDrop,
@@ -131,10 +120,7 @@ export function TerminalRail({
 }: TerminalRailProps) {
   const scope = useTerminalScope();
   const tabId = useTabId();
-  const commandCenter = useCommandCenterMode();
-  const { tabs, activeId } = useTerminalSessions(
-    terminalRailKey(tabId, commandCenter ? COMMAND_CENTER_GROUP_KEY : scope.groupKey),
-  );
+  const { tabs, activeId } = useTerminalSessions(terminalRailKey(tabId, scope.groupKey));
   const [listExpanded, setListExpanded] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [closingTab, setClosingTab] = useState<TerminalTab | null>(null);
@@ -146,10 +132,6 @@ export function TerminalRail({
   const byWorktree = useWorktreeGrouping();
   const collapsedGroups = useCollapsedRailGroups();
   const canHover = useCanHover();
-  const sectionActionClass = cn(
-    'mt-1 shrink-0 rounded-sm p-0.5 text-muted-foreground hover:bg-muted-foreground/20 hover:text-foreground',
-    canHover ? 'opacity-0 group-hover/section:opacity-100' : 'opacity-100',
-  );
 
   function focusSession(sessionId: string) {
     window.dispatchEvent(new CustomEvent('terminal:focus', { detail: { sessionId, tabId } }));
@@ -186,8 +168,8 @@ export function TerminalRail({
     'flex size-7 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground';
 
   const { liveTabs, parkedTabs } = splitParkedTabs(tabs);
-  const sections = railSections(liveTabs, commandCenter, byWorktree, scope.groupKey);
-  const parkedSections = parkedRailSections(parkedTabs, commandCenter, byWorktree, scope.groupKey);
+  const worktreeGroups = groupTabsByWorktree(liveTabs, byWorktree);
+  const parkedWorktreeGroups = groupTabsByWorktree(parkedTabs, byWorktree);
 
   function setRailGroup(sessionIds: string[], group: TerminalRailGroup | null) {
     window.dispatchEvent(
@@ -389,101 +371,17 @@ export function TerminalRail({
     );
   }
 
-  function renderSection(section: TerminalRailSection, dots: boolean, parked = false) {
-    const showWorktreeHeaders = section.worktreeGroups.length > 1;
-    const worktreeGroups = orchestratorFirst(section.worktreeGroups).map((g) =>
-      renderWorktreeGroup(g, section.key, showWorktreeHeaders, dots),
+  function renderWorktreeGroups(
+    groups: TerminalWorktreeGroup[],
+    sectionKey: string,
+    dots: boolean,
+  ) {
+    const showWorktreeHeaders = groups.length > 1;
+    const rendered = orchestratorFirst(groups).map((g) =>
+      renderWorktreeGroup(g, sectionKey, showWorktreeHeaders, dots),
     );
-    const fullLabel = section.workspaceSlug
-      ? `${section.workspaceSlug} / ${section.projectLabel}`
-      : section.projectLabel;
-    const taskProject = newTaskProject(section.worktreeGroups);
-    if (dots) {
-      return (
-        <div key={section.key} className="flex flex-col items-center gap-1.5">
-          {section.projectLabel && (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span className="block max-w-8 truncate text-[9px] font-semibold uppercase text-muted-foreground">
-                  {section.projectLabel}
-                </span>
-              </TooltipTrigger>
-              <TooltipContent side="left" className="text-xs">
-                {fullLabel}
-              </TooltipContent>
-            </Tooltip>
-          )}
-          {worktreeGroups}
-        </div>
-      );
-    }
-    if (!section.projectLabel) {
-      return (
-        <div key={section.key} className="flex flex-col gap-0.5 pb-1">
-          {worktreeGroups}
-        </div>
-      );
-    }
-    return (
-      <CollapsibleRailGroup
-        key={section.key}
-        accessibleName={`project ${section.projectLabel}`}
-        tabs={section.worktreeGroups.flatMap((g) => g.tabs)}
-        open={!collapsedGroups.includes(section.key)}
-        onOpenChange={(open) => setRailGroupCollapsed(section.key, !open)}
-        label={
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <span className="flex min-w-0 items-baseline gap-1 truncate">
-                {section.workspaceSlug && (
-                  <span className="max-w-[45%] shrink-0 truncate font-normal text-muted-foreground">
-                    {section.workspaceSlug} /
-                  </span>
-                )}
-                <span className="truncate">{section.projectLabel}</span>
-              </span>
-            </TooltipTrigger>
-            <TooltipContent side="left">{fullLabel}</TooltipContent>
-          </Tooltip>
-        }
-        headerClassName="pt-1.5 pb-0.5 text-xs font-semibold text-foreground/80"
-        contentClassName="flex flex-col gap-0.5 pb-1"
-        actions={
-          section.isProject &&
-          !parked && (
-            <>
-              {taskProject && (
-                <ProjectNewTaskButton
-                  project={taskProject}
-                  projectLabel={section.projectLabel}
-                  className={sectionActionClass}
-                  iconClassName="size-3"
-                  tooltipSide="left"
-                />
-              )}
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const cloned = cloneScopeForNewTerminal(section.worktreeGroups);
-                      if (cloned) openTerminalFromRail(cloned);
-                    }}
-                    aria-label={`New terminal in ${section.projectLabel}`}
-                    className={sectionActionClass}
-                  >
-                    <RiAddLine className="size-3" />
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent side="left">New terminal in {section.projectLabel}</TooltipContent>
-              </Tooltip>
-            </>
-          )
-        }
-      >
-        {worktreeGroups}
-      </CollapsibleRailGroup>
-    );
+    if (dots) return <div className="flex flex-col items-center gap-1.5">{rendered}</div>;
+    return <div className="flex flex-col gap-0.5 pb-1">{rendered}</div>;
   }
 
   function renderExpandedRow(tab: TerminalTab) {
@@ -568,7 +466,7 @@ export function TerminalRail({
           headerClassName="gap-1.5 pt-1 pb-0.5 text-[11px] font-medium text-muted-foreground"
           contentClassName="ml-3 flex flex-col gap-0.5 border-l border-border/60 pl-1"
         >
-          {parkedSections.map((section) => renderSection(section, false, true))}
+          {renderWorktreeGroups(parkedWorktreeGroups, `parked:${scope.groupKey}`, false)}
         </CollapsibleRailGroup>
       </div>
     );
@@ -578,7 +476,7 @@ export function TerminalRail({
     if (parkedTabs.length === 0) return null;
     return (
       <div className="mt-auto flex flex-col items-center gap-1.5">
-        {parkedOpen && parkedSections.map((section) => renderSection(section, true, true))}
+        {parkedOpen && renderWorktreeGroups(parkedWorktreeGroups, `parked:${scope.groupKey}`, true)}
         <Tooltip>
           <TooltipTrigger asChild>
             <button
@@ -647,79 +545,26 @@ export function TerminalRail({
             </TooltipContent>
           </Tooltip>
 
-          <Tooltip>
-            <TooltipTrigger asChild>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                onClick={() => {
-                  const next = !commandCenter;
-                  setCommandCenterMode(next);
-                  if (next) setCollapsed(false);
-                }}
-                aria-label="Command Center — all terminals"
-                aria-pressed={commandCenter}
-                className={cn(ctrlButton, commandCenter && 'bg-muted text-foreground')}
+                aria-label="New terminal"
+                title="New terminal"
+                className={ctrlButton}
               >
-                <RiLayoutGridLine className="size-3.5" />
+                <RiAddLine className="size-3.5" />
               </button>
-            </TooltipTrigger>
-            <TooltipContent side="left">
-              {commandCenter ? 'Exit Command Center' : 'Command Center — all terminals'}
-            </TooltipContent>
-          </Tooltip>
-
-          {commandCenter ? (
-            // The generic "+" is scoped to the CURRENT project, which would
-            // silently bypass the Command Center's per-project creation —
-            // disable it and point at the project groups' own "+" instead.
-            <Tooltip>
-              <TooltipTrigger asChild>
-                {/* Disabled buttons swallow pointer events; the span keeps the
-                    tooltip hoverable. */}
-                <span className="inline-flex">
-                  <button
-                    type="button"
-                    disabled
-                    aria-label="New terminal (disabled in Command Center)"
-                    className={cn(
-                      ctrlButton,
-                      'opacity-40 hover:bg-transparent hover:text-muted-foreground',
-                    )}
-                  >
-                    <RiAddLine className="size-3.5" />
-                  </button>
-                </span>
-              </TooltipTrigger>
-              <TooltipContent side="left">
-                In Command Center, use a project group&apos;s + in the expanded list
-              </TooltipContent>
-            </Tooltip>
-          ) : (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  aria-label="New terminal"
-                  title="New terminal"
-                  className={ctrlButton}
-                >
-                  <RiAddLine className="size-3.5" />
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                side="left"
-                align="start"
-                className="max-h-[70vh] overflow-y-auto"
-              >
-                <TerminalNewMenuContent
-                  openTerminal={openTerminalFromRail}
-                  extraDropdownGroups={extraDropdownGroups}
-                  containerEnabled={containerEnabled}
-                  defaultScope={scope}
-                />
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
+            </DropdownMenuTrigger>
+            <DropdownMenuContent side="left" align="start" className="max-h-[70vh] overflow-y-auto">
+              <TerminalNewMenuContent
+                openTerminal={openTerminalFromRail}
+                extraDropdownGroups={extraDropdownGroups}
+                containerEnabled={containerEnabled}
+                defaultScope={scope}
+              />
+            </DropdownMenuContent>
+          </DropdownMenu>
 
           <Tooltip>
             <TooltipTrigger asChild>
@@ -751,19 +596,19 @@ export function TerminalRail({
         </div>
 
         {/* Sessions — colour-coded dots when narrow, labelled rows when
-            expanded. Grouped by worktree, and by project in Command Center mode. */}
+            expanded, grouped by worktree. */}
         {listExpanded ? (
           <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-1">
             {tabs.length === 0 ? (
               <p className="px-2 py-1.5 text-[11px] text-muted-foreground">No terminals</p>
             ) : (
-              sections.map((section) => renderSection(section, false))
+              renderWorktreeGroups(worktreeGroups, scope.groupKey, false)
             )}
             {renderParkedList()}
           </div>
         ) : (
           <>
-            {sections.map((section) => renderSection(section, true))}
+            {renderWorktreeGroups(worktreeGroups, scope.groupKey, true)}
             {renderParkedDots()}
           </>
         )}

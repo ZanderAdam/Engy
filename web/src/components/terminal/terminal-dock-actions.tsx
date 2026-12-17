@@ -31,7 +31,6 @@ import { TerminalNewMenuContent } from './terminal-new-menu';
 import { TerminalWorkerButton } from './terminal-worker-button';
 import { TerminalOrchestratorButton } from './terminal-orchestrator-button';
 import { groupTabsByWorktree, type TerminalWorktreeGroup } from './worktree-grouping';
-import { useCommandCenterMode } from './command-center/use-command-center-mode';
 import { cloneScopeForNewTerminal, newTaskProject } from './command-center/new-terminal-scope';
 import { ProjectNewTaskButton } from './project-new-task-button';
 import { useIsMobile } from '@/hooks/use-mobile';
@@ -68,8 +67,7 @@ export function TerminalDockActions({ activePanel, panels }: IDockviewHeaderActi
     };
   }, [panels]);
 
-  const boardDock = !!global && !defaultScope;
-  const commandCenter = useCommandCenterMode() || !!global;
+  const commandCenter = !!global;
   const panelById = new Map(panels.map((p) => [p.id, p]));
   const panelTabs = panels.map((panel) => (panel.params as TerminalPanelParams).tab);
   const groups = groupTabsByWorktree(panelTabs);
@@ -106,7 +104,6 @@ export function TerminalDockActions({ activePanel, panels }: IDockviewHeaderActi
                     project={taskProject}
                     projectLabel={section.projectLabel}
                     className={MOBILE_SECTION_ACTION_CLASS}
-                    iconClassName="size-3.5"
                     onRequested={() => setShowList(false)}
                   />
                 )}
@@ -241,22 +238,11 @@ export function TerminalDockActions({ activePanel, panels }: IDockviewHeaderActi
           </DropdownMenu>
         ))}
       {commandCenter ? (
-        // The generic "+" targets the CURRENT project, which would silently
-        // bypass the Command Center's per-project creation — disable it and
-        // point at the project groups' own "+" in the terminal list instead.
         <button
           disabled
           className="flex h-8 w-8 items-center justify-center text-muted-foreground/40"
-          aria-label={
-            boardDock
-              ? 'Add terminal (use a board row)'
-              : 'Add terminal (disabled in Command Center)'
-          }
-          title={
-            boardDock
-              ? "Use a project row's New terminal on the board"
-              : "In Command Center, use a project group's + in the terminal list"
-          }
+          aria-label="Add terminal (use a board row)"
+          title="Use a project row's New terminal on the board"
         >
           <RiAddLine className="size-3" />
         </button>
@@ -345,7 +331,6 @@ export function TerminalDockActions({ activePanel, panels }: IDockviewHeaderActi
             </button>
             <span className="text-xs font-medium text-muted-foreground">Terminals</span>
             {commandCenter ? (
-              // Same rule as the header "+": per-project creation only in CC.
               <button
                 disabled
                 aria-label="New terminal (disabled in Command Center)"

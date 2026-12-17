@@ -15,8 +15,6 @@ interface CollapsibleRailGroupProps {
   onOpenChange: (open: boolean) => void;
   headerClassName?: string;
   contentClassName?: string;
-  /** Controls beside the toggle, outside it, so clicking them never folds the group. */
-  actions?: ReactNode;
   children?: ReactNode;
 }
 
@@ -28,7 +26,6 @@ export function CollapsibleRailGroup({
   onOpenChange,
   headerClassName,
   contentClassName,
-  actions,
   children,
 }: CollapsibleRailGroupProps) {
   const Chevron = open ? RiArrowDownSLine : RiArrowRightSLine;
@@ -38,7 +35,7 @@ export function CollapsibleRailGroup({
     : `Expand ${accessibleName}, ${tabs.length} hidden${needsAttention ? ', needs attention' : ''}`;
   return (
     <Collapsible open={open} onOpenChange={onOpenChange} className="flex flex-col gap-0.5">
-      <div className="group/section flex items-center gap-1 pr-1">
+      <div className="flex items-center gap-1 pr-1">
         <CollapsibleTrigger asChild>
           <button
             type="button"
@@ -60,7 +57,6 @@ export function CollapsibleRailGroup({
             )}
           </button>
         </CollapsibleTrigger>
-        {actions}
       </div>
       <CollapsibleContent className={contentClassName}>{children}</CollapsibleContent>
     </Collapsible>

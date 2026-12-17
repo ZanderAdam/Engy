@@ -31,6 +31,9 @@ export function isShellGroupKey(groupKey: string | undefined): boolean {
   return groupKey?.startsWith(SHELL_PREFIX) ?? false;
 }
 
+/** The Command Center board's dock publishes every live session under this key. */
+export const COMMAND_CENTER_GROUP_KEY = '__command_center__';
+
 export function workspaceGroupKey(workspaceSlug: string): string {
   return `workspace:${workspaceSlug}`;
 }

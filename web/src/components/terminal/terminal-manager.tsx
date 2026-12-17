@@ -23,7 +23,7 @@ import { sessionToTab, type SessionListItem } from "./session-to-tab";
 import { publishTerminalSessions, clearTerminalSessions, terminalRailKey } from "./terminal-session-store";
 import { orderTabsByPanelIds, reorderIndex } from "./tab-order";
 import { registerPrimaryInjectTarget, isPrimaryReadyFor } from "./terminal-inject-priority";
-import { COMMAND_CENTER_GROUP_KEY } from "./command-center/use-command-center-mode";
+import { COMMAND_CENTER_GROUP_KEY } from "./group-key";
 
 /** Pure decision for the `terminal:inject` race: which session id (if any)
  * this manager should write `context` to.

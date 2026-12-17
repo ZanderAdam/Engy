@@ -30,7 +30,6 @@ function render(open: boolean, tabs: TerminalTab[]) {
         tabs,
         open,
         onOpenChange: () => {},
-        actions: createElement('button', { 'aria-label': 'New terminal' }),
       },
       createElement('div', null, 'terminal rows'),
     ),
@@ -62,12 +61,6 @@ describe('CollapsibleRailGroup', () => {
       expect(html).toContain(
         'aria-label="Expand worktree feature-branch, 2 hidden, needs attention"',
       );
-    });
-
-    it('[FR-TERMINAL-980] should keep the actions outside the toggle', () => {
-      const html = render(false, [tab('a')]);
-      const toggleEnd = html.indexOf('</button>');
-      expect(html.indexOf('aria-label="New terminal"')).toBeGreaterThan(toggleEnd);
     });
   });
 });
