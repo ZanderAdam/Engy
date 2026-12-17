@@ -42,10 +42,11 @@ const ACTIVITY_SUPPRESS_MS = 3_000;
 const RESIZE_SUPPRESS_MS = 1_000;
 
 function hostEnv(): NodeJS.ProcessEnv {
-  const env = { ...process.env };
-  delete env.ENGY_AUTH_TOKEN;
-  delete env.ENGY_DAEMON_SECRET;
-  return env;
+  return Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([key]) => !key.startsWith('ENGY_') && key !== 'AUTH_SECRET',
+    ),
+  );
 }
 
 function shellQuote(value: string): string {

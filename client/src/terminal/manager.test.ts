@@ -175,7 +175,10 @@ describe('TerminalManager', () => {
     });
 
     it('[FR-TERMINAL-1970] should set the per-session MCP and hook URLs in every spawn mode', () => {
-      const urls = { mcpUrl: 'http://localhost:4000/mcp/s1', hookUrl: 'http://localhost:4000/hooks/s1' };
+      const urls = {
+        mcpUrl: 'http://localhost:4000/mcp/s1',
+        hookUrl: 'http://localhost:4000/hooks/s1',
+      };
       manager.spawn({ sessionId: 's1', workingDir: '/tmp', cols: 80, rows: 24, ...urls });
       const options = mockedSpawn.mock.calls[0][2] as { env: Record<string, string> };
       expect(options.env.ENGY_MCP_URL).toBe(urls.mcpUrl);
@@ -231,6 +234,55 @@ describe('TerminalManager', () => {
       const options = mockedSpawn.mock.calls[0][2] as { env: Record<string, string> };
       expect(options.env.ENGY_DAEMON_SECRET).toBeUndefined();
       expect(Object.values(options.env)).not.toContain('daemon-secret-value');
+    });
+
+    describe('daemon server config', () => {
+      const DAEMON_CONFIG = {
+        ENGY_LOGIN_MODE: 'password',
+        ENGY_LOGIN_PASSWORD: 'prod-password',
+        ENGY_ALLOWED_ORIGINS: 'https://engy.example.ts.net',
+        ENGY_SERVER_URL: 'http://127.0.0.1:3000',
+        ENGY_DIR: '/home/prod/.engy',
+        AUTH_SECRET: 'prod-session-secret',
+      };
+
+      beforeEach(() => {
+        for (const [key, value] of Object.entries(DAEMON_CONFIG)) vi.stubEnv(key, value);
+        vi.stubEnv('ENGY_MCP_TOKEN', 'stale-parent-token');
+        vi.stubEnv('ENGY_MCP_URL', 'http://127.0.0.1:3000/mcp/parent');
+        vi.stubEnv('ENGY_HOOK_URL', 'http://127.0.0.1:3000/hooks/parent');
+      });
+
+      afterEach(() => {
+        vi.unstubAllEnvs();
+      });
+
+      it('[FR-TERMINAL-2320] should not pass the daemon ENGY_* config or AUTH_SECRET to the session env', () => {
+        manager.spawn({ sessionId: 'no-config', workingDir: '/tmp', cols: 80, rows: 24 });
+
+        const options = mockedSpawn.mock.calls[0][2] as { env: Record<string, string> };
+        for (const key of Object.keys(DAEMON_CONFIG)) {
+          expect(options.env[key]).toBeUndefined();
+        }
+        expect(options.env.ENGY_MCP_TOKEN).toBeUndefined();
+        expect(options.env.ENGY_MCP_URL).toBeUndefined();
+        expect(options.env.ENGY_HOOK_URL).toBeUndefined();
+        expect(options.env.PATH).toBe(process.env.PATH);
+      });
+
+      it("[FR-TERMINAL-2320] should give the session its own MCP token and URLs, not the daemon's", () => {
+        const own = {
+          agentToken: AGENT_TOKEN,
+          mcpUrl: 'http://localhost:4000/mcp/own',
+          hookUrl: 'http://localhost:4000/hooks/own',
+        };
+        manager.spawn({ sessionId: 'own', workingDir: '/tmp', cols: 80, rows: 24, ...own });
+
+        const options = mockedSpawn.mock.calls[0][2] as { env: Record<string, string> };
+        expect(options.env.ENGY_MCP_TOKEN).toBe(own.agentToken);
+        expect(options.env.ENGY_MCP_URL).toBe(own.mcpUrl);
+        expect(options.env.ENGY_HOOK_URL).toBe(own.hookUrl);
+      });
     });
   });
 
@@ -290,7 +342,11 @@ describe('TerminalManager', () => {
     });
 
     expect(mockedSpawn).not.toHaveBeenCalled();
-    expect(sent.map((m) => JSON.parse(m))).toContainEqual({ t: 'exit', sessionId: 'abc', exitCode: 1 });
+    expect(sent.map((m) => JSON.parse(m))).toContainEqual({
+      t: 'exit',
+      sessionId: 'abc',
+      exitCode: 1,
+    });
   });
 
   it('relays pty output in compact format when session is active', () => {
@@ -326,7 +382,13 @@ describe('TerminalManager', () => {
     });
 
     it('[FR-TERMINAL-1180] should pass the command to an interactive local shell and keep the shell after it exits', () => {
-      manager.spawn({ sessionId: 'abc', workingDir: '/tmp', cols: 80, rows: 24, command: 'claude' });
+      manager.spawn({
+        sessionId: 'abc',
+        workingDir: '/tmp',
+        cols: 80,
+        rows: 24,
+        command: 'claude',
+      });
 
       expect(mockedSpawn).toHaveBeenCalledWith(
         '/bin/zsh',
@@ -336,7 +398,13 @@ describe('TerminalManager', () => {
     });
 
     it('[FR-TERMINAL-1180] should never type the command into the PTY, so a startup prompt cannot eat it', () => {
-      manager.spawn({ sessionId: 'abc', workingDir: '/tmp', cols: 80, rows: 24, command: 'claude' });
+      manager.spawn({
+        sessionId: 'abc',
+        workingDir: '/tmp',
+        cols: 80,
+        rows: 24,
+        command: 'claude',
+      });
       onDataCallback?.('[oh-my-zsh] Would you like to update? [Y/n] ');
 
       expect(mockPtyProcess.write).not.toHaveBeenCalled();
@@ -922,9 +990,7 @@ describe('TerminalManager', () => {
 
       const spawnArgs: string[] = mockedSpawn.mock.calls[0][1] as string[];
       const shellCmd = spawnArgs[spawnArgs.length - 1];
-      expect(shellCmd).toBe(
-        "cd '/dir'\\''; touch /tmp/pwned; echo '\\''' && exec '/bin/bash'",
-      );
+      expect(shellCmd).toBe("cd '/dir'\\''; touch /tmp/pwned; echo '\\''' && exec '/bin/bash'");
     });
   });
 
