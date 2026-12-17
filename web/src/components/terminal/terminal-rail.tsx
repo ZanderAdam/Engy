@@ -47,6 +47,8 @@ import {
 import type { TerminalWorktreeGroup } from './worktree-grouping';
 import {
   orchestratorFirst,
+  parkedRailSections,
+  railGroupViewKey,
   railItems,
   railSections,
   splitParkedTabs,
@@ -185,6 +187,7 @@ export function TerminalRail({
 
   const { liveTabs, parkedTabs } = splitParkedTabs(tabs);
   const sections = railSections(liveTabs, commandCenter, byWorktree, scope.groupKey);
+  const parkedSections = parkedRailSections(parkedTabs, commandCenter, byWorktree, scope.groupKey);
 
   function setRailGroup(sessionIds: string[], group: TerminalRailGroup | null) {
     window.dispatchEvent(
@@ -272,21 +275,22 @@ export function TerminalRail({
   }
 
   function renderGroup(item: TerminalRailGroupItem) {
-    const collapsedGroup = collapsedGroups.includes(item.group.id);
-    const dropId = groupDropId(item.group.id);
+    const viewKey = railGroupViewKey(item);
+    const collapsedGroup = collapsedGroups.includes(viewKey);
+    const dropId = groupDropId(viewKey);
     return (
       <div key={dropId} className="flex flex-col gap-0.5">
         <TerminalRailGroupHeader
           group={item.group}
           count={item.tabs.length}
           collapsed={collapsedGroup}
-          editing={editingGroupId === item.group.id}
+          editing={editingGroupId === viewKey}
           dropZone={dropZoneFor(dropId)}
           dropHandlers={dropHandlers(dropId, true, (dragged, zone) =>
             planGroupHeaderDrop(dragged, item, zone, { byWorktree }),
           )}
-          onToggle={() => setRailGroupCollapsed(item.group.id, !collapsedGroup)}
-          onStartRename={() => setEditingGroupId(item.group.id)}
+          onToggle={() => setRailGroupCollapsed(viewKey, !collapsedGroup)}
+          onStartRename={() => setEditingGroupId(viewKey)}
           onRename={(name) => commitGroupRename(item, name)}
         />
         {!collapsedGroup && (
@@ -307,8 +311,9 @@ export function TerminalRail({
   function renderDotItems(groupTabs: TerminalTab[]) {
     return railItems(groupTabs).flatMap((item) => {
       if (item.kind === 'terminal') return [renderDot(item.tab)];
+      const viewKey = railGroupViewKey(item);
       return [
-        <Tooltip key={groupDropId(item.group.id)}>
+        <Tooltip key={groupDropId(viewKey)}>
           <TooltipTrigger asChild>
             <span
               className="flex size-5 items-center justify-center text-muted-foreground"
@@ -321,7 +326,7 @@ export function TerminalRail({
             {item.group.name}
           </TooltipContent>
         </Tooltip>,
-        ...(collapsedGroups.includes(item.group.id) ? [] : item.tabs.map(renderDot)),
+        ...(collapsedGroups.includes(viewKey) ? [] : item.tabs.map(renderDot)),
       ];
     });
   }
@@ -384,7 +389,7 @@ export function TerminalRail({
     );
   }
 
-  function renderSection(section: TerminalRailSection, dots: boolean) {
+  function renderSection(section: TerminalRailSection, dots: boolean, parked = false) {
     const showWorktreeHeaders = section.worktreeGroups.length > 1;
     const worktreeGroups = orchestratorFirst(section.worktreeGroups).map((g) =>
       renderWorktreeGroup(g, section.key, showWorktreeHeaders, dots),
@@ -444,7 +449,8 @@ export function TerminalRail({
         headerClassName="pt-1.5 pb-0.5 text-xs font-semibold text-foreground/80"
         contentClassName="flex flex-col gap-0.5 pb-1"
         actions={
-          section.isProject && (
+          section.isProject &&
+          !parked && (
             <>
               {taskProject && (
                 <ProjectNewTaskButton
@@ -562,7 +568,7 @@ export function TerminalRail({
           headerClassName="gap-1.5 pt-1 pb-0.5 text-[11px] font-medium text-muted-foreground"
           contentClassName="ml-3 flex flex-col gap-0.5 border-l border-border/60 pl-1"
         >
-          {parkedTabs.map(renderExpandedRow)}
+          {parkedSections.map((section) => renderSection(section, false, true))}
         </CollapsibleRailGroup>
       </div>
     );
@@ -572,7 +578,7 @@ export function TerminalRail({
     if (parkedTabs.length === 0) return null;
     return (
       <div className="mt-auto flex flex-col items-center gap-1.5">
-        {parkedOpen && parkedTabs.map(renderDot)}
+        {parkedOpen && parkedSections.map((section) => renderSection(section, true, true))}
         <Tooltip>
           <TooltipTrigger asChild>
             <button

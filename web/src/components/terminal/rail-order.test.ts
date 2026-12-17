@@ -1,5 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { railItems, railOrder, splitParkedTabs, railSections } from './rail-order';
+import {
+  parkedRailSections,
+  railGroupViewKey,
+  railItems,
+  railOrder,
+  splitParkedTabs,
+  railSections,
+} from './rail-order';
 import type { TerminalRailGroup, TerminalTab } from './types';
 
 const OPS: TerminalRailGroup = { id: 'ops', name: 'Ops' };
@@ -34,6 +41,54 @@ describe('terminal rail order', () => {
     });
   });
 
+  describe('[FR-TERMINAL-1090] parkedRailSections', () => {
+    function inProject(sessionId: string, project: string, worktreeBranch?: string): TerminalTab {
+      const base = tab(sessionId);
+      return {
+        ...base,
+        status: 'dormant',
+        scope: {
+          ...base.scope,
+          groupKey: `project:ws:${project}`,
+          projectSlug: project,
+          worktreeBranch,
+        },
+      };
+    }
+
+    it('should group parked tabs by project and worktree like the live list', () => {
+      const tabs = [
+        inProject('a1', 'alpha'),
+        inProject('b1', 'beta'),
+        inProject('a2', 'alpha', 'feature'),
+      ];
+      const live = railSections(tabs, true, true);
+
+      const parked = parkedRailSections(tabs, true, true);
+
+      expect(parked.map((s) => s.projectLabel)).toEqual(live.map((s) => s.projectLabel));
+      expect(parked.map((s) => s.worktreeGroups)).toEqual(live.map((s) => s.worktreeGroups));
+    });
+
+    it('should give a parked rail group header a key apart from its live header', () => {
+      const parked = { ...tab('a', OPS), status: 'dormant' as const };
+      const [liveItem] = railItems([tab('b', OPS)]);
+      const [parkedItem] = railItems([parked]);
+
+      expect(liveItem.kind === 'group' && railGroupViewKey(liveItem)).toBe('ops');
+      expect(parkedItem.kind === 'group' && railGroupViewKey(parkedItem)).toBe('parked:ops');
+    });
+
+    it('should give parked sections keys that differ from the live ones', () => {
+      const tabs = [inProject('a1', 'alpha')];
+
+      const liveKeys = railSections(tabs, true, true).map((s) => s.key);
+      const parkedKeys = parkedRailSections(tabs, true, true).map((s) => s.key);
+
+      expect(parkedKeys).toEqual(liveKeys.map((key) => `parked:${key}`));
+    });
+  });
+
   describe('railItems', () => {
     it('[FR-TERMINAL-1010] should gather group members at the first member, in dock order', () => {
       const items = railItems([tab('a'), tab('o1', OPS), tab('b'), tab('o2', OPS)]);
@@ -56,12 +111,7 @@ describe('terminal rail order', () => {
     );
 
     it('[FR-TERMINAL-900] should number group members together, as the rail lists them', () => {
-      expect(railOrder(sections, []).map((t) => t.sessionId)).toEqual([
-        'a',
-        'o1',
-        'o2',
-        'b',
-      ]);
+      expect(railOrder(sections, []).map((t) => t.sessionId)).toEqual(['a', 'o1', 'o2', 'b']);
     });
 
     it('[FR-TERMINAL-900] should leave out the members of a collapsed group', () => {

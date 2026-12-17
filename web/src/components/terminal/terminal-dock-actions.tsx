@@ -33,7 +33,12 @@ import { useCommandCenterMode } from './command-center/use-command-center-mode';
 import { cloneScopeForNewTerminal, newTaskProject } from './command-center/new-terminal-scope';
 import { ProjectNewTaskButton } from './project-new-task-button';
 import { useIsMobile } from '@/hooks/use-mobile';
-import { railSections, splitParkedTabs } from './rail-order';
+import {
+  parkedRailSections,
+  railSections,
+  splitParkedTabs,
+  type TerminalRailSection,
+} from './rail-order';
 import { CollapsibleRailGroup } from './collapsible-rail-group';
 
 const MOBILE_SECTION_ACTION_CLASS =
@@ -68,10 +73,71 @@ export function TerminalDockActions({ activePanel, panels }: IDockviewHeaderActi
   const showGroupHeaders = groups.length > 1;
 
   const mobileSections = railSections(liveTabs, commandCenter, true);
+  const parkedSections = parkedRailSections(parkedTabs, commandCenter, true);
 
   function focusPanel(sessionId: string) {
     panelById.get(sessionId)?.api.setActive();
     setShowList(false);
+  }
+
+  function renderMobileSection(section: TerminalRailSection, parked: boolean) {
+    const showWorktreeHeaders = section.worktreeGroups.length > 1;
+    const taskProject = newTaskProject(section.worktreeGroups);
+    return (
+      <div key={section.key} className="flex flex-col gap-0.5 pb-1.5">
+        {section.projectLabel && (
+          <div className="flex items-center gap-1">
+            <p className="flex min-w-0 flex-1 items-baseline gap-1 truncate px-2 pt-2 pb-1 text-xs font-semibold text-foreground/80">
+              {section.workspaceSlug && (
+                <span className="max-w-[45%] shrink-0 truncate font-normal text-muted-foreground">
+                  {section.workspaceSlug} /
+                </span>
+              )}
+              <span className="truncate">{section.projectLabel}</span>
+            </p>
+            {section.isProject && !parked && (
+              <>
+                {taskProject && (
+                  <ProjectNewTaskButton
+                    project={taskProject}
+                    projectLabel={section.projectLabel}
+                    className={MOBILE_SECTION_ACTION_CLASS}
+                    iconClassName="size-3.5"
+                    onRequested={() => setShowList(false)}
+                  />
+                )}
+                <button
+                  type="button"
+                  onClick={() => openClonedTerminal(section.worktreeGroups)}
+                  aria-label={`New terminal in ${section.projectLabel}`}
+                  className={MOBILE_SECTION_ACTION_CLASS}
+                >
+                  <RiAddLine className="size-3.5" />
+                </button>
+              </>
+            )}
+          </div>
+        )}
+        {section.worktreeGroups.map((group) => (
+          <div key={group.branch ?? '__default__'} className="flex flex-col gap-0.5">
+            {showWorktreeHeaders && (
+              <p className="flex items-center gap-1.5 px-2 pt-2 pb-1 text-xs font-semibold text-foreground/80">
+                <RiGitBranchLine className="size-3 shrink-0 text-muted-foreground" />
+                <span className="truncate font-mono">{group.label}</span>
+              </p>
+            )}
+            <div
+              className={cn(
+                'flex flex-col gap-0.5',
+                showWorktreeHeaders && 'ml-3 border-l border-border/60 pl-1',
+              )}
+            >
+              {group.tabs.map(renderMobileRow)}
+            </div>
+          </div>
+        ))}
+      </div>
+    );
   }
 
   function renderMobileRow(tab: TerminalTab) {
@@ -178,7 +244,9 @@ export function TerminalDockActions({ activePanel, panels }: IDockviewHeaderActi
           disabled
           className="flex h-8 w-8 items-center justify-center text-muted-foreground/40"
           aria-label={
-            boardDock ? 'Add terminal (use a board row)' : 'Add terminal (disabled in Command Center)'
+            boardDock
+              ? 'Add terminal (use a board row)'
+              : 'Add terminal (disabled in Command Center)'
           }
           title={
             boardDock
@@ -222,7 +290,9 @@ export function TerminalDockActions({ activePanel, panels }: IDockviewHeaderActi
       <TerminalWorkerButton
         activeSessionId={activePanel?.id}
         defaultDescription={
-          activePanel ? (activePanel.params as TerminalPanelParams | undefined)?.tab.scope.scopeLabel : undefined
+          activePanel
+            ? (activePanel.params as TerminalPanelParams | undefined)?.tab.scope.scopeLabel
+            : undefined
         }
       />
       <button
@@ -291,65 +361,7 @@ export function TerminalDockActions({ activePanel, panels }: IDockviewHeaderActi
             )}
           </div>
           <div className="flex-1 overflow-y-auto p-1.5">
-            {mobileSections.map((section) => {
-              const showWorktreeHeaders = section.worktreeGroups.length > 1;
-              const taskProject = newTaskProject(section.worktreeGroups);
-              return (
-                <div key={section.key} className="flex flex-col gap-0.5 pb-1.5">
-                  {section.projectLabel && (
-                    <div className="flex items-center gap-1">
-                      <p className="flex min-w-0 flex-1 items-baseline gap-1 truncate px-2 pt-2 pb-1 text-xs font-semibold text-foreground/80">
-                        {section.workspaceSlug && (
-                          <span className="max-w-[45%] shrink-0 truncate font-normal text-muted-foreground">
-                            {section.workspaceSlug} /
-                          </span>
-                        )}
-                        <span className="truncate">{section.projectLabel}</span>
-                      </p>
-                      {section.isProject && (
-                        <>
-                          {taskProject && (
-                            <ProjectNewTaskButton
-                              project={taskProject}
-                              projectLabel={section.projectLabel}
-                              className={MOBILE_SECTION_ACTION_CLASS}
-                              iconClassName="size-3.5"
-                              onRequested={() => setShowList(false)}
-                            />
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => openClonedTerminal(section.worktreeGroups)}
-                            aria-label={`New terminal in ${section.projectLabel}`}
-                            className={MOBILE_SECTION_ACTION_CLASS}
-                          >
-                            <RiAddLine className="size-3.5" />
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  )}
-                  {section.worktreeGroups.map((group) => (
-                    <div key={group.branch ?? '__default__'} className="flex flex-col gap-0.5">
-                      {showWorktreeHeaders && (
-                        <p className="flex items-center gap-1.5 px-2 pt-2 pb-1 text-xs font-semibold text-foreground/80">
-                          <RiGitBranchLine className="size-3 shrink-0 text-muted-foreground" />
-                          <span className="truncate font-mono">{group.label}</span>
-                        </p>
-                      )}
-                      <div
-                        className={cn(
-                          'flex flex-col gap-0.5',
-                          showWorktreeHeaders && 'ml-3 border-l border-border/60 pl-1',
-                        )}
-                      >
-                        {group.tabs.map(renderMobileRow)}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              );
-            })}
+            {mobileSections.map((section) => renderMobileSection(section, false))}
             {parkedTabs.length > 0 && (
               <div className="pt-1">
                 <CollapsibleRailGroup
@@ -366,7 +378,7 @@ export function TerminalDockActions({ activePanel, panels }: IDockviewHeaderActi
                   headerClassName="gap-1.5 px-2 pt-2 pb-1 text-xs font-semibold text-foreground/80"
                   contentClassName="ml-3 flex flex-col gap-0.5 border-l border-border/60 pl-1"
                 >
-                  {parkedTabs.map(renderMobileRow)}
+                  {parkedSections.map((section) => renderMobileSection(section, true))}
                 </CollapsibleRailGroup>
               </div>
             )}

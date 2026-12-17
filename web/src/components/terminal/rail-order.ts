@@ -42,6 +42,22 @@ export function railSections(
 }
 
 /**
+ * The Parked group's sections, grouped like the live list. Their keys differ
+ * from the live sections' keys, so collapsing one does not collapse the other.
+ */
+export function parkedRailSections(
+  tabs: TerminalTab[],
+  commandCenter: boolean,
+  byWorktree: boolean,
+  singleSectionKey?: string,
+): TerminalRailSection[] {
+  return railSections(tabs, commandCenter, byWorktree, singleSectionKey).map((section) => ({
+    ...section,
+    key: `parked:${section.key}`,
+  }));
+}
+
+/**
  * Display order only. Section data keeps its natural order, because the
  * Command Center "New terminal" clones from the first group.
  */
@@ -66,6 +82,16 @@ export interface TerminalRailGroupItem {
   kind: 'group';
   group: TerminalRailGroup;
   tabs: TerminalTab[];
+}
+
+/**
+ * The key a rail group header keeps its collapse, rename and drop state under.
+ * A group can have live and parked members, which the rail shows under two
+ * headers, so the parked header needs a key of its own.
+ */
+export function railGroupViewKey(item: TerminalRailGroupItem): string {
+  const parked = item.tabs.every((tab) => tab.status === 'dormant');
+  return parked ? `parked:${item.group.id}` : item.group.id;
 }
 
 type TerminalRailItem = { kind: 'terminal'; tab: TerminalTab } | TerminalRailGroupItem;
