@@ -34,14 +34,15 @@ type PointerListener = (event: PointerEvent) => void;
 type TouchListener = (event: TouchEvent) => void;
 
 type PointerEventName = 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel';
+type TouchEventName = 'touchstart' | 'touchmove' | 'touchend' | 'touchcancel';
 
 /** The slice of an element the gesture needs — kept narrow so tests can fake it. */
 interface TouchScrollTarget {
   clientHeight: number;
   addEventListener(type: PointerEventName, listener: PointerListener): void;
-  addEventListener(type: 'touchmove', listener: TouchListener, options: AddEventListenerOptions): void;
+  addEventListener(type: TouchEventName, listener: TouchListener, options: AddEventListenerOptions): void;
   removeEventListener(type: PointerEventName, listener: PointerListener): void;
-  removeEventListener(type: 'touchmove', listener: TouchListener, options: EventListenerOptions): void;
+  removeEventListener(type: TouchEventName, listener: TouchListener, options: EventListenerOptions): void;
   setPointerCapture(pointerId: number): void;
   releasePointerCapture(pointerId: number): void;
   hasPointerCapture(pointerId: number): boolean;
@@ -94,22 +95,28 @@ export function attachTouchScroll(
     if (element.hasPointerCapture(event.pointerId)) element.releasePointerCapture(event.pointerId);
   };
 
-  // xterm scrolls its own viewport from touchmove, which would double the
-  // distance of every drag. It never sees the gesture now.
+  // xterm 6 tracks touches from a document listener that scrolls on touchmove,
+  // doubling every drag, and cancels touchstart, so a tap never becomes the
+  // mousedown that focuses its textarea and the keyboard never opens.
   const swallowTouch: TouchListener = (event) => event.stopPropagation();
+  const touchEvents: TouchEventName[] = ['touchstart', 'touchmove', 'touchend', 'touchcancel'];
 
   element.addEventListener('pointerdown', onPointerDown);
   element.addEventListener('pointermove', onPointerMove);
   element.addEventListener('pointerup', onPointerRelease);
   element.addEventListener('pointercancel', onPointerRelease);
-  element.addEventListener('touchmove', swallowTouch, { capture: true, passive: true });
+  for (const type of touchEvents) {
+    element.addEventListener(type, swallowTouch, { capture: true, passive: true });
+  }
 
   return () => {
     element.removeEventListener('pointerdown', onPointerDown);
     element.removeEventListener('pointermove', onPointerMove);
     element.removeEventListener('pointerup', onPointerRelease);
     element.removeEventListener('pointercancel', onPointerRelease);
-    element.removeEventListener('touchmove', swallowTouch, { capture: true });
+    for (const type of touchEvents) {
+      element.removeEventListener(type, swallowTouch, { capture: true });
+    }
   };
 }
 

@@ -112,6 +112,29 @@ describe('terminal touch scrolling', () => {
 
       expect(target.listenerCount()).toBe(0);
     });
+
+    it.each(['touchstart', 'touchmove', 'touchend', 'touchcancel'])(
+      '[FR-TERMINAL-397] should keep %s on the pane from document listeners',
+      (type) => {
+        const pane = document.createElement('div');
+        const row = document.createElement('span');
+        pane.append(row);
+        document.body.append(pane);
+        const documentListener = vi.fn();
+        document.addEventListener(type, documentListener);
+        const dispose = attachTouchScroll(pane, { rows: () => 24, scrollLines: vi.fn() });
+
+        try {
+          row.dispatchEvent(new Event(type, { bubbles: true, cancelable: true }));
+
+          expect(documentListener).not.toHaveBeenCalled();
+        } finally {
+          dispose();
+          document.removeEventListener(type, documentListener);
+          pane.remove();
+        }
+      },
+    );
   });
 
   describe('createTouchScrollTracker', () => {
