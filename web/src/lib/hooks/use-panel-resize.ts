@@ -5,7 +5,7 @@ import { useState, useCallback, useEffect, useRef } from 'react';
 export interface PanelConfig {
   defaultWidth: number;
   minWidth: number;
-  maxWidth: number;
+  maxWidth?: number;
   defaultCollapsed?: boolean;
   storageKey?: string;
 }
@@ -39,6 +39,10 @@ export function clampWidth(width: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, width));
 }
 
+function clampToConfig(width: number, config: PanelConfig): number {
+  return clampWidth(width, config.minWidth, config.maxWidth ?? Infinity);
+}
+
 // `siblingWidth` is the width the opposite panel currently occupies, so both
 // sides draw from one budget instead of each assuming it owns the container.
 export function resolveMaxWidth(
@@ -46,9 +50,9 @@ export function resolveMaxWidth(
   containerWidth: number,
   siblingWidth = 0,
 ): number {
-  if (containerWidth <= 0) return config.maxWidth;
+  if (containerWidth <= 0) return config.maxWidth ?? Infinity;
   const available = containerWidth - siblingWidth - MIN_CENTER_WIDTH;
-  return clampWidth(available, config.minWidth, config.maxWidth);
+  return clampToConfig(available, config);
 }
 
 export function readStoredWidth(config: PanelConfig): number | null {
@@ -60,7 +64,7 @@ export function readStoredWidth(config: PanelConfig): number | null {
   const width = parseInt(stored, 10);
   if (isNaN(width)) return null;
 
-  return clampWidth(width, config.minWidth, config.maxWidth);
+  return clampToConfig(width, config);
 }
 
 export function usePanelResize(options: UsePanelResizeOptions): UsePanelResizeReturn {
@@ -141,7 +145,7 @@ export function usePanelResize(options: UsePanelResizeOptions): UsePanelResizeRe
     (width: number) => {
       const config = options.left;
       if (!config) return;
-      leftRequestedRef.current = clampWidth(width, config.minWidth, config.maxWidth);
+      leftRequestedRef.current = clampToConfig(width, config);
       const max = resolveMaxWidth(config, measureContainer(), visibleRightWidth());
       setLeftWidth(clampWidth(width, config.minWidth, max));
     },
@@ -152,7 +156,7 @@ export function usePanelResize(options: UsePanelResizeOptions): UsePanelResizeRe
     (width: number) => {
       const config = options.right;
       if (!config) return;
-      rightRequestedRef.current = clampWidth(width, config.minWidth, config.maxWidth);
+      rightRequestedRef.current = clampToConfig(width, config);
       const max = resolveMaxWidth(config, measureContainer(), visibleLeftWidth());
       setRightWidth(clampWidth(width, config.minWidth, max));
     },
@@ -197,7 +201,7 @@ export function usePanelResize(options: UsePanelResizeOptions): UsePanelResizeRe
       if (!container) return;
       const containerRect = container.getBoundingClientRect();
       const newWidth = e.clientX - containerRect.left;
-      leftRequestedRef.current = clampWidth(newWidth, leftConfig.minWidth, leftConfig.maxWidth);
+      leftRequestedRef.current = clampToConfig(newWidth, leftConfig);
       const max = resolveMaxWidth(leftConfig, containerRect.width, visibleRightWidth());
       setLeftWidth(clampWidth(newWidth, leftConfig.minWidth, max));
     };
@@ -234,7 +238,7 @@ export function usePanelResize(options: UsePanelResizeOptions): UsePanelResizeRe
       if (!container) return;
       const containerRect = container.getBoundingClientRect();
       const newWidth = containerRect.right - e.clientX;
-      rightRequestedRef.current = clampWidth(newWidth, rightConfig.minWidth, rightConfig.maxWidth);
+      rightRequestedRef.current = clampToConfig(newWidth, rightConfig);
       const max = resolveMaxWidth(rightConfig, containerRect.width, visibleLeftWidth());
       setRightWidth(clampWidth(newWidth, rightConfig.minWidth, max));
     };

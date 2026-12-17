@@ -1,12 +1,17 @@
 'use client';
 
-import { useEffect, useCallback, useMemo, useRef } from 'react';
+import { useEffect, useCallback, useMemo, useRef, useState } from 'react';
 import { RiArrowLeftSLine, RiArrowRightSLine } from '@remixicon/react';
 import { Button } from '@/components/ui/button';
 import { Kbd, KbdGroup } from '@/components/ui/kbd';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { useOptionalMobileOverlay } from './mobile-overlay-context';
 import { MobileFilesSheet } from './mobile-files-sheet';
+import {
+  PanelMaximizeContext,
+  ShowCenterContext,
+  type PanelMaximizeValue,
+} from './panel-maximize-context';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { usePanelResize, type PanelConfig } from '@/lib/hooks/use-panel-resize';
@@ -36,6 +41,7 @@ interface ThreePanelLayoutProps {
   leftWidthKey?: number;
   leftShortcut?: ShortcutId;
   rightShortcut?: ShortcutId;
+  rightMaximizeShortcut?: ShortcutId;
   isMobile?: boolean;
   className?: string;
 }
@@ -134,6 +140,7 @@ export function ThreePanelLayout({
   leftWidthKey,
   leftShortcut = 'toggleLeftPanel',
   rightShortcut = 'toggleRightPanel',
+  rightMaximizeShortcut,
   isMobile = false,
   className,
 }: ThreePanelLayoutProps) {
@@ -201,6 +208,48 @@ export function ThreePanelLayout({
     !!rightPanel,
   );
 
+  const maximizeStorageKey = right?.storageKey && `${right.storageKey}-maximized`;
+  const [rightMaximized, setRightMaximized] = useState(false);
+
+  useEffect(() => {
+    if (!maximizeStorageKey) return;
+    // Read after mount: the server render has no localStorage.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setRightMaximized(localStorage.getItem(maximizeStorageKey) === 'true');
+  }, [maximizeStorageKey]);
+
+  const canMaximizeRight = !!rightMaximizeShortcut && !!rightPanel && !isMobile;
+  const centerHidden = canMaximizeRight && rightMaximized && !isRightCollapsed;
+
+  const toggleCenterHidden = useCallback(() => {
+    const maximized = !centerHidden;
+    setRightMaximized(maximized);
+    if (maximizeStorageKey) localStorage.setItem(maximizeStorageKey, String(maximized));
+    if (isRightCollapsed) setRightCollapsed(false);
+  }, [centerHidden, maximizeStorageKey, isRightCollapsed, setRightCollapsed]);
+
+  useShortcut(
+    rightMaximizeShortcut ?? 'toggleTerminalMaximize',
+    () => {
+      if (isOnScreen()) toggleCenterHidden();
+    },
+    canMaximizeRight,
+  );
+
+  const maximizeValue = useMemo<PanelMaximizeValue | null>(
+    () =>
+      canMaximizeRight && rightMaximizeShortcut
+        ? { maximized: centerHidden, toggle: toggleCenterHidden, shortcut: rightMaximizeShortcut }
+        : null,
+    [canMaximizeRight, rightMaximizeShortcut, centerHidden, toggleCenterHidden],
+  );
+
+  const showCenter = useCallback(() => {
+    if (centerHidden) toggleCenterHidden();
+  }, [centerHidden, toggleCenterHidden]);
+
+  const rightHostWidth = centerHidden ? undefined : rightPanel?.width;
+
   const hasLeft = !!left;
   const hasRight = !!right;
   const rightPanelExpanded = hasRight && !isRightCollapsed;
@@ -211,7 +260,7 @@ export function ThreePanelLayout({
   return (
     <div ref={containerRef} className={cn('flex overflow-hidden relative', className)}>
       {/* Left panel */}
-      {leftPanel && !isMobile && (
+      {leftPanel && !isMobile && !centerHidden && (
         <>
           <div
             className={cn(
@@ -296,19 +345,21 @@ export function ThreePanelLayout({
         className={cn(
           'flex flex-1 min-w-0 min-h-0 flex-col overflow-hidden',
           isMobile && rightPanelExpanded && !mobileOverlay && 'hidden',
+          centerHidden && 'hidden',
         )}
       >
-        {centerContent}
+        <ShowCenterContext.Provider value={showCenter}>{centerContent}</ShowCenterContext.Provider>
       </div>
 
-      {/* Right panel — desktop: fixed width, mobile: full width */}
+      {/* Right panel — desktop: fixed width (fills the row when maximized), mobile: full width */}
       {rightPanel && !isMobile && (
         <>
           {rightRail ? (
             // Rail owns the collapse control; only the bare resize handle lives
             // here, as the leftmost edge (no handle when collapsed — nothing to
             // resize).
-            !isRightCollapsed && (
+            !isRightCollapsed &&
+            !centerHidden && (
               <ResizeHandle
                 panel={rightPanel}
                 onCollapse={() => setRightCollapsed(true)}
@@ -327,12 +378,14 @@ export function ThreePanelLayout({
                     keys={rightKeys}
                     icon={RiArrowRightSLine}
                   />
-                  <ResizeHandle
-                    panel={rightPanel}
-                    onCollapse={() => setRightCollapsed(true)}
-                    label="Drag to resize panel"
-                    className="flex-1"
-                  />
+                  {!centerHidden && (
+                    <ResizeHandle
+                      panel={rightPanel}
+                      onCollapse={() => setRightCollapsed(true)}
+                      label="Drag to resize panel"
+                      className="flex-1"
+                    />
+                  )}
                 </div>
               )}
 
@@ -356,23 +409,32 @@ export function ThreePanelLayout({
               keeps its fixed width so panel content (dockview terminals) never
               lays out through zero or mid-transition widths — those degenerate
               layouts left xterm overlays stuck at sliver sizes. The transition
-              is disabled while drag-resizing so both divs track the pointer. */}
+              is disabled while drag-resizing so both divs track the pointer.
+              Maximize swaps both divs to flex-1 in one step: a width
+              transition does not interpolate to or from `auto`. */}
           <div
             className={cn(
-              'flex flex-shrink-0 min-h-0 overflow-hidden',
+              'flex min-h-0 overflow-hidden',
+              centerHidden ? 'min-w-0 flex-1' : 'flex-shrink-0',
               !rightPanel.isResizing && 'transition-[width] duration-200 ease-in-out',
             )}
             style={{
-              width: isRightCollapsed ? 0 : rightPanel.width,
+              width: isRightCollapsed ? 0 : rightHostWidth,
               visibility: isRightCollapsed ? 'hidden' : 'visible',
             }}
           >
             <div
               ref={rightContentRef}
-              className={cn('flex flex-col flex-shrink-0 min-h-0', !isRightCollapsed && 'border-l')}
-              style={{ width: rightPanel.width }}
+              className={cn(
+                'flex flex-col min-h-0',
+                centerHidden ? 'min-w-0 flex-1' : 'flex-shrink-0',
+                !isRightCollapsed && 'border-l',
+              )}
+              style={{ width: rightHostWidth }}
             >
-              {rightContent}
+              <PanelMaximizeContext.Provider value={maximizeValue}>
+                {rightContent}
+              </PanelMaximizeContext.Provider>
             </div>
           </div>
         </>

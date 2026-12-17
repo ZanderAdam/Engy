@@ -58,7 +58,6 @@ import { isResolvedTerminalScope, useProjectTerminalScope } from './use-terminal
 const DOCK_CONFIG = {
   defaultWidth: 640,
   minWidth: 320,
-  maxWidth: 1200,
   storageKey: 'engy-terminals-dock-width',
 } as const;
 
@@ -494,6 +493,7 @@ export function TerminalBoardPage() {
         rightCollapsed={dockCollapsed}
         onRightCollapsedChange={setDockCollapsed}
         rightShortcut="toggleTerminal"
+        rightMaximizeShortcut="toggleTerminalMaximize"
         centerContent={content}
         rightContent={
           <div className="flex min-h-0 flex-1 flex-col bg-[#0a0a0a]">

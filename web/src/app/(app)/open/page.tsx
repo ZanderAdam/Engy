@@ -23,7 +23,6 @@ const LEFT_PANEL_CONFIG = {
 const TERMINAL_CONFIG = {
   defaultWidth: 480,
   minWidth: 240,
-  maxWidth: 900,
   storageKey: 'engy-open-terminal-width',
 } as const;
 
@@ -117,6 +116,7 @@ function OpenPageInner({ dirPath }: { dirPath: string }) {
       rightCollapsed={terminalCollapsed}
       onRightCollapsedChange={setTerminalCollapsed}
       rightShortcut="toggleTerminal"
+      rightMaximizeShortcut="toggleTerminalMaximize"
       isMobile={isMobile}
       leftContent={
         <div className="flex flex-1 min-h-0 flex-col">

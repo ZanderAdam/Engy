@@ -54,6 +54,11 @@ describe('use-panel-resize', () => {
     it('should ignore a collapsed opposite panel', () => {
       expect(resolveMaxWidth(config, 1600, 0)).toBe(900);
     });
+
+    it('[FR-TERMINAL-2350] should bound an uncapped panel only by the container', () => {
+      const uncapped: PanelConfig = { defaultWidth: 480, minWidth: 240 };
+      expect(resolveMaxWidth(uncapped, 3000)).toBe(2680);
+    });
   });
 
   describe('readStoredWidth', () => {
@@ -90,6 +95,16 @@ describe('use-panel-resize', () => {
     it('should clamp to maximum when stored value is above maximum', () => {
       localStorage.setItem('test-panel-width', '800');
       expect(readStoredWidth(config)).toBe(600);
+    });
+
+    it('[FR-TERMINAL-2350] should keep a large stored width when the panel has no cap', () => {
+      const uncapped: PanelConfig = {
+        defaultWidth: 480,
+        minWidth: 240,
+        storageKey: 'test-panel-width',
+      };
+      localStorage.setItem('test-panel-width', '2000');
+      expect(readStoredWidth(uncapped)).toBe(2000);
     });
 
     it('should return null when stored value is not a number', () => {

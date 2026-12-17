@@ -6,6 +6,8 @@ import {
   RiArrowLeftSLine,
   RiArrowRightSLine,
   RiCloseLine,
+  RiFullscreenExitLine,
+  RiFullscreenLine,
   RiGitBranchLine,
   RiListUnordered,
   RiPauseLine,
@@ -40,6 +42,7 @@ import {
   type TerminalRailSection,
 } from './rail-order';
 import { CollapsibleRailGroup } from './collapsible-rail-group';
+import { usePanelMaximize } from '@/components/layout/panel-maximize-context';
 
 const MOBILE_SECTION_ACTION_CLASS =
   'mr-1 shrink-0 rounded-sm p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground';
@@ -48,6 +51,7 @@ export function TerminalDockActions({ activePanel, panels }: IDockviewHeaderActi
   const { openTerminal, onCollapse, extraDropdownGroups, containerEnabled, defaultScope, global } =
     useTerminalDock();
   const isMobile = useIsMobile();
+  const maximize = usePanelMaximize();
   const [, forceRender] = useState(0);
   // Mobile: the cramped "all terminals" dropdown is replaced by a full-screen
   // worktree-grouped list (the mobile equivalent of the desktop rail).
@@ -295,6 +299,21 @@ export function TerminalDockActions({ activePanel, panels }: IDockviewHeaderActi
             : undefined
         }
       />
+      {maximize && (
+        <button
+          onClick={maximize.toggle}
+          className="flex h-8 w-8 items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground border-l border-border"
+          aria-label={maximize.maximized ? 'Show page beside terminals' : 'Maximize terminals'}
+          aria-pressed={maximize.maximized}
+          title={`${maximize.maximized ? 'Show page' : 'Maximize'} (${shortcutText(maximize.shortcut)})`}
+        >
+          {maximize.maximized ? (
+            <RiFullscreenExitLine className="size-3" />
+          ) : (
+            <RiFullscreenLine className="size-3" />
+          )}
+        </button>
+      )}
       <button
         onClick={onCollapse}
         className="flex h-8 w-8 items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground border-l border-border"

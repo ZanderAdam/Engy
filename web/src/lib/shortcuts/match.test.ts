@@ -92,6 +92,11 @@ describe('shortcut matching', () => {
       expect(shortcutForEvent(event, { ...windows, ...inTerminal })).toBe('toggleTerminal');
     });
 
+    it('[FR-TERMINAL-2340] should fire the maximize toggle with focus in a terminal', () => {
+      const event = press({ key: '~', code: 'Backquote', ctrlKey: true, shiftKey: true });
+      expect(shortcutForEvent(event, { ...windows, ...inTerminal })).toBe('toggleTerminalMaximize');
+    });
+
     it('[FR-TERMINAL-1110] should leave Ctrl+letter readline keys to a focused terminal', () => {
       for (const key of ['k', 'p']) {
         const event = press({ key, ctrlKey: true });

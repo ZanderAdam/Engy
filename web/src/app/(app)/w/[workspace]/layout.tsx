@@ -69,7 +69,6 @@ import { VoiceProvider } from '@/components/voice/voice-context';
 const TERMINAL_CONFIG = {
   defaultWidth: 480,
   minWidth: 240,
-  maxWidth: 900,
   storageKey: 'engy-terminal-width',
 } as const;
 
@@ -632,6 +631,7 @@ export default function WorkspaceLayout({ children }: { children: React.ReactNod
           rightCollapsed={terminalCollapsed}
           onRightCollapsedChange={setTerminalCollapsed}
           rightShortcut="toggleTerminal"
+          rightMaximizeShortcut="toggleTerminalMaximize"
           isMobile={isMobile}
           rightRail={
             !isMobile

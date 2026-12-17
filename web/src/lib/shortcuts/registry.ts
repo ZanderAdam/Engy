@@ -3,6 +3,7 @@ export type ShortcutId =
   | 'search'
   | 'quickCapture'
   | 'toggleTerminal'
+  | 'toggleTerminalMaximize'
   | 'toggleBottomTerminal'
   | 'focusTerminal'
   | 'toggleLeftPanel'
@@ -89,6 +90,13 @@ export const SHORTCUTS: ShortcutDef[] = [
     label: 'Toggle terminal sidebar',
     group: 'Terminal',
     bindings: [{ ctrl: true, code: 'Backquote' }],
+    whileTyping: true,
+  },
+  {
+    id: 'toggleTerminalMaximize',
+    label: 'Maximize terminal sidebar (hide page)',
+    group: 'Terminal',
+    bindings: [{ ctrl: true, shift: true, code: 'Backquote' }],
     whileTyping: true,
   },
   {

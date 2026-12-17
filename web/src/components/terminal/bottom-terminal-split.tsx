@@ -6,6 +6,7 @@ import { useTabId } from '@/components/tabs/tab-context';
 import type { TerminalRevealEvent } from '@/components/terminal/terminal-link';
 import { useShortcut } from '@/lib/shortcuts';
 import { BottomTerminalProvider } from '@/components/layout/workspace-terminal-context';
+import { useShowCenter } from '@/components/layout/panel-maximize-context';
 import {
   useVerticalPanelResize,
   type VerticalPanelConfig,
@@ -92,7 +93,20 @@ export function BottomTerminalSplit({
     localStorage.setItem(COLLAPSED_STORAGE_KEY, collapsed ? 'false' : 'true');
   }, [collapsed]);
 
-  useShortcut('toggleBottomTerminal', () => setCollapsed(!collapsed), !isMobile);
+  const showCenter = useShowCenter();
+  const expand = useCallback(() => {
+    showCenter?.();
+    setCollapsed(false);
+  }, [showCenter, setCollapsed]);
+
+  useShortcut(
+    'toggleBottomTerminal',
+    () => {
+      if (collapsed) expand();
+      else setCollapsed(true);
+    },
+    !isMobile,
+  );
 
   const tabId = useTabId();
   useEffect(() => {
@@ -100,18 +114,14 @@ export function BottomTerminalSplit({
       const detail = (e as CustomEvent<TerminalRevealEvent>).detail;
       if (detail.dock !== 'shell') return;
       if (detail.tabId !== undefined && detail.tabId !== tabId) return;
-      setCollapsed(false);
+      expand();
     }
     window.addEventListener('terminal:reveal', onReveal);
     return () => window.removeEventListener('terminal:reveal', onReveal);
-  }, [tabId, setCollapsed]);
+  }, [tabId, expand]);
 
   const handleCollapse = useCallback(() => {
     setCollapsed(true);
-  }, [setCollapsed]);
-
-  const handleReveal = useCallback(() => {
-    setCollapsed(false);
   }, [setCollapsed]);
 
   const ctxValue = useMemo(() => ({ collapsed, setCollapsed }), [collapsed, setCollapsed]);
@@ -166,7 +176,7 @@ export function BottomTerminalSplit({
               key={scopeKey}
               onCollapse={handleCollapse}
               // The Command Center dock also holds shell sessions and reveals itself.
-              onReveal={commandCenter ? undefined : handleReveal}
+              onReveal={commandCenter ? undefined : expand}
               defaultScope={scope}
               extraDropdownGroups={shellDropdownGroups}
               containerEnabled={containerEnabled}
