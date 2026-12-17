@@ -33,7 +33,7 @@
 }
 
 .dockview-theme-engy .dv-inactive-tab {
-  opacity: 0.4;
+  opacity: 0.6;
 }
 
 /* Hidden because custom tab renderer (TerminalDockTab) provides its own close button */
@@ -41,7 +41,12 @@
   display: none;
 }
 
-/* The tab strip is a fixed-height (32px) horizontal row, but dockview's base
+/* Terminal tabs carry two lines (title + branch), so their strip is taller. */
+.dockview-theme-engy.dockview-theme-engy-terminal {
+  --dv-tabs-and-actions-container-height: 40px;
+}
+
+/* The tab strip is a fixed-height horizontal row, but dockview's base
    rule sets `overflow: auto`. When tabs overflow horizontally the resulting
    scrollbar steals vertical space, which triggers a spurious vertical scrollbar
    that overlaps the tab text. Constrain scrolling to the horizontal axis.
@@ -52,4 +57,5 @@
 .dockview-theme-engy .dv-tabs-container {
   overflow-x: auto;
   overflow-y: hidden;
+  scrollbar-width: thin;
 }

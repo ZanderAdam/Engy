@@ -19,6 +19,11 @@ import { useSessionBranch } from './use-session-branch';
 import { AttentionBadge } from './attention-badge';
 import { canParkTerminal, useParkSession } from './use-park-session';
 
+function stoppedBadgeText(tab: TerminalTab): string | null {
+  if (!isStoppedTerminal(tab.status)) return null;
+  return tab.status === 'dormant' ? 'parked' : 'exited';
+}
+
 function collapseLabel(label: string): string {
   const parts = label.split('/').filter(Boolean);
   if (parts.length <= 2) return label;
@@ -49,6 +54,7 @@ export function TerminalDockTab({ api, params }: IDockviewPanelHeaderProps<Termi
   const { branch } = useSessionBranch(tab.scope);
   const isDir = tab.scope.scopeType === 'dir';
   const displayLabel = isDir ? collapseLabel(mainLabel) : mainLabel;
+  const stoppedBadge = stoppedBadgeText(tab);
 
   function commitRename(value: string) {
     const trimmed = value.trim();
@@ -89,7 +95,7 @@ export function TerminalDockTab({ api, params }: IDockviewPanelHeaderProps<Termi
 
   const labelSpan = (
     <span
-      className="flex min-w-0 flex-col justify-center gap-0.5"
+      className="flex min-w-0 flex-col justify-center gap-1"
       onDoubleClick={() => {
         setEditStartLabel(renameSeed);
         setIsEditing(true);
@@ -99,13 +105,10 @@ export function TerminalDockTab({ api, params }: IDockviewPanelHeaderProps<Termi
         <span className="truncate leading-tight">{displayLabel}</span>
         <AttentionBadge needsAttention={tab.needsAttention} />
       </span>
-      {branch ? (
-        <span className="truncate font-mono text-[9px] leading-none text-muted-foreground">
-          {branch}
-        </span>
-      ) : (
-        <span aria-hidden className="h-2.5" />
-      )}
+      <span className="flex min-h-2.5 min-w-0 items-center gap-1.5 font-mono text-[10px] leading-none text-muted-foreground">
+        {branch && <span className="truncate">{branch}</span>}
+        {stoppedBadge && <span className="shrink-0">[{stoppedBadge}]</span>}
+      </span>
     </span>
   );
 
@@ -131,11 +134,6 @@ export function TerminalDockTab({ api, params }: IDockviewPanelHeaderProps<Termi
             </TooltipContent>
           </Tooltip>
         </TooltipProvider>
-      )}
-      {isStoppedTerminal(tab.status) && (
-        <span className="shrink-0 text-[9px] text-muted-foreground">
-          {tab.status === 'dormant' ? '[parked]' : '[exited]'}
-        </span>
       )}
       {canPark && (
         <button

@@ -116,7 +116,7 @@ interface TerminalManagerProps {
 
 const ENGY_THEME = {
   name: 'engy',
-  className: 'dockview-theme-engy',
+  className: 'dockview-theme-engy dockview-theme-engy-terminal',
 };
 
 const COMPONENTS = { terminal: TerminalDockPanel };
