@@ -1877,6 +1877,29 @@ describe('Terminal WebSocket Server', () => {
       });
     });
 
+    it('[FR-TERMINAL-2310] should broadcast a retitled sessions change when a browser reports a new OSC title', async () => {
+      const daemonWs = await connectDaemonRelay(port);
+      const spawnPromise = waitForMessage(daemonWs);
+      const browser = await connectBrowser(port, { sessionId: 'sess-osc', workingDir: '/tmp' });
+      await spawnPromise;
+
+      const events: string[] = [];
+      state.fileChangeListeners.add({
+        readyState: 1,
+        OPEN: 1,
+        send: (d: string) => events.push(d),
+      } as unknown as import('ws').WebSocket);
+
+      browser.send(JSON.stringify({ t: 'title', sessionId: 'sess-osc', title: 'npm test' }));
+
+      await vi.waitFor(() => {
+        const retitled = events
+          .map((e) => JSON.parse(e) as { type: string; payload: { action?: string } })
+          .filter((e) => e.type === 'TERMINAL_SESSIONS_CHANGE' && e.payload.action === 'retitled');
+        expect(retitled).toHaveLength(1);
+      });
+    });
+
     it('[FR-TERMINAL-410] should answer a browser ping with pong without forwarding it to the daemon', async () => {
       const daemonWs = await connectDaemonRelay(port);
       const spawnPromise = waitForMessage(daemonWs);

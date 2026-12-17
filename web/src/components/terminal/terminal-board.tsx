@@ -1,7 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef } from 'react';
-import { RiAddLine, RiArrowDownSLine, RiArrowRightSLine, RiTaskLine } from '@remixicon/react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  RiAddLine,
+  RiArrowDownSLine,
+  RiArrowRightSLine,
+  RiCloseLine,
+  RiTaskLine,
+} from '@remixicon/react';
+import { toast } from 'sonner';
 import { MobileIdentityBar } from '@/components/layout/mobile-identity-bar';
 import {
   MobileOverlayProvider,
@@ -14,11 +21,13 @@ import { ThreePanelLayout } from '@/components/layout/three-panel-layout';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { useAllTerminals } from '@/hooks/use-all-terminals';
+import { useCanHover } from '@/hooks/use-can-hover';
 import { useNow } from '@/hooks/use-now';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { formatRelativeTime } from '@/lib/relative-time';
 import { trpc } from '@/lib/trpc';
 import { cn } from '@/lib/utils';
+import { CloseTerminalDialog } from './close-terminal-dialog';
 import { COMMAND_CENTER_GROUP_KEY } from './command-center/use-command-center-mode';
 import { sessionToTab, type SessionListItem } from './session-to-tab';
 import {
@@ -93,11 +102,13 @@ function BoardCard({
   number,
   selected,
   onOpen,
+  onClose,
 }: {
   session: SessionListItem;
   number: number | null;
   selected: boolean;
   onOpen: (session: SessionListItem) => void;
+  onClose: (session: SessionListItem) => void;
 }) {
   const tab = sessionToTab(session, '');
   const name = resolveTerminalName(tab);
@@ -106,50 +117,65 @@ function BoardCard({
   const boardStatus = boardStatusOf(session);
   const style = BOARD_STATUS_STYLES[boardStatus];
   const { at, context } = cardDetails(session, boardStatus);
+  const canHover = useCanHover();
   return (
-    <button
-      type="button"
-      onClick={() => onOpen(session)}
-      aria-current={selected || undefined}
-      aria-label={`${number === null ? 'Terminal' : `Terminal ${number}`}: ${name}, ${style.label}`}
-      title={[name, status, branch, context].filter(Boolean).join('\n')}
-      className={cn(
-        'flex min-w-0 flex-col gap-1 border bg-card p-2 text-left hover:bg-muted/50',
-        style.border,
-        style.motion,
-        selected && 'bg-muted ring-2 ring-inset ring-primary hover:bg-muted',
-      )}
-    >
-      <span className="flex items-center gap-1.5">
-        <span
-          className={cn(
-            'flex h-5 min-w-5 shrink-0 items-center justify-center rounded-[5px] px-1 text-[10px] font-semibold tabular-nums',
-            style.badge,
-          )}
-          aria-hidden
-        >
-          {number ?? '·'}
+    <div className="group/card relative flex min-w-0">
+      <button
+        type="button"
+        onClick={() => onOpen(session)}
+        aria-current={selected || undefined}
+        aria-label={`${number === null ? 'Terminal' : `Terminal ${number}`}: ${name}, ${style.label}`}
+        title={[name, status, branch, context].filter(Boolean).join('\n')}
+        className={cn(
+          'flex min-w-0 flex-1 flex-col gap-1 border bg-card p-2 text-left hover:bg-muted/50',
+          style.border,
+          style.motion,
+          selected && 'bg-muted ring-2 ring-inset ring-primary hover:bg-muted',
+        )}
+      >
+        <span className="flex items-center gap-1.5 pr-5">
+          <span
+            className={cn(
+              'flex h-5 min-w-5 shrink-0 items-center justify-center rounded-[5px] px-1 text-[10px] font-semibold tabular-nums',
+              style.badge,
+            )}
+            aria-hidden
+          >
+            {number ?? '·'}
+          </span>
+          <span className="min-w-0 flex-1 truncate text-xs font-semibold">{name}</span>
+          {at !== null && <CardTime at={at} />}
         </span>
-        <span className="min-w-0 flex-1 truncate text-xs font-semibold">{name}</span>
-        {at !== null && <CardTime at={at} />}
-      </span>
-      {status && <span className="truncate text-[11px] text-foreground/80">{status}</span>}
-      {branch && (
-        <span className="truncate font-mono text-[10px] text-muted-foreground">{branch}</span>
-      )}
-      {context && (
-        <span
-          className={cn(
-            'truncate text-[11px]',
-            boardStatus === 'needs' && 'text-amber-400',
-            boardStatus === 'error' && 'text-destructive',
-            boardStatus !== 'needs' && boardStatus !== 'error' && 'text-muted-foreground',
-          )}
-        >
-          {context}
-        </span>
-      )}
-    </button>
+        {status && <span className="truncate text-[11px] text-foreground/80">{status}</span>}
+        {branch && (
+          <span className="truncate font-mono text-[10px] text-muted-foreground">{branch}</span>
+        )}
+        {context && (
+          <span
+            className={cn(
+              'truncate text-[11px]',
+              boardStatus === 'needs' && 'text-amber-400',
+              boardStatus === 'error' && 'text-destructive',
+              boardStatus !== 'needs' && boardStatus !== 'error' && 'text-muted-foreground',
+            )}
+          >
+            {context}
+          </span>
+        )}
+      </button>
+      <button
+        type="button"
+        aria-label={`Close ${name}`}
+        title="Close terminal"
+        onClick={() => onClose(session)}
+        className={cn(
+          'absolute right-1.5 top-2 rounded-sm p-0.5 text-muted-foreground hover:bg-muted-foreground/20 hover:text-foreground focus-visible:opacity-100',
+          canHover && 'opacity-0 group-hover/card:opacity-100',
+        )}
+      >
+        <RiCloseLine className="size-3.5" />
+      </button>
+    </div>
   );
 }
 
@@ -198,6 +224,7 @@ function BoardLane({
   numberOf,
   selectedId,
   onOpen,
+  onClose,
   onNewTerminal,
 }: {
   row: BoardRow;
@@ -205,6 +232,7 @@ function BoardLane({
   numberOf: (sessionId: string) => number | null;
   selectedId: string | null;
   onOpen: (session: SessionListItem) => void;
+  onClose: (session: SessionListItem) => void;
   onNewTerminal: (scope: TerminalScope) => void;
 }) {
   const count = row.sessions.length;
@@ -245,6 +273,7 @@ function BoardLane({
               number={numberOf(session.sessionId)}
               selected={session.sessionId === selectedId}
               onOpen={onOpen}
+              onClose={onClose}
             />
           ))}
         </div>
@@ -274,10 +303,11 @@ interface BoardProps {
   numberOf: (sessionId: string) => number | null;
   selectedId: string | null;
   onOpen: (session: SessionListItem) => void;
+  onClose: (session: SessionListItem) => void;
   onNewTerminal: (scope: TerminalScope) => void;
 }
 
-function Board({ rows, numberOf, selectedId, onOpen, onNewTerminal }: BoardProps) {
+function Board({ rows, numberOf, selectedId, onOpen, onClose, onNewTerminal }: BoardProps) {
   const collapsedLanes = useCollapsedBoardLanes();
   return (
     <div className="flex flex-col gap-3">
@@ -293,6 +323,7 @@ function Board({ rows, numberOf, selectedId, onOpen, onNewTerminal }: BoardProps
           numberOf={numberOf}
           selectedId={selectedId}
           onOpen={onOpen}
+          onClose={onClose}
           onNewTerminal={onNewTerminal}
         />
       ))}
@@ -387,6 +418,10 @@ export function TerminalBoardPage() {
     markMounted,
   } = useSideDock({ waitForMount: isMobile });
   const collapseDock = useCallback(() => setDockCollapsed(true), [setDockCollapsed]);
+  const [closingSession, setClosingSession] = useState<SessionListItem | null>(null);
+  const closeSession = trpc.terminal.closeSession.useMutation({
+    onError: (err) => toast.error(err.message),
+  });
   const revealDock = useCallback(() => setDockCollapsed(false), [setDockCollapsed]);
 
   const rows = useMemo(
@@ -414,13 +449,24 @@ export function TerminalBoardPage() {
   const newTerminal = (scope: TerminalScope) => runInDock(() => openNewTerminal(scope));
 
   const content = (
-    <BoardContent
-      rows={rows}
-      numberOf={numberOf}
-      selectedId={activeTerminalId}
-      onOpen={openSession}
-      onNewTerminal={newTerminal}
-    />
+    <>
+      <BoardContent
+        rows={rows}
+        numberOf={numberOf}
+        selectedId={activeTerminalId}
+        onOpen={openSession}
+        onClose={setClosingSession}
+        onNewTerminal={newTerminal}
+      />
+      <CloseTerminalDialog
+        open={closingSession !== null}
+        onOpenChange={(open) => {
+          if (!open) setClosingSession(null);
+        }}
+        label={closingSession ? resolveTerminalName(sessionToTab(closingSession, '')) : ''}
+        onConfirm={() => closeSession.mutate({ sessionId: closingSession!.sessionId })}
+      />
+    </>
   );
 
   if (isMobile) {

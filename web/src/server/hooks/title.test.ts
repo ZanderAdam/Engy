@@ -164,6 +164,25 @@ describe('hooks/title', () => {
       );
     });
 
+    it('[FR-TERMINAL-2310] broadcasts a retitled sessions change so the board refreshes', () => {
+      const events: unknown[] = [];
+      ctx.state.fileChangeListeners.add({
+        readyState: 1,
+        OPEN: 1,
+        send: (data: string) => {
+          const event = JSON.parse(data) as { type: string; payload: unknown };
+          if (event.type === 'TERMINAL_SESSIONS_CHANGE') events.push(event.payload);
+        },
+      } as unknown as WebSocket);
+      const sessionId = 'sess-retitle';
+      const meta = baseMeta({ groupKey: 'ws-1/initial' });
+      recordSessionStart(sessionId, meta);
+
+      handleStopTitle(stopPayload(), meta, makeState(sessionId, meta), sessionId);
+
+      expect(events).toEqual([{ action: 'retitled', sessionId, groupKey: 'ws-1/initial' }]);
+    });
+
     it('is a no-op when the browser echoes the derived title back (matches meta.lastTitle)', () => {
       const sessionId = 'sess-6';
       const meta = baseMeta({ lastTitle: 'Fixed the flaky title test' });

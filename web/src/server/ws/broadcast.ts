@@ -40,13 +40,21 @@ interface QuestionChangeEvent {
 interface TerminalSessionsChangeEvent {
   type: 'TERMINAL_SESSIONS_CHANGE';
   payload: {
-    action: 'created' | 'destroyed' | 'attached' | 'detached' | 'renamed' | 'regrouped' | 'parked';
+    action:
+      | 'created'
+      | 'destroyed'
+      | 'attached'
+      | 'detached'
+      | 'renamed'
+      | 'retitled'
+      | 'regrouped'
+      | 'parked';
     brief?: string;
     sessionId: string;
     groupKey?: string;
     newLabel?: string;
     railGroup?: TerminalRailGroup | null;
-    // 'killed' = deliberate teardown (user kill / terminal_close) — the UI
+    // 'killed' = deliberate teardown (user kill / terminal_close / board close) — the UI
     // removes the tab. A natural PTY exit omits it so the tab stays visible
     // with its final output.
     reason?: 'killed';

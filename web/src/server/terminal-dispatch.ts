@@ -904,20 +904,17 @@ export function parkTerminalSession(
 }
 
 /**
- * Server-originated close of an agent-spawned terminal (terminal_close):
- * signals the daemon to kill the PTY (SIGTERM, SIGKILL after 3s) and tears
- * down the server-side session state. Returns false when no daemon is
- * connected — the PTY would survive unkilled, so the close is refused.
- * (Deliberately stricter than a browser kill, which tears down server state
- * daemon or not: the agent gets a clear retry signal instead of a silently
- * orphaned PTY, and the sync handler reconciles state once a daemon returns.)
+ * Returns false when no daemon is connected. Stricter than a socket kill, which
+ * tears down server state daemon or not: the caller gets a retry signal instead
+ * of a silently orphaned PTY, and the sync handler reconciles state once a
+ * daemon returns.
  */
-export function closeAgentTerminal(state: AppState, sessionId: string): boolean {
+export function closeTerminalSession(state: AppState, sessionId: string): boolean {
   const daemon = state.terminalDaemon;
   if (!daemon || daemon.readyState !== daemon.OPEN) return false;
   daemon.send(JSON.stringify({ t: 'kill', sessionId } satisfies TerminalKillCmd));
   destroyTerminalSession(state, sessionId);
-  console.log(`[dispatch] agent-closed terminal ${sessionId.slice(0, 8)}`);
+  console.log(`[dispatch] server-closed terminal ${sessionId.slice(0, 8)}`);
   return true;
 }
 

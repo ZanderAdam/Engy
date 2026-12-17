@@ -27,7 +27,7 @@ import { dispatchContainerUp } from './server';
 import { broadcastTerminalSessionsChange, broadcastTerminalActivityChange } from './broadcast';
 import { persistTerminalSession, deletePersistedTerminalSession } from './terminal-session-store';
 import { applyActivityState, flushIdleSession } from '../hooks/activity';
-import { clearAttention } from '../hooks/title';
+import { clearAttention, storeLastTitle } from '../hooks/title';
 import { resetTurnTracking } from '../hooks/turn';
 import {
   destroyTerminalSession,
@@ -45,7 +45,6 @@ import { sessionAgentUrls } from '../terminal-link';
 import { clearLiveTargetsForSession } from '../live-comment-targets';
 import {
   recordSessionStart,
-  updateSessionSummary,
   markSessionClosed,
   terminalSessionKey,
 } from './terminal-session-history';
@@ -431,11 +430,7 @@ async function handleTerminalConnection(
         const ownsTitle = meta && meta.agentType !== 'claude';
         if (msg.sessionId === sessionId && ownsTitle && typeof msg.title === 'string') {
           const title = sanitizeOscTitle(msg.title);
-          if (title && title !== meta.lastTitle) {
-            meta.lastTitle = title;
-            persistTerminalSession(sessionId, meta);
-            updateSessionSummary(terminalSessionKey(sessionId, meta), title);
-          }
+          if (title && title !== meta.lastTitle) storeLastTitle(sessionId, meta, title);
         }
       } catch {
         console.warn('[terminal] Failed to parse title message');

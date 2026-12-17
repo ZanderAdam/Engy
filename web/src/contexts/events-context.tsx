@@ -43,6 +43,7 @@ interface TerminalSessionsChangePayload {
     | 'attached'
     | 'detached'
     | 'renamed'
+    | 'retitled'
     | 'regrouped'
     | 'parked';
   brief?: string;

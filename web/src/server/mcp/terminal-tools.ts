@@ -6,7 +6,7 @@ import type { StoredEvidence } from '../db/schema';
 import {
   SPAWN_WARN_ABOVE,
   checkSpawnLimits,
-  closeAgentTerminal,
+  closeTerminalSession,
   countAgentSpawnedSessions,
   createDispatch,
   dispatchRefusal,
@@ -377,7 +377,7 @@ export function registerTerminalTools(mcp: McpServer, callerTerminalSessionId?: 
             : 'That terminal was opened by the user — agents can only close terminals they spawned via terminal_spawn.',
         );
       }
-      if (!closeAgentTerminal(state, sessionId)) {
+      if (!closeTerminalSession(state, sessionId)) {
         return mcpError('No terminal daemon connected — cannot kill the PTY, close refused.');
       }
       return mcpResult({ ok: true, sessionId, closed: meta.scopeLabel });

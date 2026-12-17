@@ -38,6 +38,25 @@ describe('terminal router', () => {
     ctx.cleanup();
   });
 
+  function fakeDaemon(sent: string[]) {
+    return { readyState: 1, OPEN: 1, send: (d: string) => sent.push(d) } as unknown as WebSocket;
+  }
+
+  function addBrowser(sessionId: string): { frames: string[]; closed: () => boolean } {
+    const frames: string[] = [];
+    let closed = false;
+    const ws = {
+      readyState: WebSocket.OPEN,
+      OPEN: WebSocket.OPEN,
+      send: (data: string) => frames.push(data),
+      close: () => {
+        closed = true;
+      },
+    } as unknown as WebSocket;
+    state.terminalSessions.set(sessionId, new Set([ws]));
+    return { frames, closed: () => closed };
+  }
+
   describe('resolveLink', () => {
     it('[FR-TERMINAL-1210] should resolve a live session to its workspace and project', async () => {
       state.terminalSessionMeta.set('s1', {
@@ -140,9 +159,9 @@ describe('terminal router', () => {
     });
 
     it('[FR-TERMINAL-1240] should refuse unknown, dormant and plain-shell sessions', async () => {
-      await expect(caller.terminal.setOrchestrator({ sessionId: 'ghost', enabled: true })).rejects.toThrow(
-        'not found',
-      );
+      await expect(
+        caller.terminal.setOrchestrator({ sessionId: 'ghost', enabled: true }),
+      ).rejects.toThrow('not found');
       addSession(state, 'sleeping');
       state.terminalSessionMeta.get('sleeping')!.dormant = true;
       await expect(
@@ -150,19 +169,18 @@ describe('terminal router', () => {
       ).rejects.toThrow('not found');
       addSession(state, 'shell');
       state.terminalSessionMeta.get('shell')!.agentType = undefined;
-      await expect(caller.terminal.setOrchestrator({ sessionId: 'shell', enabled: true })).rejects.toThrow(
-        'Only agent terminals',
-      );
+      await expect(
+        caller.terminal.setOrchestrator({ sessionId: 'shell', enabled: true }),
+      ).rejects.toThrow('Only agent terminals');
     });
   });
 
   describe('startOrchestrator', () => {
-    function fakeDaemon(sent: string[]) {
-      return { readyState: 1, OPEN: 1, send: (d: string) => sent.push(d) } as unknown as WebSocket;
-    }
-
     beforeEach(() => {
-      ctx.db.insert(workspaces).values({ name: 'WS', slug: 'ws', repos: ['/repo'] }).run();
+      ctx.db
+        .insert(workspaces)
+        .values({ name: 'WS', slug: 'ws', repos: ['/repo'] })
+        .run();
     });
 
     it('[FR-TERMINAL-1260] should spawn a workspace-scope agent terminal and mark it orchestrator', async () => {
@@ -249,7 +267,10 @@ describe('terminal router', () => {
       await expect(caller.terminal.startOrchestrator({ workspaceSlug: 'ws' })).rejects.toThrow(
         'No terminal daemon',
       );
-      ctx.db.update(workspaces).set({ agentSettings: { claude: { active: false } } }).run();
+      ctx.db
+        .update(workspaces)
+        .set({ agentSettings: { claude: { active: false } } })
+        .run();
       await expect(caller.terminal.startOrchestrator({ workspaceSlug: 'ws' })).rejects.toThrow(
         'deactivated',
       );
@@ -283,6 +304,62 @@ describe('terminal router', () => {
       await expect(
         caller.terminal.discardDormantSession({ sessionId: 'never-existed' }),
       ).resolves.toEqual({ ok: true });
+    });
+  });
+
+  describe('closeSession', () => {
+    it('[FR-TERMINAL-2300] should kill a live session and end its open sockets', async () => {
+      const sent: string[] = [];
+      state.terminalDaemon = fakeDaemon(sent);
+      addSession(state, 'live-sess');
+      const browser = addBrowser('live-sess');
+      const events: string[] = [];
+      state.fileChangeListeners.add({
+        readyState: WebSocket.OPEN,
+        OPEN: WebSocket.OPEN,
+        send: (data: string) => events.push(data),
+      } as unknown as WebSocket);
+
+      await caller.terminal.closeSession({ sessionId: 'live-sess' });
+
+      expect(sent.map((s) => JSON.parse(s))).toContainEqual({ t: 'kill', sessionId: 'live-sess' });
+      expect(state.terminalSessionMeta.has('live-sess')).toBe(false);
+      expect(JSON.parse(browser.frames[0])).toMatchObject({ t: 'exit', sessionId: 'live-sess' });
+      expect(browser.closed()).toBe(true);
+      expect(events.map((e) => JSON.parse(e))).toContainEqual({
+        type: 'TERMINAL_SESSIONS_CHANGE',
+        payload: expect.objectContaining({
+          action: 'destroyed',
+          sessionId: 'live-sess',
+          reason: 'killed',
+        }),
+      });
+    });
+
+    it('[FR-TERMINAL-2300] should refuse and keep the session when no daemon is connected', async () => {
+      addSession(state, 'live-sess');
+
+      await expect(caller.terminal.closeSession({ sessionId: 'live-sess' })).rejects.toThrow(
+        /daemon/,
+      );
+      expect(state.terminalSessionMeta.has('live-sess')).toBe(true);
+    });
+
+    it('[FR-TERMINAL-2300] should refuse to close a dormant session', async () => {
+      state.terminalDaemon = fakeDaemon([]);
+      addSession(state, 'dormant-sess');
+      state.terminalSessionMeta.get('dormant-sess')!.dormant = true;
+
+      await expect(caller.terminal.closeSession({ sessionId: 'dormant-sess' })).rejects.toThrow(
+        /already stopped/,
+      );
+      expect(state.terminalSessionMeta.has('dormant-sess')).toBe(true);
+    });
+
+    it('[FR-TERMINAL-2300] should succeed for a session that is already gone', async () => {
+      await expect(caller.terminal.closeSession({ sessionId: 'never-existed' })).resolves.toEqual({
+        ok: true,
+      });
     });
   });
 
@@ -371,21 +448,6 @@ describe('terminal router', () => {
       } as unknown as WebSocket;
       state.daemon = daemon;
       state.terminalDaemon = daemon;
-    }
-
-    function addBrowser(sessionId: string): { frames: string[]; closed: () => boolean } {
-      const frames: string[] = [];
-      let closed = false;
-      const ws = {
-        readyState: WebSocket.OPEN,
-        OPEN: WebSocket.OPEN,
-        send: (data: string) => frames.push(data),
-        close: () => {
-          closed = true;
-        },
-      } as unknown as WebSocket;
-      state.terminalSessions.set(sessionId, new Set([ws]));
-      return { frames, closed: () => closed };
     }
 
     it('[FR-TERMINAL-1070] should kill the PTY and keep the session dormant', async () => {

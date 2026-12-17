@@ -15,6 +15,7 @@ import {
 } from '@/lib/terminal-image';
 import {
   broadcastDispatchFlags,
+  closeTerminalSession,
   connectWorker,
   destroyTerminalSession,
   disconnectWorker,
@@ -166,6 +167,27 @@ export const terminalRouter = router({
       destroyTerminalSession(state, input.sessionId);
       return { ok: true };
     }),
+
+  // The Command Center board closes a terminal it holds no socket for: its dock
+  // may not be mounted (the mobile sheet), so the kill goes through the server.
+  closeSession: publicProcedure.input(z.object({ sessionId: z.string() })).mutation(({ input }) => {
+    const state = getAppState();
+    const meta = state.terminalSessionMeta.get(input.sessionId);
+    if (!meta) return { ok: true };
+    if (meta.dormant) {
+      throw new TRPCError({
+        code: 'PRECONDITION_FAILED',
+        message: 'This terminal is already stopped. Refresh the board.',
+      });
+    }
+    if (!closeTerminalSession(state, input.sessionId)) {
+      throw new TRPCError({
+        code: 'PRECONDITION_FAILED',
+        message: 'No daemon connected, so the session cannot stop. Start the daemon and retry.',
+      });
+    }
+    return { ok: true };
+  }),
 
   // A dormant Claude session restores with `--resume`, so parking only has to
   // stop the PTY. Other agents have no id to resume, and an agent-spawned

@@ -19,11 +19,6 @@ interface CloseTerminalDialogProps {
   onConfirm: () => void;
 }
 
-// Shared confirmation for the three surfaces that can end a terminal session:
-// the dock tab, the desktop rail's expanded list, and the mobile terminal list.
-// Each closes the panel its own way (api.close(), a terminal:close event, or a
-// panel lookup) but they all converge on the same removal → session kill, so
-// the prompt and the deferral below are owned here.
 export function CloseTerminalDialog({
   open,
   onOpenChange,

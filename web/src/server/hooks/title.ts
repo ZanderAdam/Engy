@@ -3,8 +3,12 @@ import type { TerminalTitleMsg } from '@engy/common';
 import { sanitizeOscTitle } from '@/lib/osc-title';
 import type { AppState, TerminalSessionMeta } from '../trpc/context';
 import { persistTerminalSession } from '../ws/terminal-session-store';
-import { updateSessionSummary } from '../ws/terminal-session-history';
-import { broadcastSessionActivity, broadcastTerminalAttention } from '../ws/broadcast';
+import { terminalSessionKey, updateSessionSummary } from '../ws/terminal-session-history';
+import {
+  broadcastSessionActivity,
+  broadcastTerminalAttention,
+  broadcastTerminalSessionsChange,
+} from '../ws/broadcast';
 import { ATTENTION_NOTIFICATION_TYPES, isSubagentEvent, resolveNotificationType } from './shared';
 import type { HookHandler } from './types';
 
@@ -40,11 +44,16 @@ export const handleStopTitle: HookHandler = (payload, meta, state, sessionId) =>
   const title = deriveTitle(message);
   if (!title || title === meta.lastTitle) return;
 
-  meta.lastTitle = title;
-  persistTerminalSession(sessionId, meta);
-  updateSessionSummary(meta.resumedFrom ?? sessionId, title);
+  storeLastTitle(sessionId, meta, title);
   pushTitleToAttachedBrowsers(state, sessionId, title);
 };
+
+export function storeLastTitle(sessionId: string, meta: TerminalSessionMeta, title: string): void {
+  meta.lastTitle = title;
+  persistTerminalSession(sessionId, meta);
+  updateSessionSummary(terminalSessionKey(sessionId, meta), title);
+  broadcastTerminalSessionsChange('retitled', sessionId, meta.groupKey);
+}
 
 /** Stores Claude's own conversation name, which SessionStart and UserPromptSubmit carry. */
 export const handleSessionTitle: HookHandler = (payload, meta, _state, sessionId) => {
