@@ -19,7 +19,7 @@ import { stripControlChars, toBracketedPaste } from "./bracketed-paste";
 import { useTerminalImageUpload } from "./use-terminal-image-upload";
 import { canFitPane, shouldSendResize } from "./terminal-resize";
 import { applyReconnectSnapshot } from "./terminal-snapshot";
-import { attachTouchScroll } from "./touch-scroll";
+import { attachTouchScroll, scrollTerminalLines } from "./touch-scroll";
 import { altArrowSequence } from "./alt-arrow-keys";
 import { isMacPlatform } from "@/lib/shortcuts/match";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -235,14 +235,13 @@ export function TerminalInstance({ tab, xtermTheme, onStatusChange, onReady, onO
     };
     container.addEventListener('wheel', handleWheel, { passive: true });
 
-    // Touch scrolling is driven here rather than by xterm, whose own touch
-    // handlers bail out while a program has mouse reporting on — which every
-    // agent TUI does. Native scrolling doesn't cover for them either: only
+    // Touch scrolling is driven here, and xterm's own touch handlers never see
+    // the gesture (touch-scroll.ts says why). Native scrolling can't do it: only
     // `.xterm-viewport` scrolls, and `.xterm-screen` overlays it, so a drag
     // lands on the viewport only in the margins beyond the last row/column.
     const detachTouchScroll = attachTouchScroll(container, {
       rows: () => term.rows,
-      scrollLines: (lines) => term.scrollLines(lines),
+      scrollLines: (lines, point) => scrollTerminalLines(term, lines, point),
     });
     // focusin bubbles from xterm's textarea (unlike focus), so any click/keyboard
     // focus re-syncs PTY size when the viewport changed while the panel was hidden,

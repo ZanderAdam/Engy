@@ -1,5 +1,6 @@
+// @vitest-environment jsdom
 import { describe, it, expect, vi } from 'vitest';
-import { attachTouchScroll, createTouchScrollTracker } from './touch-scroll';
+import { attachTouchScroll, createTouchScrollTracker, scrollTerminalLines } from './touch-scroll';
 
 /**
  * A stand-in for the terminal container. `hasPointerCapture` is modelled
@@ -30,6 +31,7 @@ const touch = (clientY: number, pointerId = 1) => ({
   pointerId,
   pointerType: 'touch',
   isPrimary: true,
+  clientX: 40,
   clientY,
 });
 
@@ -53,7 +55,10 @@ describe('terminal touch scrolling', () => {
       target.emit('pointerdown', touch(200));
       target.emit('pointermove', touch(170));
 
-      expect(scrollLines).toHaveBeenCalledWith(3);
+      expect(scrollLines).toHaveBeenCalledWith(
+        3,
+        expect.objectContaining({ clientX: 40, clientY: 170 }),
+      );
     });
 
     it('[FR-TERMINAL-390] should ignore moves it never captured', () => {
@@ -143,6 +148,50 @@ describe('terminal touch scrolling', () => {
       const tracker = createTouchScrollTracker();
       tracker.start(300);
       expect(tracker.advance(100, 0)).toBe(0);
+    });
+  });
+
+  describe('scrollTerminalLines', () => {
+    function createTerminal(type: 'normal' | 'alternate') {
+      const element = document.createElement('div');
+      const screen = document.createElement('div');
+      screen.className = 'xterm-screen';
+      element.append(screen);
+      const wheels: WheelEvent[] = [];
+      element.addEventListener('wheel', (event) => wheels.push(event));
+      return { buffer: { active: { type } }, element, scrollLines: vi.fn(), wheels };
+    }
+
+    it('[FR-TERMINAL-390] should scroll the scrollback on the normal screen', () => {
+      const term = createTerminal('normal');
+
+      scrollTerminalLines(term, -3, { clientX: 40, clientY: 170 });
+
+      expect(term.scrollLines).toHaveBeenCalledWith(-3);
+      expect(term.wheels).toHaveLength(0);
+    });
+
+    it('[FR-TERMINAL-395] should send one wheel line per scrolled line on the alternate screen', () => {
+      const term = createTerminal('alternate');
+
+      scrollTerminalLines(term, -3, { clientX: 40, clientY: 170 });
+
+      expect(term.scrollLines).not.toHaveBeenCalled();
+      expect(term.wheels).toHaveLength(3);
+      for (const wheel of term.wheels) {
+        expect(wheel.deltaY).toBe(-1);
+        expect(wheel.deltaMode).toBe(WheelEvent.DOM_DELTA_LINE);
+        expect(wheel.clientX).toBe(40);
+        expect(wheel.clientY).toBe(170);
+      }
+    });
+
+    it('[FR-TERMINAL-395] should send downward wheel lines when the drag scrolls towards the bottom', () => {
+      const term = createTerminal('alternate');
+
+      scrollTerminalLines(term, 2, { clientX: 40, clientY: 170 });
+
+      expect(term.wheels.map((wheel) => wheel.deltaY)).toEqual([1, 1]);
     });
   });
 });

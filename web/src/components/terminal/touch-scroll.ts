@@ -47,10 +47,15 @@ interface TouchScrollTarget {
   hasPointerCapture(pointerId: number): boolean;
 }
 
+interface TouchPoint {
+  clientX: number;
+  clientY: number;
+}
+
 interface TouchScrollOptions {
   /** Read per move, so a mid-gesture resize uses the current row height. */
   rows: () => number;
-  scrollLines: (lines: number) => void;
+  scrollLines: (lines: number, point: TouchPoint) => void;
 }
 
 /**
@@ -82,7 +87,7 @@ export function attachTouchScroll(
   const onPointerMove: PointerListener = (event) => {
     if (event.pointerType !== 'touch' || !element.hasPointerCapture(event.pointerId)) return;
     const lines = tracker.advance(event.clientY, element.clientHeight / rows());
-    if (lines !== 0) scrollLines(lines);
+    if (lines !== 0) scrollLines(lines, event);
   };
 
   const onPointerRelease: PointerListener = (event) => {
@@ -106,4 +111,40 @@ export function attachTouchScroll(
     element.removeEventListener('pointercancel', onPointerRelease);
     element.removeEventListener('touchmove', swallowTouch, { capture: true });
   };
+}
+
+interface ScrollableTerminal {
+  buffer: { active: { type: 'normal' | 'alternate' } };
+  element: HTMLElement | undefined;
+  scrollLines(amount: number): void;
+}
+
+/**
+ * The alternate screen has no scrollback, so a full-screen TUI such as Codex
+ * scrolls only on wheel input. xterm encodes a wheel event as a mouse report or
+ * as arrow keys, whichever the program asked for, so each line goes to it as one.
+ */
+export function scrollTerminalLines(
+  term: ScrollableTerminal,
+  lines: number,
+  { clientX, clientY }: TouchPoint,
+): void {
+  if (term.buffer.active.type === 'normal') {
+    term.scrollLines(lines);
+    return;
+  }
+  const screen = term.element?.querySelector('.xterm-screen');
+  if (!screen) return;
+  for (let i = 0; i < Math.abs(lines); i++) {
+    screen.dispatchEvent(
+      new WheelEvent('wheel', {
+        deltaY: Math.sign(lines),
+        deltaMode: WheelEvent.DOM_DELTA_LINE,
+        clientX,
+        clientY,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  }
 }

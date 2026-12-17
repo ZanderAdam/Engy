@@ -441,21 +441,7 @@ view sits above `baseY`. Two gestures need help. An upward wheel from the bottom
 gets a forced one-line scroll, because while following, each write resets the
 viewport and sub-line trackpad deltas never accumulate.
 
-Touch drags are handled outright (`touch-scroll.ts` converts drag pixels to
-whole lines), because xterm's own touch handlers bail out while a program has
-mouse reporting on — which agent TUIs do — and native scrolling only covers the
-margins beyond the last row and column, where a drag reaches `.xterm-viewport`
-instead of the `.xterm-screen` overlay. The pane uses **pointer** events and
-takes a pointer capture on the container at `pointerdown`, rather than touch
-events: a finger lands on a `<span>` inside a row, and the first line scrolled
-makes xterm re-render that row and destroy the span, at which point iOS Safari
-stops delivering the gesture (Chrome retargets detached nodes, so this only
-reproduces on a device). The capture keeps the rest of the drag on the
-container. The container's `touch-action: pinch-zoom` is part of the mechanism —
-a browser-claimed pan cancels the pointer stream — and is the narrowest value
-that still works, so two-finger zoom stays with the browser. The trade-off is
-that a single-finger drag always scrolls and can never select text; xterm's
-selection is mouse-driven and never worked from touch anyway.
+Touch drags are handled outright (`touch-scroll.ts` converts drag pixels to whole lines), because native scrolling only covers the margins beyond the last row and column, where a drag reaches `.xterm-viewport` instead of the `.xterm-screen` overlay. On the normal screen the lines scroll the scrollback. The alternate screen has no scrollback, so a full-screen TUI such as Codex (which enters it by default) scrolls only on wheel input: each line goes to `.xterm-screen` as one synthetic `wheel` event, and xterm encodes it as a mouse wheel report or as an arrow key, whichever the program asked for. The pane uses **pointer** events and takes a pointer capture on the container at `pointerdown`, rather than touch events: a finger lands on a `<span>` inside a row, and the first line scrolled makes xterm re-render that row and destroy the span, at which point iOS Safari stops delivering the gesture (Chrome retargets detached nodes, so this only reproduces on a device). The capture keeps the rest of the drag on the container. The container's `touch-action: pinch-zoom` is part of the mechanism — a browser-claimed pan cancels the pointer stream — and is the narrowest value that still works, so two-finger zoom stays with the browser. The trade-off is that a single-finger drag always scrolls and can never select text; xterm's selection is mouse-driven and never worked from touch anyway.
 
 ## Mobile compose
 
@@ -581,7 +567,8 @@ in their title string, e.g. `it('[FR-TERMINAL-010] ...', ...)`, and run
 | FR-TERMINAL-360 | WHEN the user activates a resume entry in the new-terminal dropdown, the system SHALL open a new terminal in the history row's original workingDir (and original containerMode) whose command is `claude --resume <session-id>` with the standard Engy env prefix, permission-mode, and `--add-dir` flags — and without `--session-id` — and SHALL tag the new session's metadata with `resumedFrom: <session-id>`. |
 | FR-TERMINAL-370 | WHILE the Codex agent is active, the new-terminal dropdown SHALL offer a "Resume Codex session…" entry for each directory with recorded Codex session history, opening a terminal running `codex resume` (the CLI's interactive picker) in that directory; directories without any session history SHALL NOT appear in the resume group. |
 | FR-TERMINAL-380 | WHEN the server respawns a session whose stored command contains `--session-id <id>` (daemon lost the PTY), it SHALL rewrite the flag to `--resume <id>` and drop the positional prompt before sending the spawn, keeping every other flag (including `--append-system-prompt`), so the respawned CLI continues the conversation instead of failing on a duplicate session id or resending the original prompt as a new turn. |
-| FR-TERMINAL-390 | WHILE the user drags a single touch point across a terminal pane, the system SHALL scroll the terminal buffer by the whole lines the drag covers — for the whole drag, wherever it started, and whether or not the running program has mouse reporting on — carrying sub-line movement over to later moves within the same drag and discarding it when a new drag starts; WHILE the pane's row height is not measurable (a hidden pane), it SHALL NOT scroll. |
+| FR-TERMINAL-390 | WHILE the user drags a single touch point across a terminal pane on the normal screen, the system SHALL scroll the terminal buffer by the whole lines the drag covers — for the whole drag, wherever it started, and whether or not the running program has mouse reporting on — carrying sub-line movement over to later moves within the same drag and discarding it when a new drag starts; WHILE the pane's row height is not measurable (a hidden pane), it SHALL NOT scroll. |
+| FR-TERMINAL-395 | WHILE the alternate screen is active (a full-screen TUI such as Codex), WHEN the user drags a single touch point across a terminal pane, the system SHALL send each whole line the drag covers to the program as one wheel step at the touch point — a mouse wheel report while the program has mouse reporting on, an arrow key otherwise — instead of scrolling the buffer, which has no scrollback there. |
 | FR-TERMINAL-400 | WHEN the user sends a message from the mobile compose overlay, the system SHALL deliver it to the PTY as a single bracketed paste with line breaks as carriage returns and any paste sentinels in the text stripped, followed by a separate Enter. |
 | FR-TERMINAL-410 | WHEN the browser wakes (`visibilitychange` to visible, or `online`) while its terminal socket is OPEN, the system SHALL send `{ t: 'ping' }` — answered by the server with `{ t: 'pong' }` without daemon involvement — and force-reconnect the socket only IF no pong arrives within 3 seconds; WHEN the socket is not OPEN on wake it SHALL reconnect immediately. |
 | FR-TERMINAL-420 | WHEN the server forwards a `reconnected` snapshot to the pending browsers of a session that has a stored `lastTitle`, it SHALL follow the snapshot with `{ t: 'title', sessionId, title }` to those same browsers. |
