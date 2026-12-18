@@ -39,7 +39,7 @@ describe('agent notifications', () => {
           title: 'An agent asked you a question',
           body: 'Task #42',
           tag: 'question:42',
-          target: { kind: 'question', taskId: 42 },
+          target: { kind: 'question', group: { taskId: 42 } },
         },
       );
     });
@@ -48,7 +48,7 @@ describe('agent notifications', () => {
       expect(questionNotification({ action: 'created', sessionId: 'agent-1' })).toMatchObject({
         body: 'Open Engy to answer',
         tag: 'question:agent-1',
-        target: { kind: 'question' },
+        target: { kind: 'question', group: { sessionId: 'agent-1' } },
       });
     });
 
@@ -75,13 +75,19 @@ describe('agent notifications', () => {
     });
 
     it("[FR-TERMINAL-1310] opens the question dialog of the question's task", () => {
-      expect(notificationClickAction({ kind: 'question', taskId: 7 }, [])).toEqual({
+      expect(notificationClickAction({ kind: 'question', group: { taskId: 7 } }, [])).toEqual({
         kind: 'open-question',
-        taskId: 7,
+        group: { taskId: 7 },
       });
     });
 
-    it('[FR-TERMINAL-1310] only focuses Engy for a question with no task', () => {
+    it("[FR-TERMINAL-1310] opens the question dialog of the question's session when it has no task", () => {
+      expect(
+        notificationClickAction({ kind: 'question', group: { sessionId: 'agent-1' } }, []),
+      ).toEqual({ kind: 'open-question', group: { sessionId: 'agent-1' } });
+    });
+
+    it('[FR-TERMINAL-1310] only focuses Engy for a question with no task and no session', () => {
       expect(notificationClickAction({ kind: 'question' }, [])).toEqual({ kind: 'none' });
     });
   });

@@ -1,6 +1,8 @@
+import type { QuestionGroup } from '@/components/questions/question-groups';
+
 type NotificationTarget =
   | { kind: 'terminal'; sessionId: string }
-  | { kind: 'question'; taskId?: number };
+  | { kind: 'question'; group?: QuestionGroup };
 
 export interface AgentNotification {
   title: string;
@@ -38,14 +40,20 @@ export function questionNotification(change: QuestionChange): AgentNotification 
     title: 'An agent asked you a question',
     body: change.taskId !== undefined ? `Task #${change.taskId}` : 'Open Engy to answer',
     tag: `question:${change.taskId ?? change.sessionId ?? 'session'}`,
-    target: { kind: 'question', taskId: change.taskId },
+    target: { kind: 'question', group: questionGroupOf(change) },
   };
+}
+
+function questionGroupOf(change: QuestionChange): QuestionGroup | undefined {
+  if (change.taskId !== undefined) return { taskId: change.taskId };
+  if (change.sessionId !== undefined) return { sessionId: change.sessionId };
+  return undefined;
 }
 
 type NotificationClickAction =
   | { kind: 'focus-terminal'; sessionId: string }
   | { kind: 'open-path'; path: string }
-  | { kind: 'open-question'; taskId: number }
+  | { kind: 'open-question'; group: QuestionGroup }
   | { kind: 'none' };
 
 export function notificationClickAction(
@@ -53,9 +61,9 @@ export function notificationClickAction(
   visibleDockSessionIds: readonly string[],
 ): NotificationClickAction {
   if (target.kind === 'question') {
-    return target.taskId === undefined
+    return target.group === undefined
       ? { kind: 'none' }
-      : { kind: 'open-question', taskId: target.taskId };
+      : { kind: 'open-question', group: target.group };
   }
   if (visibleDockSessionIds.includes(target.sessionId)) {
     return { kind: 'focus-terminal', sessionId: target.sessionId };

@@ -27,6 +27,7 @@ import { shortcutText } from '@/lib/shortcuts';
 import { useTerminalDock } from './terminal-dock-context';
 import { isStoppedTerminal, type TerminalPanelParams, type TerminalTab } from './types';
 import { TerminalSessionLabel } from './terminal-session-label';
+import { SessionQuestionButton } from '@/components/questions/session-question-button';
 import { TerminalNewMenuContent } from './terminal-new-menu';
 import { TerminalWorkerButton } from './terminal-worker-button';
 import { TerminalOrchestratorButton } from './terminal-orchestrator-button';
@@ -159,6 +160,7 @@ export function TerminalDockActions({ activePanel, panels }: IDockviewHeaderActi
         >
           <TerminalSessionLabel tab={tab} />
         </button>
+        <SessionQuestionButton sessionId={tab.sessionId} className="mt-2" />
         <button
           onClick={() => setClosingTab(tab)}
           aria-label={`Close terminal ${tab.scope.scopeLabel}`}

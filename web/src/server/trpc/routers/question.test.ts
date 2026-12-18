@@ -5,6 +5,30 @@ import { setupTestDb, type TestContext } from '../test-helpers';
 import { getDb } from '../../db/client';
 import { questions, tasks, agentSessions } from '../../db/schema';
 import { eq } from 'drizzle-orm';
+import { listNotices } from '../../terminal-dispatch-store';
+
+function addLiveTerminal(
+  ctx: TestContext,
+  sessionId: string,
+  activityState: 'idle' | 'active',
+): string[] {
+  const sent: string[] = [];
+  ctx.state.terminalDaemon = {
+    readyState: WebSocket.OPEN,
+    OPEN: WebSocket.OPEN,
+    send: (data: string) => sent.push(data),
+  } as unknown as WebSocket;
+  ctx.state.terminalSessionMeta.set(sessionId, {
+    scopeType: 'project',
+    scopeLabel: 'Q Project',
+    workingDir: '/tmp',
+    cols: 80,
+    rows: 24,
+    agentType: 'claude',
+    activityState,
+  });
+  return sent;
+}
 
 function createMockDaemon(ctx: TestContext) {
   const sent: string[] = [];
@@ -257,6 +281,32 @@ describe('question router', () => {
     });
   });
 
+  describe('[FR-QUESTION-120] unansweredGroups', () => {
+    it('should return one row per task and session with its unanswered count', async () => {
+      const { proj } = await seedProject(caller);
+      const task = await caller.task.create({ projectId: proj.id, title: 'T1' });
+      const db = getDb();
+      insertQuestion(db, { taskId: task.id, sessionId: 'sess-1' });
+      insertQuestion(db, { taskId: task.id, sessionId: 'sess-1' });
+      insertQuestion(db, { sessionId: 'term-1' });
+      insertQuestion(db, {
+        sessionId: 'term-2',
+        answer: 'done',
+        answeredAt: new Date().toISOString(),
+      });
+
+      const result = await caller.question.unansweredGroups();
+
+      expect(result).toEqual(
+        expect.arrayContaining([
+          { taskId: task.id, sessionId: 'sess-1', count: 2 },
+          { taskId: null, sessionId: 'term-1', count: 1 },
+        ]),
+      );
+      expect(result).toHaveLength(2);
+    });
+  });
+
   describe('submitAnswers', () => {
     it('[FR-QUESTION-040] should reject partial submissions', async () => {
       const { proj } = await seedProject(caller);
@@ -369,7 +419,11 @@ describe('question router', () => {
 
     it('[FR-QUESTION-070] should leave no orphaned active row and broadcast when dispatch fails', async () => {
       const { proj } = await seedProject(caller);
-      const task = await caller.task.create({ projectId: proj.id, title: 'T1', subStatus: 'blocked' });
+      const task = await caller.task.create({
+        projectId: proj.id,
+        title: 'T1',
+        subStatus: 'blocked',
+      });
       const db = getDb();
 
       const q1 = insertQuestion(db, { taskId: task.id, question: 'Q1', sessionId: 'sess-1' });
@@ -405,7 +459,11 @@ describe('question router', () => {
       ).rejects.toThrow('Failed to resume execution');
 
       // Session must be marked stopped, not left active
-      const session = db.select().from(agentSessions).where(eq(agentSessions.sessionId, 'original-sess')).get();
+      const session = db
+        .select()
+        .from(agentSessions)
+        .where(eq(agentSessions.sessionId, 'original-sess'))
+        .get();
       expect(session!.status).toBe('stopped');
     });
 
@@ -433,10 +491,60 @@ describe('question router', () => {
       ).rejects.toThrow('No daemon connected');
     });
 
+    it('[FR-QUESTION-130] should paste the answers into an idle live terminal instead of resuming headless', async () => {
+      const { proj } = await seedProject(caller);
+      const task = await caller.task.create({ projectId: proj.id, title: 'T1' });
+      const db = getDb();
+      const { sent: execSent } = createMockDaemon(ctx);
+      const terminalSent = addLiveTerminal(ctx, 'term-1', 'idle');
+      db.insert(agentSessions)
+        .values({
+          sessionId: 'headless-sess',
+          executionMode: 'task',
+          status: 'stopped',
+          taskId: task.id,
+        })
+        .run();
+      const q1 = insertQuestion(db, { taskId: task.id, sessionId: 'term-1', question: 'Color?' });
+
+      await caller.question.submitAnswers({ answers: [{ questionId: q1.id, answer: 'Blue' }] });
+
+      const pasted = terminalSent.map((frame) => JSON.parse(frame).d).join('');
+      expect(pasted).toContain('Q: Color?');
+      expect(pasted).toContain('A: Blue');
+      expect(execSent).toEqual([]);
+    });
+
+    it('[FR-QUESTION-130] should queue the answers for a busy live terminal', async () => {
+      const db = getDb();
+      const terminalSent = addLiveTerminal(ctx, 'term-1', 'active');
+      const q1 = insertQuestion(db, { sessionId: 'term-1', question: 'Color?' });
+
+      await caller.question.submitAnswers({ answers: [{ questionId: q1.id, answer: 'Blue' }] });
+
+      expect(terminalSent).toEqual([]);
+      expect(listNotices('term-1').map((notice) => notice.text)).toEqual([
+        expect.stringContaining('A: Blue'),
+      ]);
+    });
+
+    it('[FR-QUESTION-150] should save the answers and report them undelivered when the asking session is gone', async () => {
+      const db = getDb();
+      const q1 = insertQuestion(db, { sessionId: 'closed-terminal' });
+
+      const result = await caller.question.submitAnswers({
+        answers: [{ questionId: q1.id, answer: 'Blue' }],
+      });
+
+      expect(result).toEqual({ success: true, delivered: false });
+      const saved = db.select().from(questions).where(eq(questions.id, q1.id)).get();
+      expect(saved!.answer).toBe('Blue');
+    });
+
     it('should reject empty answers array', async () => {
-      await expect(
-        caller.question.submitAnswers({ answers: [] }),
-      ).rejects.toThrow('No answers provided');
+      await expect(caller.question.submitAnswers({ answers: [] })).rejects.toThrow(
+        'No answers provided',
+      );
     });
   });
 });

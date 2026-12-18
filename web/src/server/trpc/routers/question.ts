@@ -5,6 +5,7 @@ import { router, publicProcedure } from '../trpc';
 import { getDb } from '../../db/client';
 import { questions, tasks, agentSessions } from '../../db/schema';
 import { dispatchExecutionStart } from '../../ws/server';
+import { deliverNotice } from '../../terminal-dispatch';
 import { broadcastQuestionChange, broadcastTaskChange } from '../../ws/broadcast';
 import { buildResumeConfig, buildResumeFlags } from './execution';
 
@@ -92,7 +93,10 @@ export const questionRouter = router({
 
       // Determine the group: questions sharing the same sessionId (and optionally taskId)
       const groupCondition = firstQuestion.taskId
-        ? and(eq(questions.taskId, firstQuestion.taskId), eq(questions.sessionId, firstQuestion.sessionId))
+        ? and(
+            eq(questions.taskId, firstQuestion.taskId),
+            eq(questions.sessionId, firstQuestion.sessionId),
+          )
         : eq(questions.sessionId, firstQuestion.sessionId);
 
       const groupQuestions = db
@@ -120,19 +124,14 @@ export const questionRouter = router({
               message: `Missing answer for question ${q.id}`,
             });
           }
-          tx.update(questions)
-            .set({ answer, answeredAt: now })
-            .where(eq(questions.id, q.id))
-            .run();
+          tx.update(questions).set({ answer, answeredAt: now }).where(eq(questions.id, q.id)).run();
         }
 
         // Clear task subStatus from 'blocked' if taskId is set
         if (firstQuestion.taskId) {
           tx.update(tasks)
             .set({ subStatus: null, updatedAt: now })
-            .where(
-              and(eq(tasks.id, firstQuestion.taskId), eq(tasks.subStatus, 'blocked')),
-            )
+            .where(and(eq(tasks.id, firstQuestion.taskId), eq(tasks.subStatus, 'blocked')))
             .run();
         }
       });
@@ -146,6 +145,16 @@ export const questionRouter = router({
       }
       promptLines.push('Continue with the task.');
       const resumePrompt = promptLines.join('\n');
+
+      if (ctx.state.terminalSessionMeta.has(firstQuestion.sessionId)) {
+        deliverNotice(ctx.state, firstQuestion.sessionId, resumePrompt);
+        broadcastQuestionChange(
+          'answered',
+          firstQuestion.taskId ?? undefined,
+          firstQuestion.sessionId,
+        );
+        return { success: true, delivered: true };
+      }
 
       // Find the latest session for this task/sessionId and dispatch resume
       const sessionCondition = firstQuestion.taskId
@@ -189,7 +198,8 @@ export const questionRouter = router({
             .where(eq(agentSessions.sessionId, latestSession.sessionId))
             .run();
           if (latestSession.taskId) {
-            const reverted = db.update(tasks)
+            const reverted = db
+              .update(tasks)
               .set({ subStatus: 'failed' as typeof tasks.$inferInsert.subStatus, updatedAt: now })
               .where(eq(tasks.id, latestSession.taskId))
               .returning()
@@ -198,7 +208,11 @@ export const questionRouter = router({
               broadcastTaskChange('updated', latestSession.taskId, reverted.projectId ?? undefined);
             }
           }
-          broadcastQuestionChange('answered', firstQuestion.taskId ?? undefined, firstQuestion.sessionId);
+          broadcastQuestionChange(
+            'answered',
+            firstQuestion.taskId ?? undefined,
+            firstQuestion.sessionId,
+          );
           throw new TRPCError({
             code: 'INTERNAL_SERVER_ERROR',
             message: `Failed to resume execution: ${errorMessage}`,
@@ -206,8 +220,12 @@ export const questionRouter = router({
         }
       }
 
-      broadcastQuestionChange('answered', firstQuestion.taskId ?? undefined, firstQuestion.sessionId);
-      return { success: true };
+      broadcastQuestionChange(
+        'answered',
+        firstQuestion.taskId ?? undefined,
+        firstQuestion.sessionId,
+      );
+      return { success: true, delivered: latestSession !== undefined };
     }),
 
   unansweredCount: publicProcedure
@@ -224,12 +242,7 @@ export const questionRouter = router({
           })
           .from(questions)
           .leftJoin(tasks, eq(questions.taskId, tasks.id))
-          .where(
-            and(
-              isNull(questions.answer),
-              eq(tasks.projectId, input.projectId),
-            ),
-          )
+          .where(and(isNull(questions.answer), eq(tasks.projectId, input.projectId)))
           .get();
 
         return { count: result?.count ?? 0 };
@@ -246,6 +259,19 @@ export const questionRouter = router({
       return { count: result?.count ?? 0 };
     }),
 
+  unansweredGroups: publicProcedure.query(() => {
+    return getDb()
+      .select({
+        taskId: questions.taskId,
+        sessionId: questions.sessionId,
+        count: sql<number>`count(*)`,
+      })
+      .from(questions)
+      .where(isNull(questions.answer))
+      .groupBy(questions.taskId, questions.sessionId)
+      .all();
+  }),
+
   unansweredByTask: publicProcedure
     .input(z.object({ projectId: z.number().optional() }))
     .query(({ input }) => {
@@ -261,12 +287,7 @@ export const questionRouter = router({
           })
           .from(questions)
           .leftJoin(tasks, eq(questions.taskId, tasks.id))
-          .where(
-            and(
-              ...conditions,
-              eq(tasks.projectId, input.projectId),
-            ),
-          )
+          .where(and(...conditions, eq(tasks.projectId, input.projectId)))
           .groupBy(questions.taskId)
           .all();
 

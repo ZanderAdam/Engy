@@ -413,7 +413,7 @@ export function getMcpServer(callerTerminalSessionId?: string): McpServer {
   registerTaskTools(mcp, callerTerminalSessionId);
   registerTaskGroupTools(mcp);
   registerMemoryTools(mcp);
-  registerQuestionTools(mcp);
+  registerQuestionTools(mcp, callerTerminalSessionId);
   registerIndexTools(mcp);
   registerSearchTools(mcp);
   registerTerminalTools(mcp, callerTerminalSessionId);
@@ -1720,12 +1720,17 @@ function registerIndexTools(mcp: McpServer): void {
   );
 }
 
-function registerQuestionTools(mcp: McpServer): void {
+function registerQuestionTools(mcp: McpServer, callerTerminalSessionId?: string): void {
   mcp.tool(
     'askQuestion',
-    'Ask the user 1-4 batched questions with selectable options. Blocks the task until answered.',
+    'Ask the user 1-4 batched questions with selectable options. The call returns at once: end your turn after it. In an Engy terminal the answers arrive as your next prompt; a headless task run is resumed with them.',
     {
-      sessionId: z.string().describe('Agent session ID asking the question'),
+      sessionId: z
+        .string()
+        .optional()
+        .describe(
+          'Agent session ID asking the question. Omit it in an Engy terminal: the server uses that terminal session.',
+        ),
       taskId: z
         .number()
         .optional()
@@ -1757,7 +1762,13 @@ function registerQuestionTools(mcp: McpServer): void {
         .max(4)
         .describe('1-4 batched questions per call'),
     },
-    async ({ sessionId, taskId, documentPath, context, questions: questionItems }) => {
+    async ({ sessionId: givenSessionId, taskId, documentPath, context, questions: questionItems }) => {
+      const sessionId = callerTerminalSessionId ?? givenSessionId;
+      if (!sessionId) {
+        return mcpError(
+          'askQuestion needs a sessionId. Pass the agent session ID, or call it from an Engy terminal, where the server knows the session.',
+        );
+      }
       const db = getDb();
 
       const result = db.transaction((tx) => {
@@ -1792,7 +1803,11 @@ function registerQuestionTools(mcp: McpServer): void {
       });
 
       broadcastQuestionChange('created', taskId, sessionId);
-      return mcpResult({ status: 'blocked', questionIds: result });
+      return mcpResult({
+        status: 'blocked',
+        questionIds: result,
+        next: 'End your turn now and wait. The answers arrive as your next prompt.',
+      });
     },
   );
 }

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useTabsList } from '@/components/tabs/tab-context';
 import { readVisibleDockSessionIds } from '@/components/terminal/terminal-session-store';
 import { useOnServerEvent } from '@/contexts/events-context';
+import type { QuestionGroup } from '@/components/questions/question-groups';
 import {
   notificationClickAction,
   questionNotification,
@@ -59,7 +60,7 @@ export interface AgentNotifications {
 }
 
 export function useAgentNotifications(
-  onOpenQuestion: (taskId: number) => void,
+  onOpenQuestion: (group: QuestionGroup) => void,
 ): AgentNotifications {
   const tabsList = useTabsList();
   const [support, setSupport] = useState<BrowserSupport>(UNKNOWN_SUPPORT);
@@ -84,7 +85,7 @@ export function useAgentNotifications(
         tabsList?.openNewTab(action.path);
         return;
       case 'open-question':
-        onOpenQuestion(action.taskId);
+        onOpenQuestion(action.group);
         return;
       case 'none':
         return;

@@ -2148,6 +2148,44 @@ describe('MCP Server', () => {
     });
   });
 
+  describe('askQuestion tool', () => {
+    const oneQuestion = [
+      { question: 'Pick one', header: 'Pick', options: [{ label: 'A', description: 'a' }] },
+    ];
+
+    it('[FR-QUESTION-010] should store one row per question and tell the agent to end its turn', async () => {
+      const { data, isError } = await callTool(getMcpServer(), 'askQuestion')({
+        sessionId: 'agent-1',
+        questions: [...oneQuestion, { ...oneQuestion[0], question: 'Pick two' }],
+      });
+
+      expect(isError).toBe(false);
+      expect(data).toMatchObject({ status: 'blocked', questionIds: [1, 2] });
+      expect(data.next).toMatch(/End your turn/);
+      const rows = await appRouter.createCaller({ state: ctx.state }).question.list({});
+      expect(rows.map((r) => r.sessionId)).toEqual(['agent-1', 'agent-1']);
+    });
+
+    it('[FR-QUESTION-110] should key the questions to the calling terminal session', async () => {
+      await callTool(getMcpServer('term-1'), 'askQuestion')({
+        sessionId: 'claude-session-id',
+        questions: oneQuestion,
+      });
+
+      const rows = await appRouter.createCaller({ state: ctx.state }).question.list({});
+      expect(rows.map((r) => r.sessionId)).toEqual(['term-1']);
+    });
+
+    it('[FR-QUESTION-110] should refuse an anonymous call with no sessionId', async () => {
+      const { data, isError } = await callTool(getMcpServer(), 'askQuestion')({
+        questions: oneQuestion,
+      });
+
+      expect(isError).toBe(true);
+      expect(JSON.stringify(data)).toMatch(/needs a sessionId/);
+    });
+  });
+
   describe('index tools', () => {
     let wsWorkspaceId: number;
     let wsDir: string;

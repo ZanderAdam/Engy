@@ -5,6 +5,7 @@ import { JetBrains_Mono } from "next/font/google";
 import { Providers } from "@/components/providers";
 import { TabShell } from "@/components/tabs/tab-shell";
 import { InboxLiveSync } from "@/components/inbox/inbox-live-sync";
+import { QuestionLiveSync } from "@/components/questions/question-live-sync";
 import { EventsProvider } from "@/contexts/events-context";
 import { AuthRequiredNotice } from "@/components/auth/auth-required-notice";
 import { Toaster } from "@/components/ui/sonner";
@@ -46,6 +47,7 @@ export default async function RootLayout() {
               </Suspense>
               <PrAttentionToaster />
               <InboxLiveSync />
+              <QuestionLiveSync />
             </EventsProvider>
           </div>
           <AuthRequiredNotice />

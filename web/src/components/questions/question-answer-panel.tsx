@@ -26,11 +26,18 @@ export function QuestionAnswerPanel({ questions, onSubmitted }: QuestionAnswerPa
   const utils = trpc.useUtils();
 
   const submitAnswers = trpc.question.submitAnswers.useMutation({
-    onSuccess: () => {
+    onSuccess: ({ delivered }) => {
+      if (!delivered) {
+        toast.warning('Answers saved, but not sent', {
+          description:
+            'The agent session that asked is gone. Paste the answers into a new session.',
+        });
+      }
       setAnswers({});
       utils.question.list.invalidate();
       utils.question.unansweredCount.invalidate();
       utils.question.unansweredByTask.invalidate();
+      utils.question.unansweredGroups.invalidate();
       utils.task.get.invalidate();
       utils.task.list.invalidate();
       onSubmitted?.();
@@ -38,8 +45,7 @@ export function QuestionAnswerPanel({ questions, onSubmitted }: QuestionAnswerPa
     onError: (err) => toast.error(err.message),
   });
 
-  const allAnswered =
-    questions.length > 0 && questions.every((q) => !!answers[q.id]?.trim());
+  const allAnswered = questions.length > 0 && questions.every((q) => !!answers[q.id]?.trim());
 
   function handleSubmit() {
     if (!allAnswered) return;
@@ -60,9 +66,7 @@ export function QuestionAnswerPanel({ questions, onSubmitted }: QuestionAnswerPa
 
   return (
     <div className="flex flex-col gap-4">
-      {context && (
-        <p className="text-xs text-muted-foreground">{context}</p>
-      )}
+      {context && <p className="text-xs text-muted-foreground">{context}</p>}
       <Tabs defaultValue={defaultTab}>
         <TabsList variant="line">
           {questions.map((q) => (
@@ -88,11 +92,7 @@ export function QuestionAnswerPanel({ questions, onSubmitted }: QuestionAnswerPa
       </Tabs>
 
       <div className="flex justify-end">
-        <Button
-          size="sm"
-          disabled={!allAnswered || submitAnswers.isPending}
-          onClick={handleSubmit}
-        >
+        <Button size="sm" disabled={!allAnswered || submitAnswers.isPending} onClick={handleSubmit}>
           {submitAnswers.isPending ? 'Submitting...' : 'Submit All'}
         </Button>
       </div>

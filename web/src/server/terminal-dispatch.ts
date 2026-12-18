@@ -484,11 +484,15 @@ function notifyOrigin(state: AppState, entry: DispatchEntry): void {
     `[engy-notice ${entry.correlationId}] Worker "${label}" ` +
     `${describeOutcome(entry)}\n(Informational — your earlier terminal_dispatch settled. Do not reply or re-dispatch because of this notice.)`;
 
-  // Direct-inject only when nothing else is queued for the origin — pending
-  // notices or dispatches would otherwise be overtaken out of arrival order.
-  if (canInjectNow(state, origin) && injectPromptToTerminal(state, origin, notice)) return;
-  pushNotice(origin, notice);
-  scheduleHoldRetry(state, origin);
+  deliverNotice(state, origin, notice);
+}
+
+export function deliverNotice(state: AppState, sessionId: string, text: string): void {
+  // Direct-inject only when nothing else is queued — pending notices or
+  // dispatches would otherwise be overtaken out of arrival order.
+  if (canInjectNow(state, sessionId) && injectPromptToTerminal(state, sessionId, text)) return;
+  pushNotice(sessionId, text);
+  scheduleHoldRetry(state, sessionId);
 }
 
 interface SettleFields {

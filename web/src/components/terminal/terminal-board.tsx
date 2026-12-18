@@ -54,6 +54,7 @@ import { useSessionBranch } from './use-session-branch';
 import { useSendToTerminal } from './use-send-to-terminal';
 import { useSideDock } from './use-side-dock';
 import { isResolvedTerminalScope, useProjectTerminalScope } from './use-terminal-scope';
+import { SessionQuestionButton } from '@/components/questions/session-question-button';
 
 const DOCK_CONFIG = {
   defaultWidth: 640,
@@ -174,6 +175,10 @@ function BoardCard({
       >
         <RiCloseLine className="size-3.5" />
       </button>
+      <SessionQuestionButton
+        sessionId={session.sessionId}
+        className="absolute bottom-1.5 right-1.5 bg-card"
+      />
     </div>
   );
 }

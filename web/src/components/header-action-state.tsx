@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { QuestionDialog } from '@/components/questions/question-dialog';
+import type { QuestionGroup } from '@/components/questions/question-groups';
 import { GlobalSearch } from '@/components/search/global-search';
 import { ShortcutHelp } from '@/components/shortcut-help';
 import { trpc } from '@/lib/trpc';
@@ -9,7 +10,7 @@ import { useShortcut } from '@/lib/shortcuts';
 
 export function useHeaderActionState() {
   const { data: unansweredData } = trpc.question.unansweredCount.useQuery({});
-  const [selectedTaskId, setSelectedTaskId] = useState<number | null>(null);
+  const [questionGroup, setQuestionGroup] = useState<QuestionGroup | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchSessionKey, setSearchSessionKey] = useState(0);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -24,8 +25,8 @@ export function useHeaderActionState() {
 
   return {
     unansweredCount: unansweredData?.count ?? 0,
-    selectedTaskId,
-    setSelectedTaskId,
+    questionGroup,
+    setQuestionGroup,
     searchOpen,
     setSearchOpen,
     searchSessionKey,
@@ -40,13 +41,13 @@ type HeaderActionState = ReturnType<typeof useHeaderActionState>;
 export function HeaderActionDialogs({ state }: { state: HeaderActionState }) {
   return (
     <>
-      {state.selectedTaskId !== null && (
+      {state.questionGroup !== null && (
         <QuestionDialog
           open
           onOpenChange={(open) => {
-            if (!open) state.setSelectedTaskId(null);
+            if (!open) state.setQuestionGroup(null);
           }}
-          taskId={state.selectedTaskId}
+          group={state.questionGroup}
         />
       )}
       <ShortcutHelp open={state.helpOpen} onOpenChange={state.setHelpOpen} />

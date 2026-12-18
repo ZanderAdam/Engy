@@ -14,7 +14,7 @@ import { RiQuestionLine, RiSearchLine } from '@remixicon/react';
 export function HeaderActions() {
   const state = useHeaderActionState();
   const [popoverOpen, setPopoverOpen] = useState(false);
-  const notifications = useAgentNotifications(state.setSelectedTaskId);
+  const notifications = useAgentNotifications(state.setQuestionGroup);
 
   return (
     <div className="flex items-center gap-1 px-2">
@@ -46,9 +46,9 @@ export function HeaderActions() {
               <p className="text-xs font-medium">Unanswered Questions</p>
             </div>
             <QuestionList
-              onSelectTask={(taskId) => {
+              onSelect={(group) => {
                 setPopoverOpen(false);
-                state.setSelectedTaskId(taskId);
+                state.setQuestionGroup(group);
               }}
             />
           </PopoverContent>

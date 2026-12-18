@@ -1,23 +1,19 @@
 'use client';
 
 import { trpc } from '@/lib/trpc';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { QuestionAnswerPanel } from '@/components/questions/question-answer-panel';
+import type { QuestionGroup } from '@/components/questions/question-groups';
 
 interface QuestionDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  taskId: number;
+  group: QuestionGroup;
 }
 
-export function QuestionDialog({ open, onOpenChange, taskId }: QuestionDialogProps) {
+export function QuestionDialog({ open, onOpenChange, group }: QuestionDialogProps) {
   const { data: questions } = trpc.question.list.useQuery(
-    { taskId, unanswered: true },
+    { ...group, unanswered: true },
     { enabled: open },
   );
 
@@ -29,10 +25,7 @@ export function QuestionDialog({ open, onOpenChange, taskId }: QuestionDialogPro
         <DialogHeader>
           <DialogTitle>Questions</DialogTitle>
         </DialogHeader>
-        <QuestionAnswerPanel
-          questions={questionList}
-          onSubmitted={() => onOpenChange(false)}
-        />
+        <QuestionAnswerPanel questions={questionList} onSubmitted={() => onOpenChange(false)} />
       </DialogContent>
     </Dialog>
   );

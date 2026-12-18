@@ -27,6 +27,10 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { TerminalSessionLabel } from './terminal-session-label';
+import {
+  SessionQuestionButton,
+  useSessionUnansweredCount,
+} from '@/components/questions/session-question-button';
 import { resolveTerminalName, resolveTerminalStatus } from './terminal-label';
 import { TerminalNewMenuContent } from './terminal-new-menu';
 import {
@@ -419,6 +423,7 @@ export function TerminalRail({
         >
           <TerminalSessionLabel tab={tab} iconBox />
         </button>
+        <SessionQuestionButton sessionId={tab.sessionId} className="mt-1" />
         {canParkTerminal(tab) && (
           <button
             type="button"
@@ -645,7 +650,9 @@ function TerminalRailDot({
   onFocus: () => void;
 }) {
   const terminalNumber = useTerminalNumber(tab.sessionId);
+  const unansweredCount = useSessionUnansweredCount(tab.sessionId);
   const spoken = terminalNumber === null ? '' : `${terminalNumber} `;
+  const questionNote = unansweredCount > 0 ? `, ${unansweredCount} unanswered` : '';
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -653,7 +660,7 @@ function TerminalRailDot({
           type="button"
           onClick={onFocus}
           {...dragProps}
-          aria-label={`Focus terminal ${spoken}${railButtonName(tab)}`}
+          aria-label={`Focus terminal ${spoken}${railButtonName(tab)}${questionNote}`}
           aria-current={active || undefined}
           className={cn(
             'relative flex size-6 items-center justify-center rounded-[5px] transition-colors',
@@ -666,6 +673,14 @@ function TerminalRailDot({
             <RiTerminalLine className="size-3" />
           ) : (
             <span className="text-[11px] font-medium tabular-nums">{terminalNumber}</span>
+          )}
+          {unansweredCount > 0 && (
+            <span
+              className="absolute -right-1 -top-1 flex size-3 items-center justify-center rounded-full bg-amber-400 text-[8px] font-bold text-black"
+              aria-hidden
+            >
+              ?
+            </span>
           )}
         </button>
       </TooltipTrigger>

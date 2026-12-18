@@ -44,7 +44,6 @@ import { useWorktreeSessions } from '@/components/terminal/use-worktree-sessions
 import { buildSessionHistoryGroup } from '@/components/terminal/session-history-entries';
 import { EventsWorkspaceScope } from '@/contexts/events-context';
 import { useTaskAutoInvalidation } from '@/hooks/use-task-auto-invalidation';
-import { useQuestionAutoInvalidation } from '@/hooks/use-question-auto-invalidation';
 import { useProjectActivityFeed } from '@/hooks/use-project-activity';
 import { useSessionHistoryAutoInvalidation } from '@/hooks/use-session-history-auto-invalidation';
 import { useProjectWorktreeMap } from '@/hooks/use-project-worktree-map';
@@ -706,7 +705,6 @@ export default function WorkspaceLayout({ children }: { children: React.ReactNod
 
 function AutoInvalidation() {
   useTaskAutoInvalidation();
-  useQuestionAutoInvalidation();
   useProjectActivityFeed();
   useSessionHistoryAutoInvalidation();
   return null;

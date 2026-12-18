@@ -81,9 +81,9 @@ export function MobileHeaderMenu() {
           <p className="text-xs font-medium">Unanswered Questions</p>
         </div>
         <QuestionList
-          onSelectTask={(taskId) => {
+          onSelect={(group) => {
             setQuestionsOpen(false);
-            state.setSelectedTaskId(taskId);
+            state.setQuestionGroup(group);
           }}
         />
       </PopoverContent>
