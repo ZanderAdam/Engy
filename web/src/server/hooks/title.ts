@@ -48,7 +48,7 @@ export const handleStopTitle: HookHandler = (payload, meta, state, sessionId) =>
   pushTitleToAttachedBrowsers(state, sessionId, title);
 };
 
-export function storeLastTitle(sessionId: string, meta: TerminalSessionMeta, title: string): void {
+function storeLastTitle(sessionId: string, meta: TerminalSessionMeta, title: string): void {
   meta.lastTitle = title;
   persistTerminalSession(sessionId, meta);
   updateSessionSummary(terminalSessionKey(sessionId, meta), title);

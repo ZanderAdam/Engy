@@ -1,12 +1,12 @@
 export type QuestionGroup = { taskId: number } | { sessionId: string };
 
-export interface UnansweredGroupRow {
+interface UnansweredGroupRow {
   taskId: number | null;
   sessionId: string;
   count: number;
 }
 
-export type QuestionListEntry =
+type QuestionListEntry =
   | { kind: 'task'; taskId: number; count: number }
   | { kind: 'session'; sessionId: string; count: number };
 
