@@ -27,7 +27,7 @@ import { dispatchContainerUp } from './server';
 import { broadcastTerminalSessionsChange, broadcastTerminalActivityChange } from './broadcast';
 import { persistTerminalSession, deletePersistedTerminalSession } from './terminal-session-store';
 import { applyActivityState, flushIdleSession } from '../hooks/activity';
-import { clearAttention, storeLastTitle } from '../hooks/title';
+import { clearAttention, storeTerminalTitle } from '../hooks/title';
 import { resetTurnTracking } from '../hooks/turn';
 import {
   destroyTerminalSession,
@@ -39,7 +39,6 @@ import {
   recordWorkerOutput,
 } from '../terminal-dispatch';
 import { MCP_SESSION_PLACEHOLDER, toClaudeResumeCommand } from '@/lib/agent-types';
-import { sanitizeOscTitle } from '@/lib/osc-title';
 import { agentTokenFor } from '../lib/network-config';
 import { sessionAgentUrls } from '../terminal-link';
 import { clearLiveTargetsForSession } from '../live-comment-targets';
@@ -419,18 +418,13 @@ async function handleTerminalConnection(
       destroyTerminalSession(state, sessionId, { excludeWs: ws });
     }
 
-    // Last OSC title doubles as the session's resume summary. Handled fully
-    // server-side — the daemon has no use for it, so skip the generic forward.
-    // Claude titles come from the Stop hook: once Claude exits, the shell
-    // retitles the terminal to `user@host:path`.
+    // The daemon has no use for the title, so skip the generic forward.
     if (str.startsWith('{"t":"title"')) {
       try {
         const msg = JSON.parse(str) as TerminalTitleMsg;
         const meta = state.terminalSessionMeta.get(sessionId);
-        const ownsTitle = meta && meta.agentType !== 'claude';
-        if (msg.sessionId === sessionId && ownsTitle && typeof msg.title === 'string') {
-          const title = sanitizeOscTitle(msg.title);
-          if (title && title !== meta.lastTitle) storeLastTitle(sessionId, meta, title);
+        if (meta && msg.sessionId === sessionId && typeof msg.title === 'string') {
+          storeTerminalTitle(sessionId, meta, msg.title);
         }
       } catch {
         console.warn('[terminal] Failed to parse title message');
@@ -887,16 +881,17 @@ function attachTerminalRelay(ws: WebSocket, state: AppState): void {
       if (pendingSet && pendingSet.size > 0) {
         // The serialized snapshot carries no OSC title, so follow it with the
         // stored one — otherwise resynced tabs fall back to the stale label.
-        const lastTitle = state.terminalSessionMeta.get(sessionId)?.lastTitle;
+        const meta = state.terminalSessionMeta.get(sessionId);
+        const storedTitle = meta?.agentTitle ?? meta?.lastTitle;
         for (const pendingWs of pendingSet) {
           sendRaw(pendingWs, str);
-          if (lastTitle) {
+          if (storedTitle) {
             sendRaw(
               pendingWs,
               JSON.stringify({
                 t: 'title',
                 sessionId,
-                title: lastTitle,
+                title: storedTitle,
               } satisfies TerminalTitleMsg),
             );
           }

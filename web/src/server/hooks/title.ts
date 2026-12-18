@@ -1,6 +1,6 @@
 import { WebSocket } from 'ws';
 import type { TerminalTitleMsg } from '@engy/common';
-import { sanitizeOscTitle } from '@/lib/osc-title';
+import { sanitizeOscTitle, stripStatusGlyph } from '@/lib/osc-title';
 import type { AppState, TerminalSessionMeta } from '../trpc/context';
 import { persistTerminalSession } from '../ws/terminal-session-store';
 import { terminalSessionKey, updateSessionSummary } from '../ws/terminal-session-history';
@@ -52,6 +52,25 @@ export function storeLastTitle(sessionId: string, meta: TerminalSessionMeta, tit
   meta.lastTitle = title;
   persistTerminalSession(sessionId, meta);
   updateSessionSummary(terminalSessionKey(sessionId, meta), title);
+  broadcastTerminalSessionsChange('retitled', sessionId, meta.groupKey);
+}
+
+/** Stores a terminal title a browser reports from the session's OSC 0/2 sequences. */
+export function storeTerminalTitle(
+  sessionId: string,
+  meta: TerminalSessionMeta,
+  rawTitle: string,
+): void {
+  const title = sanitizeOscTitle(rawTitle);
+  if (!title) return;
+  if (meta.agentType !== 'claude') {
+    if (title !== meta.lastTitle) storeLastTitle(sessionId, meta, title);
+    return;
+  }
+  const agentTitle = stripStatusGlyph(title);
+  if (!agentTitle || agentTitle === meta.agentTitle) return;
+  meta.agentTitle = agentTitle;
+  persistTerminalSession(sessionId, meta);
   broadcastTerminalSessionsChange('retitled', sessionId, meta.groupKey);
 }
 

@@ -70,6 +70,9 @@ export interface TerminalSessionMeta {
   // Last OSC 0/2 title reported by the browser — doubles as the session's
   // resume summary in the history table.
   lastTitle?: string;
+  // Claude's own terminal title, kept apart from lastTitle: the shell retitles
+  // the terminal after Claude exits, which must not become the resume summary.
+  agentTitle?: string;
   // Activity state computed daemon-side (per-project badges); updated by the
   // relay 'act' handler, available even when no browser has the terminal mounted.
   activityState?: TerminalActivityState;

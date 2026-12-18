@@ -130,7 +130,7 @@ export interface TerminalTab {
   spawnedBy?: string;
   activityState?: TerminalActivityState;
   // Subtitle under scopeLabel — from OSC 0/2 escapes when a browser is
-  // attached, or seeded from the server's hook-derived lastTitle otherwise.
+  // attached, or seeded from the server's stored title otherwise.
   oscTitle?: string;
   // Claude's own name for the conversation; outranks oscTitle as the label.
   sessionTitle?: string;

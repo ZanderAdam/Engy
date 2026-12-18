@@ -17,6 +17,17 @@ export function stripControlCharacters(raw: string): string {
   return out;
 }
 
+const STATUS_GLYPH = /^[^\p{L}\p{N}\s]\uFE0F?\s+/u;
+
+/**
+ * Remove the one-character status mark an agent puts in front of its terminal
+ * title (Claude's spinner frames and its idle `✳`), so the same topic compares
+ * equal while the agent works.
+ */
+export function stripStatusGlyph(title: string): string {
+  return title.replace(STATUS_GLYPH, '');
+}
+
 /**
  * Sanitize a title extracted from an OSC 0/2 sequence before rendering or
  * persisting it: strip control characters, trim whitespace, and cap the length.

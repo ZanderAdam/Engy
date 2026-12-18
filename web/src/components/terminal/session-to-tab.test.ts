@@ -75,6 +75,15 @@ describe('terminal session list', () => {
       expect(tab.oscTitle).toBe('Fixed the flaky test');
     });
 
+    it('[FR-TERMINAL-330] should seed oscTitle from the agent title before the Stop title', () => {
+      const tab = sessionToTab(
+        listItem({ agentTitle: 'Fix the rail', lastTitle: 'Fixed the flaky test' }),
+        'fallback-key',
+      );
+
+      expect(tab.oscTitle).toBe('Fix the rail');
+    });
+
     it('[FR-TERMINAL-710] should leave oscTitle unset when no title was ever recorded', () => {
       const tab = sessionToTab(listItem(), 'fallback-key');
 

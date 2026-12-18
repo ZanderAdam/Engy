@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { sanitizeOscTitle } from './osc-title';
+import { sanitizeOscTitle, stripStatusGlyph } from './osc-title';
 
 describe('sanitizeOscTitle', () => {
   it('should pass through a plain title', () => {
@@ -26,5 +26,19 @@ describe('sanitizeOscTitle', () => {
 
   it('should return empty string for control-only input', () => {
     expect(sanitizeOscTitle('\x07\x1b')).toBe('');
+  });
+});
+
+describe('stripStatusGlyph', () => {
+  it('[FR-TERMINAL-330] should remove the idle mark and spinner frames in front of a title', () => {
+    expect(stripStatusGlyph('✳ Fix the rail')).toBe('Fix the rail');
+    expect(stripStatusGlyph('⠂ Fix the rail')).toBe('Fix the rail');
+    expect(stripStatusGlyph('✳\uFE0F Fix the rail')).toBe('Fix the rail');
+  });
+
+  it('[FR-TERMINAL-330] should leave a title with no status mark unchanged', () => {
+    expect(stripStatusGlyph('Fix the rail')).toBe('Fix the rail');
+    expect(stripStatusGlyph('aleks@host:~/proj')).toBe('aleks@host:~/proj');
+    expect(stripStatusGlyph('✳')).toBe('✳');
   });
 });

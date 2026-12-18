@@ -19,6 +19,7 @@ interface TerminalSessionListItem {
   renamedLabel?: string;
   railGroup?: TerminalRailGroup;
   lastTitle?: string;
+  agentTitle?: string;
   sessionTitle?: string;
   lastTurnEnd?: TurnEndReason;
   needsAttention: boolean;
@@ -96,6 +97,7 @@ export function listTerminalSessions(
         renamedLabel: m.renamedLabel,
         railGroup: m.railGroup,
         lastTitle: m.lastTitle,
+        agentTitle: m.agentTitle,
         sessionTitle: m.sessionTitle,
         lastTurnEnd: m.lastTurnEnd,
         needsAttention: m.needsAttention === true,

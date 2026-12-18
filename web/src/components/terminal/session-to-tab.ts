@@ -24,6 +24,7 @@ export interface SessionListItem {
   renamedLabel?: string;
   railGroup?: TerminalRailGroup;
   lastTitle?: string;
+  agentTitle?: string;
   sessionTitle?: string;
   lastTurnEnd?: TurnEndReason;
   needsAttention?: boolean;
@@ -66,9 +67,9 @@ export function sessionToTab(s: SessionListItem, fallbackGroupKey: string): Term
     brief: s.brief,
     spawnedBy: s.spawnedBy,
     activityState: s.activityState ?? 'idle',
-    // Seeds the subtitle for a session no browser has ever attached to —
-    // otherwise a hook-derived title never reaches a tab built from this list.
-    oscTitle: s.lastTitle,
+    // A tab rebuilt after a reload or restart gets no OSC title until the agent
+    // retitles, so the subtitle starts from the stored one.
+    oscTitle: s.agentTitle ?? s.lastTitle,
     sessionTitle: s.sessionTitle,
     lastTurnEnd: s.lastTurnEnd,
     needsAttention: s.needsAttention,

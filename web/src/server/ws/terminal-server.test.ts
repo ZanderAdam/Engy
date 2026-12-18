@@ -1877,6 +1877,42 @@ describe('Terminal WebSocket Server', () => {
       });
     });
 
+    it('[FR-TERMINAL-420] should follow the reconnect snapshot with the agent title before the Stop title', async () => {
+      const daemonWs = await connectDaemonRelay(port);
+      const spawnPromise = waitForMessage(daemonWs);
+      await connectBrowser(port, { sessionId: 'sess-agent-title', workingDir: '/tmp' });
+      await spawnPromise;
+      const meta = state.terminalSessionMeta.get('sess-agent-title')!;
+      meta.lastTitle = 'Fixed the bug';
+      meta.agentTitle = 'Fix the rail';
+
+      const reconnectPromise = waitForMessage(daemonWs);
+      const browser2 = await connectBrowser(port, {
+        sessionId: 'sess-agent-title',
+        workingDir: '/tmp',
+      });
+      await reconnectPromise;
+
+      const received: string[] = [];
+      browser2.on('message', (data) => received.push(data.toString()));
+      daemonWs.send(
+        JSON.stringify({
+          t: 'reconnected',
+          sessionId: 'sess-agent-title',
+          snapshot: 'line1',
+          cols: 80,
+          rows: 24,
+        }),
+      );
+
+      await vi.waitFor(() => expect(received).toHaveLength(2));
+      expect(JSON.parse(received[1])).toEqual({
+        t: 'title',
+        sessionId: 'sess-agent-title',
+        title: 'Fix the rail',
+      });
+    });
+
     it('[FR-TERMINAL-2310] should broadcast a retitled sessions change when a browser reports a new OSC title', async () => {
       const daemonWs = await connectDaemonRelay(port);
       const spawnPromise = waitForMessage(daemonWs);
@@ -2083,6 +2119,44 @@ describe('Terminal WebSocket Server', () => {
 
       expect(state.terminalSessionMeta.get('sess-claude-title')?.lastTitle).toBe('Fixed the bug');
       expect(historyRows()[0].summary).toBe('engy');
+    });
+
+    it('[FR-TERMINAL-330] should store a Claude terminal title without its status mark, apart from the resume summary', async () => {
+      const { daemonWs, browserWs } = await spawnAgentSession('sess-claude-osc');
+
+      const nextDaemonMsg = waitForMessage(daemonWs);
+      browserWs.send(
+        JSON.stringify({ t: 'title', sessionId: 'sess-claude-osc', title: '✳ Fix the rail' }),
+      );
+      browserWs.send(JSON.stringify({ t: 'i', sessionId: 'sess-claude-osc', d: 'x' }));
+      await nextDaemonMsg;
+
+      const meta = state.terminalSessionMeta.get('sess-claude-osc');
+      expect(meta?.agentTitle).toBe('Fix the rail');
+      expect(meta?.lastTitle).toBeUndefined();
+      expect(historyRows()[0].summary).toBe('engy');
+    });
+
+    it('[FR-TERMINAL-2310] should broadcast a Claude title once while only its spinner frame changes', async () => {
+      const { daemonWs, browserWs } = await spawnAgentSession('sess-claude-spin');
+      const events: string[] = [];
+      state.fileChangeListeners.add({
+        readyState: 1,
+        OPEN: 1,
+        send: (d: string) => events.push(d),
+      } as unknown as import('ws').WebSocket);
+
+      const nextDaemonMsg = waitForMessage(daemonWs);
+      for (const title of ['⠂ Fix the rail', '⠐ Fix the rail', '✳ Fix the rail']) {
+        browserWs.send(JSON.stringify({ t: 'title', sessionId: 'sess-claude-spin', title }));
+      }
+      browserWs.send(JSON.stringify({ t: 'i', sessionId: 'sess-claude-spin', d: 'x' }));
+      await nextDaemonMsg;
+
+      const retitled = events
+        .map((e) => JSON.parse(e) as { type: string; payload: { action?: string } })
+        .filter((e) => e.type === 'TERMINAL_SESSIONS_CHANGE' && e.payload.action === 'retitled');
+      expect(retitled).toHaveLength(1);
     });
 
     it('[FR-TERMINAL-330] should store a sanitized lastTitle and history summary from a title message', async () => {
