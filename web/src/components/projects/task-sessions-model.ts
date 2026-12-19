@@ -1,5 +1,6 @@
 import type { TaskSession } from '@/server/tasks/sessions';
 import type { SessionPr } from '@/server/tasks/session-prs';
+import { uniquePrs } from '@/lib/unique-prs';
 
 type TaskSessionAction = 'open' | 'resume';
 
@@ -22,12 +23,5 @@ export function taskSessionTitle(session: TaskSession): string {
 }
 
 export function taskPrs(sessions: readonly TaskSession[]): SessionPr[] {
-  const oldestFirst = sessions
-    .flatMap((session) => session.prs)
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  const byUrl = new Map<string, SessionPr>();
-  for (const pr of oldestFirst) {
-    if (!byUrl.has(pr.url)) byUrl.set(pr.url, pr);
-  }
-  return [...byUrl.values()];
+  return uniquePrs(sessions.flatMap((session) => session.prs));
 }

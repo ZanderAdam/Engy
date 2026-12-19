@@ -4,6 +4,7 @@ import { agentSessions, projects, taskSessions, tasks, workspaces } from '../db/
 import { appRouter } from '../trpc/root';
 import { recordSessionStart, markSessionClosed } from '../ws/terminal-session-history';
 import type { TerminalSessionMeta } from '../trpc/context';
+import { recordSessionPr } from './session-prs';
 import {
   linkSpawnedTerminal,
   linkTaskSessions,
@@ -180,6 +181,36 @@ describe('task sessions', () => {
       const linked = await caller.terminal.linkedTasks({ sessionId: 't-new' });
 
       expect([...linked].sort()).toEqual([taskA, taskB].sort());
+    });
+  });
+
+  describe('task.prsByTask', () => {
+    it('[FR-TASK-410] should return each task of the project with the PRs of its terminals and executions', async () => {
+      const projectId = ctx.db.select().from(tasks).get()!.projectId!;
+      linkTaskSessions([taskA, taskB], { sessionKey: 'term', kind: 'terminal', source: 'spawn' });
+      ctx.db
+        .insert(agentSessions)
+        .values({ sessionId: 'exec', executionMode: 'task', taskId: taskB })
+        .run();
+      recordSessionPr('term', { repoFullName: 'acme/app', number: 1 });
+      recordSessionPr('exec', { repoFullName: 'acme/app', number: 2 });
+      recordSessionPr('exec', { repoFullName: 'acme/app', number: 1 });
+      recordSessionPr('unlinked', { repoFullName: 'acme/app', number: 3 });
+      const caller = appRouter.createCaller({ state: ctx.state });
+
+      const prsByTask = await caller.task.prsByTask({ projectId });
+
+      expect(prsByTask[taskA].map((pr) => pr.number)).toEqual([1]);
+      expect(prsByTask[taskB].map((pr) => pr.number)).toEqual([1, 2]);
+      expect(Object.keys(prsByTask)).toHaveLength(2);
+    });
+
+    it('[FR-TASK-410] should leave out tasks of other projects', async () => {
+      linkTaskSessions([taskA], { sessionKey: 'term', kind: 'terminal', source: 'spawn' });
+      recordSessionPr('term', { repoFullName: 'acme/app', number: 1 });
+      const caller = appRouter.createCaller({ state: ctx.state });
+
+      expect(await caller.task.prsByTask({ projectId: 99999 })).toEqual({});
     });
   });
 });

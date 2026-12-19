@@ -12,6 +12,7 @@ export function useTaskAutoInvalidation(): void {
     utils.execution.getSessionStatus.invalidate();
     utils.execution.getActiveSessions.invalidate();
     utils.task.listSessions.invalidate();
+    utils.task.prsByTask.invalidate();
     utils.terminal.linkedTasks.invalidate();
   });
 }

@@ -86,6 +86,7 @@ When `task.create` is called with `type:'ai'`, a `todo` status (the default; a c
 | FR-TASK-380 | WHEN a client asks for a task's sessions (`task.listSessions` / MCP `listTaskSessions`), the system SHALL return with each session the GitHub PRs recorded for it (repo, number, URL), oldest first, and SHALL add a PR's title WHILE the PR poller lists that PR as open. |
 | FR-TASK-390 | WHEN the PR poller first sees an open PR whose head branch and repo match a background execution (FR-PRMON-040), the system SHALL record that PR for the execution session, so the PR shows on the execution's tasks. |
 | FR-TASK-400 | WHILE any session of a task has a recorded PR, the task dialog SHALL show each PR once under the title, as a link to GitHub with its `owner/repo#number` and, when known, its title. |
+| FR-TASK-410 | WHILE a task has recorded PRs (FR-TASK-380), its task card SHALL show a PR control in the top row. WHEN the task has one PR, the control SHALL show `#<number>` and open the PR on GitHub in a new tab; WHEN it has more, the control SHALL show the count and open a menu with one GitHub link per PR. Activating the control SHALL NOT open the task dialog. |
 
 ## Sources
 

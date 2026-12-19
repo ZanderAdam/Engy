@@ -4,6 +4,7 @@ import { agentSessions, taskSessions, tasks, terminalSessionHistory } from '../d
 import type { AppState, TerminalSessionMeta } from '../trpc/context';
 import { terminalSessionKey } from '../ws/terminal-session-history';
 import { broadcastTaskChange } from '../ws/broadcast';
+import { uniquePrs } from '@/lib/unique-prs';
 import { listSessionPrs, recordSessionPr, type PrRef, type SessionPr } from './session-prs';
 
 type TaskSessionKind = 'terminal' | 'execution';
@@ -103,6 +104,32 @@ export function linkSessionPr(sessionKey: string, pr: PrRef): void {
   for (const taskId of listSessionTaskIds(sessionKey)) {
     broadcastTaskChange('updated', taskId);
   }
+}
+
+export function listProjectTaskPrs(projectId: number): Record<number, SessionPr[]> {
+  const db = getDb();
+  const links = [
+    ...db
+      .select({ taskId: taskSessions.taskId, sessionKey: taskSessions.sessionKey })
+      .from(taskSessions)
+      .innerJoin(tasks, eq(taskSessions.taskId, tasks.id))
+      .where(eq(tasks.projectId, projectId))
+      .all(),
+    ...db
+      .select({ taskId: tasks.id, sessionKey: agentSessions.sessionId })
+      .from(agentSessions)
+      .innerJoin(tasks, eq(agentSessions.taskId, tasks.id))
+      .where(eq(tasks.projectId, projectId))
+      .all(),
+  ];
+  const prsByKey = listSessionPrs([...new Set(links.map((link) => link.sessionKey))]);
+
+  const prsByTask: Record<number, SessionPr[]> = {};
+  for (const { taskId, sessionKey } of links) {
+    const prs = prsByKey.get(sessionKey);
+    if (prs) prsByTask[taskId] = uniquePrs([...(prsByTask[taskId] ?? []), ...prs]);
+  }
+  return prsByTask;
 }
 
 function terminalLabel(
