@@ -215,4 +215,53 @@ describe('Engy session mod', () => {
 
     expect(bodies).toEqual([{ hook_event_name: 'PostToolUse' }]);
   });
+  function bashRan(gitOperation: unknown, extra: Record<string, unknown> = {}) {
+    return () => ({
+      result: { stdout: '', stderr: '', interrupted: false, gitOperation },
+      ...extra,
+    });
+  }
+
+  test('[FR-TERMINAL-2400] posts PrCreated with only the PR number and URL when gh creates a PR', async ($, on) => {
+    const bodies = capturePosts(on);
+    on(
+      'tool.call',
+      bashRan({
+        pr: { number: 12, url: 'https://github.com/acme/app/pull/12', action: 'created' },
+      }),
+    );
+
+    await $.tool.call({ tool: 'Bash', command: 'gh pr create --fill' });
+
+    expect(bodies).toEqual([
+      { hook_event_name: 'PrCreated', number: 12, url: 'https://github.com/acme/app/pull/12' },
+    ]);
+  });
+
+  test("[FR-TERMINAL-2400] posts PrCreated for a subagent's Bash call too", async ($, on) => {
+    const bodies = capturePosts(on);
+    on('tool.call', bashRan({ pr: { number: 3, action: 'created' } }));
+
+    await $.tool.call({ tool: 'Bash', command: 'gh pr create --fill', agentId: 'sub-1' });
+
+    expect(bodies).toEqual([{ hook_event_name: 'PrCreated', number: 3 }]);
+  });
+
+  test('[FR-TERMINAL-2400] posts nothing for other PR actions, a no-op create or a failed command', async ($, on) => {
+    const bodies = capturePosts(on);
+    const results = [
+      bashRan({ pr: { number: 12, action: 'merged' } }),
+      bashRan({ pr: { number: 12, action: 'created', changed: false } }),
+      bashRan({ pr: { number: 12, action: 'created' } }, { isError: true }),
+      bashRan(undefined),
+    ];
+    let call = 0;
+    on('tool.call', () => results[call++]!());
+
+    for (let i = 0; i < results.length; i++) {
+      await $.tool.call({ tool: 'Bash', command: 'gh pr merge 12' });
+    }
+
+    expect(bodies).toEqual([]);
+  });
 });

@@ -22,6 +22,7 @@ import {
   POLL_INTERVAL_MS,
 } from './poller';
 import * as broadcast from '../ws/broadcast';
+import { appRouter } from '../trpc/root';
 import { fetchPrState, listOpenPrs, type GithubPr } from '../github/prs';
 import { fetchFailedLogs } from '../github/checks';
 import { fetchReviewThreads, type GithubReviewThread } from '../github/review-threads';
@@ -395,6 +396,44 @@ describe('PR poller', () => {
 
       const row = ctx.db.select().from(prsTable).where(eq(prsTable.repo, '/repo-a')).get();
       expect(row?.headSha).toBe('deadbeef');
+    });
+
+    describe('[FR-TASK-390] PRs of background executions', () => {
+      it('should list a new PR on the task of the execution on its branch', async () => {
+        const wsId = seedWorkspace(ctx, ['/repo-a']);
+        seedCorrelatedSession(ctx, wsId, '/repo-a', 'feat/one');
+        installFakeGithub(ctx, new Map([['/repo-a', [makePr({ number: 4 })]]]));
+        const task = ctx.db.select().from(tasks).get();
+
+        await runPollCycle(ctx.state, ctx.db);
+        await runPollCycle(ctx.state, ctx.db);
+
+        const sessions = await appRouter
+          .createCaller({ state: ctx.state })
+          .task.listSessions({ id: task!.id });
+        expect(sessions.flatMap((session) => session.prs)).toEqual([
+          expect.objectContaining({
+            repoFullName: 'org/repo-a',
+            number: 4,
+            url: 'https://github.com/org/repo-a/pull/4',
+            title: 'My PR',
+          }),
+        ]);
+      });
+
+      it('should not link a PR from a branch no execution worked on', async () => {
+        const wsId = seedWorkspace(ctx, ['/repo-a']);
+        seedCorrelatedSession(ctx, wsId, '/repo-a', 'feat/other');
+        installFakeGithub(ctx, new Map([['/repo-a', [makePr({ number: 4 })]]]));
+        const task = ctx.db.select().from(tasks).get();
+
+        await runPollCycle(ctx.state, ctx.db);
+
+        const sessions = await appRouter
+          .createCaller({ state: ctx.state })
+          .task.listSessions({ id: task!.id });
+        expect(sessions.flatMap((session) => session.prs)).toEqual([]);
+      });
     });
 
     describe('CI failure transition handling', () => {
