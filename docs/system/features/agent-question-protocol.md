@@ -49,6 +49,7 @@ If `dispatchExecutionStart` throws (daemon absent or crashed), the handler marks
 | FR-QUESTION-130 | WHEN `submitAnswers` completes for questions whose session is a live terminal, the system SHALL paste the Q&A prompt into that terminal at once when it is idle, else queue it for its next idle transition, and SHALL NOT start a headless `--resume`. |
 | FR-QUESTION-140 | WHEN the header question list opens, the system SHALL show one entry per task with unanswered questions and one entry per session with unanswered questions that have no task, and a click SHALL open the question dialog for that task or session. |
 | FR-QUESTION-150 | IF `submitAnswers` finds neither a live terminal nor an `agentSessions` row for the asking session, THEN the system SHALL still save the answers and return `delivered: false`, and the question dialog SHALL warn that the answers were not sent. |
+| FR-QUESTION-160 | WHERE a question's options carry a `preview`, the answer card SHALL render as markdown the preview of the last chosen option that has one, and of the first option with a preview before any choice. |
 
 ## Sources
 

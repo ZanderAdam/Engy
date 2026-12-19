@@ -6,6 +6,8 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
+import { MarkdownView } from '@/components/review/markdown-view';
+import { previewOptionFor } from '@/components/questions/question-preview';
 
 interface QuestionOption {
   label: string;
@@ -30,22 +32,12 @@ export function QuestionCard({ question, answer, onAnswer, showHeader = true }: 
   const options = question.options ?? [];
   const isMultiSelect = question.multiSelect ?? false;
   const [otherText, setOtherText] = useState('');
-  const [selectedPreview, setSelectedPreview] = useState<string | null>(null);
-
-  function handleSingleSelect(label: string) {
-    onAnswer(label);
-    const opt = options.find((o) => o.label === label);
-    setSelectedPreview(opt?.preview ?? null);
-  }
+  const previewOption = previewOptionFor(options, answer, isMultiSelect);
 
   function handleMultiToggle(label: string, checked: boolean) {
     const current = answer ? answer.split(', ') : [];
     const next = checked ? [...current, label] : current.filter((v) => v !== label);
     onAnswer(next.join(', '));
-    if (checked) {
-      const opt = options.find((o) => o.label === label);
-      setSelectedPreview(opt?.preview ?? null);
-    }
   }
 
   function handleOther(text: string) {
@@ -65,7 +57,7 @@ export function QuestionCard({ question, answer, onAnswer, showHeader = true }: 
       <p className="mb-3 text-sm">{question.question}</p>
 
       {options.length > 0 && !isMultiSelect && (
-        <RadioGroup value={answer} onValueChange={handleSingleSelect} className="mb-3">
+        <RadioGroup value={answer} onValueChange={onAnswer} className="mb-3">
           {options.map((opt) => (
             <div key={opt.label} className="flex items-start gap-2">
               <RadioGroupItem value={opt.label} id={`${idPrefix}-${opt.label}`} />
@@ -103,12 +95,12 @@ export function QuestionCard({ question, answer, onAnswer, showHeader = true }: 
         </div>
       )}
 
-      {selectedPreview && (
+      {previewOption?.preview && (
         <div className="mb-3 rounded border border-border bg-muted/50 p-3">
           <p className="mb-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-            Preview
+            Preview: {previewOption.label}
           </p>
-          <pre className="overflow-auto whitespace-pre-wrap text-xs">{selectedPreview}</pre>
+          <MarkdownView markdown={previewOption.preview} />
         </div>
       )}
 

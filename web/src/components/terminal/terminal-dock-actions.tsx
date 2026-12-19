@@ -14,6 +14,7 @@ import {
 } from '@remixicon/react';
 import type { IDockviewHeaderActionsProps } from 'dockview';
 import { cn } from '@/lib/utils';
+import { trpc } from '@/lib/trpc';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -28,6 +29,9 @@ import { useTerminalDock } from './terminal-dock-context';
 import { isStoppedTerminal, type TerminalPanelParams, type TerminalTab } from './types';
 import { TerminalSessionLabel } from './terminal-session-label';
 import { SessionQuestionButton } from '@/components/questions/session-question-button';
+import { UnansweredQuestionsSection } from '@/components/questions/question-list';
+import { QuestionDialog } from '@/components/questions/question-dialog';
+import type { QuestionGroup } from '@/components/questions/question-groups';
 import { TerminalNewMenuContent } from './terminal-new-menu';
 import { TerminalWorkerButton } from './terminal-worker-button';
 import { TerminalOrchestratorButton } from './terminal-orchestrator-button';
@@ -51,6 +55,9 @@ export function TerminalDockActions({ activePanel, panels }: IDockviewHeaderActi
   const { openTerminal, onCollapse, extraDropdownGroups, containerEnabled, defaultScope, global } =
     useTerminalDock();
   const isMobile = useIsMobile();
+  const { data: questionGroups } = trpc.question.unansweredGroups.useQuery(undefined, {
+    enabled: isMobile,
+  });
   const maximize = usePanelMaximize();
   const [, forceRender] = useState(0);
   // Mobile: the cramped "all terminals" dropdown is replaced by a full-screen
@@ -58,6 +65,7 @@ export function TerminalDockActions({ activePanel, panels }: IDockviewHeaderActi
   const [showList, setShowList] = useState(false);
   const [closingTab, setClosingTab] = useState<TerminalTab | null>(null);
   const [parkedOpen, setParkedOpen] = useState(false);
+  const [questionGroup, setQuestionGroup] = useState<QuestionGroup | null>(null);
 
   useEffect(() => {
     const disposables = panels.map((panel) =>
@@ -77,6 +85,7 @@ export function TerminalDockActions({ activePanel, panels }: IDockviewHeaderActi
 
   const mobileSections = railSections(liveTabs, commandCenter, true);
   const parkedSections = parkedRailSections(parkedTabs, commandCenter, true);
+  const showListButton = panels.length > 1 || (isMobile && !!questionGroups?.length);
 
   function focusPanel(sessionId: string) {
     panelById.get(sessionId)?.api.setActive();
@@ -181,7 +190,7 @@ export function TerminalDockActions({ activePanel, panels }: IDockviewHeaderActi
 
   return (
     <div className="flex shrink-0 items-center border-l border-border">
-      {panels.length > 1 &&
+      {showListButton &&
         (isMobile ? (
           <button
             className="flex h-8 w-8 items-center justify-center text-muted-foreground hover:bg-muted hover:text-foreground border-r border-border"
@@ -321,7 +330,7 @@ export function TerminalDockActions({ activePanel, panels }: IDockviewHeaderActi
           hit-testing on a mobile viewport. Don't "fix" that by racing the
           numbers up. Note the sheet is `modal={false}`, so nothing here
           disables pointer events outside it. */}
-      {isMobile && showList && panels.length > 1 && (
+      {isMobile && showList && showListButton && (
         <div className="fixed inset-0 z-[60] flex flex-col bg-background">
           <div className="flex h-11 shrink-0 items-center justify-between border-b border-border px-2">
             <button
@@ -367,6 +376,7 @@ export function TerminalDockActions({ activePanel, panels }: IDockviewHeaderActi
             )}
           </div>
           <div className="flex-1 overflow-y-auto p-1.5">
+            <UnansweredQuestionsSection onSelect={setQuestionGroup} />
             {mobileSections.map((section) => renderMobileSection(section, false))}
             {parkedTabs.length > 0 && (
               <div className="pt-1">
@@ -400,6 +410,15 @@ export function TerminalDockActions({ activePanel, panels }: IDockviewHeaderActi
         label={closingTab?.scope.scopeLabel ?? ''}
         onConfirm={() => panelById.get(closingTab!.sessionId)?.api.close()}
       />
+      {questionGroup !== null && (
+        <QuestionDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setQuestionGroup(null);
+          }}
+          group={questionGroup}
+        />
+      )}
     </div>
   );
 }

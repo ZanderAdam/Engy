@@ -16,7 +16,7 @@ describe('question groups', () => {
       ]);
     });
 
-    it('[FR-QUESTION-140] should return no entries when nothing is unanswered', () => {
+    it('[FR-TERMINAL-2370] should return no entries when nothing is unanswered', () => {
       expect(questionListEntries([])).toEqual([]);
     });
   });

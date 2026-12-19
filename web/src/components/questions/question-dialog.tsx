@@ -21,7 +21,7 @@ export function QuestionDialog({ open, onOpenChange, group }: QuestionDialogProp
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[60vw] max-w-4xl [&>*]:min-w-0">
+      <DialogContent className="sm:max-w-[60vw] max-w-4xl max-h-[85dvh] overflow-y-auto [&>*]:min-w-0">
         <DialogHeader>
           <DialogTitle>Questions</DialogTitle>
         </DialogHeader>

@@ -42,6 +42,21 @@ export function QuestionList({ onSelect }: QuestionListProps) {
   );
 }
 
+export function UnansweredQuestionsSection({ onSelect }: QuestionListProps) {
+  const { data: groups } = trpc.question.unansweredGroups.useQuery();
+  if (questionListEntries(groups ?? []).length === 0) return null;
+
+  return (
+    <section aria-label="Unanswered questions" className="mb-1.5 border-b border-border pb-1.5">
+      <p className="flex items-center gap-1.5 px-2 pt-2 pb-1 text-xs font-semibold text-foreground/80">
+        <RiQuestionLine className="size-3 shrink-0 text-amber-400" />
+        Questions
+      </p>
+      <QuestionList onSelect={onSelect} />
+    </section>
+  );
+}
+
 function EntryButton({
   icon,
   slug,
