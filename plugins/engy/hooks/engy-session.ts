@@ -6,6 +6,8 @@ const FORWARD_TIMEOUT_MS = 5_000;
 
 const MEMORY_CAPTURE_EVENT = 'MemoryCapture';
 
+const PR_CREATED_EVENT = 'PrCreated';
+
 const MEMORY_CAPTURE_PROMPT =
   'You are a background memory-capture job for this Engy-managed session, which is about to be compacted. ' +
   'Apply the engy:session-distill extraction criteria: reflect on the conversation so far and extract 1 to 3 atomic, non-obvious, durable learnings -- a decision and its rationale, a gotcha found the hard way, a rejected approach -- that the code or commit history would not already reveal. Skip anything routine or already obvious from a diff. ' +
@@ -132,6 +134,16 @@ export const register: Register = (on) => {
   });
   on('classic.PostToolUse', forwardToolRan);
   on('classic.PostToolUseFailure', forwardToolRan);
+  // Claude Code parses the gh output into gitOperation; only the PR's number and URL leave the session.
+  on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
+    const ran = await next(e);
+    if (ran.deny !== undefined || ran.isError === true) return ran;
+    const pr = ran.result.gitOperation?.pr;
+    if (pr?.action === 'created' && pr.changed !== false) {
+      await postToEngy($, { hook_event_name: PR_CREATED_EVENT, number: pr.number, url: pr.url });
+    }
+    return ran;
+  });
 
   on('classic.SessionStart', async ($, e, next) => {
     const [result, response] = await Promise.all([next(e), postToEngy($, e)]);

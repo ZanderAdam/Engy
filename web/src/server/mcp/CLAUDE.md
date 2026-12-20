@@ -26,6 +26,7 @@ The MCP surface and tRPC surface expose the same domain operations (workspace/ta
   - `terminal.resolveLink` — the `/t/<sessionId>` page and the workspace layout resolve a terminal link to its project, worktree and status. Agents get the same link as the `link` field of `terminal_whoami`, `terminal_list_workers`, `terminal_sessions` and `terminal_status`, built from their own MCP origin (`../terminal-link.ts`).
   - `terminal.uploadImage` — the mobile terminal's Upload image button sends a phone image to the session. An agent already reads files on the machine it runs on.
   - `terminal.linkedTasks` — the terminal top bar lists the tasks of the session it shows. An agent reads the same links per task with `listTaskSessions`.
+  - `task.prsByTask` — the task cards show the PRs of every task in a project. An agent reads the same PRs per task with `listTaskSessions`.
   - the `autoReviewOnRequest` workspace setting (`workspace.update`) — only the user turns on automatic agent reviews.
 - Shared helpers live outside both layers and **must be imported**, not copied:
   - `validateDependencies`, `attachBlockedBy` from `../tasks/validation`

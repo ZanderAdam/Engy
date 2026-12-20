@@ -13,6 +13,7 @@ import {
   type MaterialChange,
 } from '../trpc/routers/pr';
 import { broadcastPrChange } from '../ws/broadcast';
+import { linkSessionPr } from '../tasks/sessions';
 import { detectFailureTransitions, classifyFailure, isFailingCheck } from './ci-triage';
 import { maybeDispatchCiFix } from './auto-fix';
 import { syncReviewThreads, type ReviewSyncTarget } from './review-sync';
@@ -71,6 +72,7 @@ export async function runPollCycle(state: AppState, db: Db): Promise<void> {
               .where(and(eq(prs.repo, repo), eq(prs.number, change.number)))
               .run();
           }
+          if (change.type === 'new') linkPrToExecution(db, repo, change.number);
           // Deleted rows have no other cleanup hook — drop their sync marker
           // or the map grows unbounded with PR churn.
           if (change.type === 'removed') {
@@ -173,6 +175,19 @@ function findPrRow(db: Db, repo: string, prNumber: number): PrRow | undefined {
     .from(prs)
     .where(and(eq(prs.repo, repo), eq(prs.number, prNumber)))
     .get();
+}
+
+// Headless executions run without the session mod, so their PRs are matched by branch instead.
+function linkPrToExecution(db: Db, repo: string, prNumber: number): void {
+  try {
+    const prRow = findPrRow(db, repo, prNumber);
+    if (!prRow?.repoFullName) return;
+    const session = findCorrelatedSession(db, prRow);
+    if (!session) return;
+    linkSessionPr(session.sessionId, { repoFullName: prRow.repoFullName, number: prRow.number });
+  } catch (err) {
+    console.warn(`[pr-poller] Could not link PR #${prNumber} of ${repo} to its execution:`, err);
+  }
 }
 
 function shouldSyncReviewThreads(db: Db, prRow: PrRow): boolean {

@@ -8,6 +8,7 @@ import { TaskStatusBadge } from '@/components/projects/task-status-badge';
 import { CopyTaskSlug } from '@/components/projects/copy-task-slug';
 import { TaskQuickActions } from '@/components/projects/task-quick-actions';
 import { TaskTerminalButton } from '@/components/projects/task-terminal-button';
+import { TaskPrButton } from '@/components/projects/task-pr-button';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { trpc } from '@/lib/trpc';
 import { cn } from '@/lib/utils';
@@ -145,6 +146,11 @@ export function TaskCard({
     { enabled: !!task.projectId },
   );
   const unansweredCount = unansweredByTask?.[task.id] ?? 0;
+  const { data: prsByTask } = trpc.task.prsByTask.useQuery(
+    { projectId: task.projectId ?? 0 },
+    { enabled: !!task.projectId },
+  );
+  const prs = prsByTask?.[task.id] ?? [];
   const needsAttention = terminalActivity === 'waiting' || unansweredCount > 0;
 
   const utils = trpc.useUtils();
@@ -194,7 +200,7 @@ export function TaskCard({
         </CardHint>
       )}
       <div className={cn('min-w-0 flex-1 space-y-0.5', dragHandleProps ? 'py-2 pr-2' : 'contents')}>
-      <div className="flex items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
         {selectable && (
           <span className="flex shrink-0 items-center justify-center">
             {selected ? (
@@ -246,14 +252,15 @@ export function TaskCard({
           </button>
         </CardHint>
         <TaskStatusBadge taskId={task.id} status={task.status} clickable className="shrink-0" />
-        {(task.milestoneRef || task.taskGroupId || execStatus || unansweredCount > 0 || terminalSessions.length > 0) && (
-          <div className="ml-auto flex items-center gap-1">
+        {(task.milestoneRef || task.taskGroupId || execStatus || unansweredCount > 0 || terminalSessions.length > 0 || prs.length > 0) && (
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
             {task.milestoneRef && (
               <span className={cn('rounded px-1 py-0.5 text-[10px] font-medium leading-none', colorByIndex(parseMilestoneNum(task.milestoneRef), milestoneColors))}>
                 M{parseMilestoneNum(task.milestoneRef)}
               </span>
             )}
             {task.taskGroupId && <TaskGroupBadge task={task} />}
+            <TaskPrButton prs={prs} />
             <TaskTerminalButton sessions={terminalSessions} />
             {execStatus === 'plan_review' ? (
               <button

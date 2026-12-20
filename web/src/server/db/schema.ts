@@ -682,6 +682,30 @@ export const taskSessions = sqliteTable(
   ],
 );
 
+// ── Session PRs ─────────────────────────────────────────────────────
+
+// Keyed by the same `sessionKey` as task_sessions. A PR row is kept here, not
+// referenced from `prs`, because the poller deletes a `prs` row once its PR closes.
+export const sessionPrs = sqliteTable(
+  'session_prs',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    sessionKey: text('session_key').notNull(),
+    repoFullName: text('repo_full_name').notNull(),
+    number: integer('number').notNull(),
+    createdAt: text('created_at')
+      .notNull()
+      .$defaultFn(() => new Date().toISOString()),
+  },
+  (table) => [
+    uniqueIndex('session_prs_session_pr_unique').on(
+      table.sessionKey,
+      table.repoFullName,
+      table.number,
+    ),
+  ],
+);
+
 // ── Usage Analytics ─────────────────────────────────────────────────
 
 // Scan bookkeeping: one row per transcript file on disk, mirroring

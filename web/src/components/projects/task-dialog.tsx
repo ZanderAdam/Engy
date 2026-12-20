@@ -59,6 +59,8 @@ import { taskLabel, taskPlanSlug } from '@/lib/plan-naming';
 import { tasksThatWouldCreateCycle } from '@/lib/task-dependency-graph';
 import { ExecutionTab } from './execution-tab';
 import { TaskSessionsTab } from './task-sessions-tab';
+import { TaskPrLinks } from './task-pr-links';
+import { taskPrs } from './task-sessions-model';
 import { TaskPlacementFields } from './task-placement-fields';
 import type { TaskPlacement } from './task-placement';
 
@@ -357,6 +359,7 @@ function EditTask({ open, onOpenChange, taskId, initialTab }: EditProps) {
   const { data: taskSessions, dataUpdatedAt: taskSessionsFetchedAt } =
     trpc.task.listSessions.useQuery({ id: taskId }, { enabled: open });
   const sessionCount = taskSessions?.length ?? 0;
+  const prs = useMemo(() => taskPrs(taskSessions ?? []), [taskSessions]);
 
   const { data: taskQuestions } = trpc.question.list.useQuery(
     { taskId, unanswered: true },
@@ -633,6 +636,7 @@ function EditTask({ open, onOpenChange, taskId, initialTab }: EditProps) {
             }}
             className="mt-6 text-lg font-semibold"
           />
+          <TaskPrLinks prs={prs} />
         </DialogHeader>
 
         <Tabs

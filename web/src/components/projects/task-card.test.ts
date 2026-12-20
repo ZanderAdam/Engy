@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi } from 'vitest';
-import { createElement } from 'react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { Task } from './types';
+import type { SessionPr } from '@/server/tasks/session-prs';
 
 const query = { useQuery: () => ({ data: undefined }) };
+let prsByTask: Record<number, SessionPr[]> | undefined;
 const mutation = { useMutation: () => ({ mutate: vi.fn(), isPending: false }) };
 
 vi.mock('@/lib/trpc', () => ({
@@ -12,7 +15,7 @@ vi.mock('@/lib/trpc', () => ({
     useUtils: () => ({}),
     taskGroup: { list: query },
     question: { unansweredByTask: query },
-    task: { update: mutation },
+    task: { update: mutation, prsByTask: { useQuery: () => ({ data: prsByTask }) } },
   },
 }));
 vi.mock('@/components/tabs/tab-context', () => ({
@@ -68,7 +71,21 @@ function renderCard() {
   return host;
 }
 
+function pr(number: number): SessionPr {
+  return {
+    repoFullName: 'acme/app',
+    number,
+    url: `https://github.com/acme/app/pull/${number}`,
+    title: `PR ${number}`,
+    createdAt: '2026-01-01T00:00:00.000Z',
+  };
+}
+
 describe('TaskCard', () => {
+  beforeEach(() => {
+    prsByTask = undefined;
+  });
+
   it('[FR-TASK-350] should give every control on the card an accessible name', () => {
     const controls = [...renderCard().querySelectorAll('button, [role="button"]')];
     const unnamed = controls.filter(
@@ -96,5 +113,48 @@ describe('TaskCard', () => {
         'Status: Todo, change status',
       ]),
     );
+  });
+
+  describe('[FR-TASK-410] PR control', () => {
+    it('should link a single PR to GitHub by its number', () => {
+      prsByTask = { [task.id]: [pr(12)] };
+
+      const link = renderCard().querySelector('a[href="https://github.com/acme/app/pull/12"]');
+
+      expect(link?.textContent).toBe('#12');
+      expect(link?.getAttribute('target')).toBe('_blank');
+      expect(link?.getAttribute('aria-label')).toBe('Open pull request acme/app#12 PR 12');
+    });
+
+    it('should not open the task when the PR link is clicked', () => {
+      prsByTask = { [task.id]: [pr(12)] };
+      const onClick = vi.fn();
+      const host = document.createElement('div');
+      document.body.append(host);
+      const root = createRoot(host);
+      act(() => root.render(createElement(TaskCard, { task, onClick })));
+      const link = host.querySelector<HTMLAnchorElement>('a[href$="/pull/12"]')!;
+      link.addEventListener('click', (e) => e.preventDefault());
+
+      act(() => link.click());
+
+      expect(onClick).not.toHaveBeenCalled();
+      act(() => root.unmount());
+      host.remove();
+    });
+
+    it('should show the count when the task has several PRs', () => {
+      prsByTask = { [task.id]: [pr(12), pr(13)] };
+
+      const button = renderCard().querySelector(
+        '[aria-label="Open pull request (2 pull requests)"]',
+      );
+
+      expect(button?.textContent).toBe('2');
+    });
+
+    it('should show no PR control without PRs', () => {
+      expect(renderCard().querySelector('[aria-label^="Open pull request"]')).toBeNull();
+    });
   });
 });

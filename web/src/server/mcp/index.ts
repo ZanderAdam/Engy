@@ -1080,7 +1080,7 @@ function registerTaskTools(mcp: McpServer, callerTerminalSessionId?: string): vo
 
   mcp.tool(
     'listTaskSessions',
-    'List every session linked to a task, newest first: live, parked and ended agent terminals, and background executions. A session links to a task when it was opened for the task or called updateTask on it.',
+    'List every session linked to a task, newest first: live, parked and ended agent terminals, and background executions, each with the GitHub PRs it created. A session links to a task when it was opened for the task or called updateTask on it.',
     taskIdInput,
     async ({ id }) => mcpResult(listTaskSessions(getAppState(), id)),
   );

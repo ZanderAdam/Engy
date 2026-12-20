@@ -3,6 +3,9 @@ import { getDb } from '../db/client';
 import { agentSessions, taskSessions, tasks, terminalSessionHistory } from '../db/schema';
 import type { AppState, TerminalSessionMeta } from '../trpc/context';
 import { terminalSessionKey } from '../ws/terminal-session-history';
+import { broadcastTaskChange } from '../ws/broadcast';
+import { uniquePrs } from '@/lib/unique-prs';
+import { listSessionPrs, recordSessionPr, type PrRef, type SessionPr } from './session-prs';
 
 type TaskSessionKind = 'terminal' | 'execution';
 type TaskSessionSource = 'spawn' | 'mcp';
@@ -28,6 +31,7 @@ export interface TaskTerminalSession {
   worktreeBranch: string | null;
   containerMode: string | null;
   lastActiveAt: string;
+  prs: SessionPr[];
 }
 
 export interface TaskExecutionSession {
@@ -38,6 +42,7 @@ export interface TaskExecutionSession {
   branch: string | null;
   worktreePath: string | null;
   lastActiveAt: string;
+  prs: SessionPr[];
 }
 
 export type TaskSession = TaskTerminalSession | TaskExecutionSession;
@@ -94,6 +99,39 @@ export function listSessionTaskIds(sessionKey: string): number[] {
     .map((row) => row.taskId);
 }
 
+export function linkSessionPr(sessionKey: string, pr: PrRef): void {
+  if (!recordSessionPr(sessionKey, pr)) return;
+  for (const taskId of listSessionTaskIds(sessionKey)) {
+    broadcastTaskChange('updated', taskId);
+  }
+}
+
+export function listProjectTaskPrs(projectId: number): Record<number, SessionPr[]> {
+  const db = getDb();
+  const links = [
+    ...db
+      .select({ taskId: taskSessions.taskId, sessionKey: taskSessions.sessionKey })
+      .from(taskSessions)
+      .innerJoin(tasks, eq(taskSessions.taskId, tasks.id))
+      .where(eq(tasks.projectId, projectId))
+      .all(),
+    ...db
+      .select({ taskId: tasks.id, sessionKey: agentSessions.sessionId })
+      .from(agentSessions)
+      .innerJoin(tasks, eq(agentSessions.taskId, tasks.id))
+      .where(eq(tasks.projectId, projectId))
+      .all(),
+  ];
+  const prsByKey = listSessionPrs([...new Set(links.map((link) => link.sessionKey))]);
+
+  const prsByTask: Record<number, SessionPr[]> = {};
+  for (const { taskId, sessionKey } of links) {
+    const prs = prsByKey.get(sessionKey);
+    if (prs) prsByTask[taskId] = uniquePrs([...(prsByTask[taskId] ?? []), ...prs]);
+  }
+  return prsByTask;
+}
+
 function terminalLabel(
   meta: TerminalSessionMeta,
   history: { summary: string } | undefined,
@@ -101,7 +139,15 @@ function terminalLabel(
   return history?.summary || meta.lastTitle || meta.scopeLabel;
 }
 
+type TaskSessionWithoutPrs = Omit<TaskTerminalSession, 'prs'> | Omit<TaskExecutionSession, 'prs'>;
+
 export function listTaskSessions(state: AppState, taskId: number): TaskSession[] {
+  const sessions = listTaskSessionsWithoutPrs(state, taskId);
+  const prsByKey = listSessionPrs(sessions.map((session) => session.key));
+  return sessions.map((session) => ({ ...session, prs: prsByKey.get(session.key) ?? [] }));
+}
+
+function listTaskSessionsWithoutPrs(state: AppState, taskId: number): TaskSessionWithoutPrs[] {
   const db = getDb();
   const links = db.select().from(taskSessions).where(eq(taskSessions.taskId, taskId)).all();
   const lastSeenByKey = new Map(links.map((link) => [link.sessionKey, link.lastSeenAt]));
@@ -131,7 +177,7 @@ export function listTaskSessions(state: AppState, taskId: number): TaskSession[]
           .all();
   const historyByKey = new Map(historyRows.map((row) => [row.sessionId, row]));
 
-  const sessions: TaskSession[] = live.map(({ terminalSessionId, key, meta }) => {
+  const sessions: TaskSessionWithoutPrs[] = live.map(({ terminalSessionId, key, meta }) => {
     const history = historyByKey.get(key);
     return {
       kind: 'terminal',

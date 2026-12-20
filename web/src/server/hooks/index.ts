@@ -11,6 +11,7 @@ import { settleDispatchOnStop, tagDispatchDeliveryTurn } from './dispatch';
 import { clearFailureOnStop, clearFailureOnUserPromptSubmit, recordStopFailure } from './failure';
 import { handleMemoryCaptureIngest } from './memory-capture-ingest';
 import { MEMORY_CAPTURE_HOOK_EVENT } from './memory';
+import { PR_CREATED_EVENT, handlePrCreated } from './pr-created';
 import { buildSessionStartContext } from './session-context';
 import { handleSubagentStart, handleSubagentStop } from './subagent';
 import { handleStopBrief } from './brief';
@@ -71,6 +72,8 @@ export const HOOK_HANDLER_REGISTRATIONS: Array<{ event: string; handler: HookHan
   { event: TURN_COMPLETE_EVENT, handler: handleTurnComplete },
   { event: 'PostToolUse', handler: handleToolResumed },
   { event: 'PostToolUseFailure', handler: handleToolResumed },
+
+  { event: PR_CREATED_EVENT, handler: handlePrCreated },
 
   { event: 'Notification', handler: handleNotificationAttention },
   { event: 'Notification', handler: handleNotificationActivity },

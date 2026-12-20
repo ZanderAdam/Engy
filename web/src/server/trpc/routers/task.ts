@@ -6,7 +6,7 @@ import { getDb } from '../../db/client';
 import { tasks, taskDependencies } from '../../db/schema';
 import { validateDependencies, attachBlockedBy } from '../../tasks/validation';
 import { bulkUpdateTasks, bulkDeleteTasks } from '../../tasks/bulk';
-import { listTaskSessions } from '../../tasks/sessions';
+import { listTaskSessions, listProjectTaskPrs } from '../../tasks/sessions';
 import { broadcastTaskChange } from '../../ws/broadcast';
 import { taskStatusSchema } from '@/lib/task-status';
 import { taskTitleSchema } from '@/lib/task-title';
@@ -112,6 +112,10 @@ export const taskRouter = router({
   listSessions: publicProcedure
     .input(z.object({ id: z.number() }))
     .query(({ ctx, input }) => listTaskSessions(ctx.state, input.id)),
+
+  prsByTask: publicProcedure
+    .input(z.object({ projectId: z.number() }))
+    .query(({ input }) => listProjectTaskPrs(input.projectId)),
 
   update: publicProcedure
     .input(
