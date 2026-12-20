@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTheme } from "next-themes";
 import { useThemeFlavor } from "@/components/theme-provider";
-import { renderDiagram, type MermaidTheme } from "./render";
+import { diagramWidth, renderDiagram, type MermaidTheme } from "./render";
 import { ZoomPan } from "./zoom-pan";
 import { cn } from "@/lib/utils";
 
@@ -19,6 +19,7 @@ interface MermaidPreviewProps {
   showFullscreen?: boolean;
   /** Called when the fullscreen button is clicked. */
   onFullscreen?: () => void;
+  wheelZoomNeedsModifier?: boolean;
 }
 
 function getMermaidTheme(flavor: string, resolvedTheme: string | undefined): MermaidTheme {
@@ -35,6 +36,7 @@ export function MermaidPreview({
   interactive = false,
   showFullscreen = false,
   onFullscreen,
+  wheelZoomNeedsModifier,
 }: MermaidPreviewProps) {
   const { resolvedTheme } = useTheme();
   const { flavor } = useThemeFlavor();
@@ -71,9 +73,11 @@ export function MermaidPreview({
 
   const hasContent = svg !== '';
 
+  const naturalWidth = diagramWidth(svg);
   const svgHost = hasContent ? (
     <div
-      className="mermaid-svg-host w-full [&>svg]:block [&>svg]:mx-auto [&>svg]:h-auto"
+      className="mermaid-svg-host mx-auto w-full max-w-full [&>svg]:block [&>svg]:mx-auto [&>svg]:h-auto"
+      style={naturalWidth ? { width: naturalWidth } : undefined}
       dangerouslySetInnerHTML={{ __html: svg }}
     />
   ) : null;
@@ -94,7 +98,7 @@ export function MermaidPreview({
   if (interactive) {
     return (
       <div
-        className={cn('w-full min-h-24 relative', className)}
+        className={cn('w-full min-h-24 relative overflow-hidden', className)}
         contentEditable={false}
       >
         {hasContent ? (
@@ -102,6 +106,7 @@ export function MermaidPreview({
             className="w-full h-full min-h-24"
             showFullscreen={showFullscreen}
             onFullscreen={onFullscreen}
+            wheelZoomNeedsModifier={wheelZoomNeedsModifier}
           >
             {svgHost}
           </ZoomPan>

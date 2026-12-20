@@ -6,6 +6,8 @@ import { BlockNoteView } from '@blocknote/shadcn';
 import '@blocknote/shadcn/style.css';
 import '@blocknote/react/style.css';
 import { cn } from '@/lib/utils';
+import { mermaidSchema } from '@/components/editor/mermaid/schema';
+import { parseMarkdownWithMermaid } from '@/components/editor/mermaid/markdown-bridge';
 
 interface MarkdownViewContentProps {
   markdown: string;
@@ -13,10 +15,10 @@ interface MarkdownViewContentProps {
 }
 
 export default function MarkdownViewContent({ markdown, className }: MarkdownViewContentProps) {
-  const editor = useCreateBlockNote();
+  const editor = useCreateBlockNote({ schema: mermaidSchema, trailingBlock: false });
 
   useEffect(() => {
-    editor.replaceBlocks(editor.document, editor.tryParseMarkdownToBlocks(markdown));
+    editor.replaceBlocks(editor.document, parseMarkdownWithMermaid(editor, markdown));
   }, [editor, markdown]);
 
   return (

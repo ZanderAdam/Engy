@@ -49,7 +49,9 @@ If `dispatchExecutionStart` throws (daemon absent or crashed), the handler marks
 | FR-QUESTION-130 | WHEN `submitAnswers` completes for questions whose session is a live terminal, the system SHALL paste the Q&A prompt into that terminal at once when it is idle, else queue it for its next idle transition, and SHALL NOT start a headless `--resume`. |
 | FR-QUESTION-140 | WHEN the header question list opens, the system SHALL show one entry per task with unanswered questions and one entry per session with unanswered questions that have no task, and a click SHALL open the question dialog for that task or session. |
 | FR-QUESTION-150 | IF `submitAnswers` finds neither a live terminal nor an `agentSessions` row for the asking session, THEN the system SHALL still save the answers and return `delivered: false`, and the question dialog SHALL warn that the answers were not sent. |
-| FR-QUESTION-160 | WHERE a question's options carry a `preview`, the answer card SHALL render as markdown the preview of the last chosen option that has one, and of the first option with a preview before any choice. |
+| FR-QUESTION-160 | WHERE a question's options carry a `preview`, the answer card SHALL render as markdown, with a ```` ```mermaid ```` fence drawn as a diagram, the preview of the last chosen option that has one, and of the first option with a preview before any choice. |
+| FR-QUESTION-170 | WHERE a question batch carries `context`, the question dialog SHALL render it as markdown above the questions, with a ```` ```mermaid ```` fence drawn as a diagram. |
+| FR-QUESTION-180 | WHERE any question in the dialog has an option preview, the dialog SHALL show the options and the preview in two columns and size its width to its content, up to 90% of the viewport; WHERE no option has a preview, it SHALL keep the single-column width. On a mobile viewport the dialog SHALL fill the screen. The submit button SHALL stay visible while the questions scroll. |
 
 ## Sources
 

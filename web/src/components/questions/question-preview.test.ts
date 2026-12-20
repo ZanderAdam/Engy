@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { previewOptionFor } from './question-preview';
+import { hasOptionPreviews, previewOptionFor } from './question-preview';
 
 const options = [
   { label: 'Plain' },
@@ -27,6 +27,17 @@ describe('question preview', () => {
 
     it('[FR-QUESTION-160] should show nothing when no option has a preview', () => {
       expect(previewOptionFor([{ label: 'Plain' }], 'Plain', false)).toBeUndefined();
+    });
+  });
+
+  describe('hasOptionPreviews', () => {
+    it('[FR-QUESTION-180] should be true when any option has a preview', () => {
+      expect(hasOptionPreviews(options)).toBe(true);
+    });
+
+    it('[FR-QUESTION-180] should be false for plain options or none', () => {
+      expect(hasOptionPreviews([{ label: 'Plain' }])).toBe(false);
+      expect(hasOptionPreviews(null)).toBe(false);
     });
   });
 });

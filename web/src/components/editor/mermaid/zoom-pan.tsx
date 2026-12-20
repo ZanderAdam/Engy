@@ -20,9 +20,16 @@ interface ZoomPanProps {
   className?: string;
   onFullscreen?: () => void;
   showFullscreen?: boolean;
+  wheelZoomNeedsModifier?: boolean;
 }
 
-export function ZoomPan({ children, className, onFullscreen, showFullscreen }: ZoomPanProps) {
+export function ZoomPan({
+  children,
+  className,
+  onFullscreen,
+  showFullscreen,
+  wheelZoomNeedsModifier = false,
+}: ZoomPanProps) {
   const [scale, setScale] = useState(1);
   const [tx, setTx] = useState(0);
   const [ty, setTy] = useState(0);
@@ -44,6 +51,7 @@ export function ZoomPan({ children, className, onFullscreen, showFullscreen }: Z
     if (!el) return;
 
     const onWheel = (e: WheelEvent) => {
+      if (wheelZoomNeedsModifier && !e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
       const rect = el.getBoundingClientRect();
       const px = e.clientX - rect.left;
@@ -58,7 +66,7 @@ export function ZoomPan({ children, className, onFullscreen, showFullscreen }: Z
 
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  }, []); // intentionally empty — reads live values via transformRef
+  }, [wheelZoomNeedsModifier]);
 
   const [dragging, setDragging] = useState(false);
 
@@ -107,7 +115,6 @@ export function ZoomPan({ children, className, onFullscreen, showFullscreen }: Z
 
   return (
     <div className={cn('relative', className)} contentEditable={false}>
-      {/* Viewport */}
       <div
         ref={viewportRef}
         className={cn(
@@ -120,6 +127,7 @@ export function ZoomPan({ children, className, onFullscreen, showFullscreen }: Z
         onPointerCancel={onPointerUp}
       >
         <div
+          className="pt-9"
           style={{
             transform: `translate(${tx}px, ${ty}px) scale(${scale})`,
             transformOrigin: '0 0',

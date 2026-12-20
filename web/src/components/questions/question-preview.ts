@@ -15,3 +15,7 @@ export function previewOptionFor(
     .filter((option) => option !== undefined);
   return chosenWithPreview.at(-1);
 }
+
+export function hasOptionPreviews(options: readonly PreviewOption[] | null): boolean {
+  return options?.some((option) => option.preview) ?? false;
+}

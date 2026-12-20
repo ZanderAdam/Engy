@@ -5,7 +5,7 @@ import { createReactBlockSpec } from "@blocknote/react";
 import { defaultProps } from "@blocknote/core";
 import { RiPencilLine, RiFlowChart } from "@remixicon/react";
 import { MermaidPreview } from "./preview";
-import { MermaidEditDialog } from "./edit-dialog";
+import dynamic from "next/dynamic";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
@@ -14,6 +14,11 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
+
+const MermaidEditDialog = dynamic(
+  () => import("./edit-dialog").then((mod) => mod.MermaidEditDialog),
+  { ssr: false },
+);
 
 export const mermaidBlockSpec = createReactBlockSpec(
   {
@@ -45,7 +50,10 @@ export const mermaidBlockSpec = createReactBlockSpec(
 
       return (
         <div
-          className="relative w-full my-1 group/mermaid border border-border rounded-none bg-muted/20"
+          className={cn(
+            "relative w-full my-1 group/mermaid border border-border rounded-none bg-muted/20",
+            !isEditable && "!outline-none",
+          )}
           contentEditable={false}
         >
           {hasCode ? (
@@ -56,6 +64,7 @@ export const mermaidBlockSpec = createReactBlockSpec(
               interactive
               showFullscreen
               onFullscreen={() => setFsOpen(true)}
+              wheelZoomNeedsModifier={!isEditable}
             />
           ) : (
             <button
@@ -76,7 +85,7 @@ export const mermaidBlockSpec = createReactBlockSpec(
               size="sm"
               className={cn(
                 "absolute top-2 h-6 px-2 text-xs opacity-0 group-hover/mermaid:opacity-100 transition-opacity bg-background/80 backdrop-blur-sm",
-                hasCode ? "right-28" : "right-2",
+                hasCode ? "right-40" : "right-2",
               )}
               onClick={(e) => {
                 e.stopPropagation();
@@ -98,7 +107,6 @@ export const mermaidBlockSpec = createReactBlockSpec(
             />
           )}
 
-          {/* Fullscreen read-only viewer */}
           <Dialog open={fsOpen} onOpenChange={setFsOpen}>
             <DialogContent className="max-w-[95vw] w-[95vw] h-[95vh] p-0 sm:max-w-[95vw] flex flex-col gap-0 ring-1">
               <DialogTitle className="sr-only">Mermaid diagram fullscreen</DialogTitle>

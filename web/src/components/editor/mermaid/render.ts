@@ -69,6 +69,11 @@ async function getMermaid(theme: MermaidTheme): Promise<MermaidModule> {
 
 type RenderResult = { svg: string } | { error: string };
 
+export function diagramWidth(svg: string): number | undefined {
+  const match = /^<svg[^>]*max-width:\s*([\d.]+)px/.exec(svg);
+  return match ? Number(match[1]) : undefined;
+}
+
 let renderCounter = 0;
 
 export async function renderDiagram(

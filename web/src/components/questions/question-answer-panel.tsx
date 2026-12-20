@@ -5,6 +5,7 @@ import { trpc } from '@/lib/trpc';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { QuestionCard } from '@/components/questions/question-card';
+import { MarkdownView } from '@/components/review/markdown-view';
 import { toast } from 'sonner';
 
 interface QuestionRow {
@@ -65,33 +66,39 @@ export function QuestionAnswerPanel({ questions, onSubmitted }: QuestionAnswerPa
   const context = questions[0].context;
 
   return (
-    <div className="flex flex-col gap-4">
-      {context && <p className="text-xs text-muted-foreground">{context}</p>}
-      <Tabs defaultValue={defaultTab}>
-        <TabsList variant="line">
+    <div className="flex min-h-0 flex-1 flex-col gap-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
+        {context && (
+          <div className="w-0 min-w-full text-muted-foreground">
+            <MarkdownView markdown={context} />
+          </div>
+        )}
+        <Tabs defaultValue={defaultTab}>
+          <TabsList variant="line">
+            {questions.map((q) => (
+              <TabsTrigger key={q.id} value={q.id.toString()}>
+                {q.header}
+                {!answers[q.id]?.trim() && (
+                  <span className="ml-1 size-1.5 rounded-full bg-amber-400" />
+                )}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+
           {questions.map((q) => (
-            <TabsTrigger key={q.id} value={q.id.toString()}>
-              {q.header}
-              {!answers[q.id]?.trim() && (
-                <span className="ml-1 size-1.5 rounded-full bg-amber-400" />
-              )}
-            </TabsTrigger>
+            <TabsContent key={q.id} value={q.id.toString()}>
+              <QuestionCard
+                question={q}
+                answer={answers[q.id] ?? ''}
+                onAnswer={(value) => setAnswers((prev) => ({ ...prev, [q.id]: value }))}
+                showHeader={false}
+              />
+            </TabsContent>
           ))}
-        </TabsList>
+        </Tabs>
+      </div>
 
-        {questions.map((q) => (
-          <TabsContent key={q.id} value={q.id.toString()}>
-            <QuestionCard
-              question={q}
-              answer={answers[q.id] ?? ''}
-              onAnswer={(value) => setAnswers((prev) => ({ ...prev, [q.id]: value }))}
-              showHeader={false}
-            />
-          </TabsContent>
-        ))}
-      </Tabs>
-
-      <div className="flex justify-end">
+      <div className="flex shrink-0 justify-end">
         <Button size="sm" disabled={!allAnswered || submitAnswers.isPending} onClick={handleSubmit}>
           {submitAnswers.isPending ? 'Submitting...' : 'Submit All'}
         </Button>

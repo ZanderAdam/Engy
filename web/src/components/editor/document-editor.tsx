@@ -53,17 +53,10 @@ import { normalizeMarkdown } from "./remark-normalize";
 import { isPlainPrimaryClick } from "./is-plain-click";
 import { createDebouncedSave } from "./debounced-save";
 import { useOnServerEvent } from "@/contexts/events-context";
-import { mermaidBlockSpec } from "./mermaid/block";
+import { mermaidSchema } from "./mermaid/schema";
 import { insertMermaidItem } from "./mermaid/slash-menu";
 import { codeBlockToMermaid, mermaidToCodeBlock } from "./mermaid/markdown-bridge";
 import { extractOutline, type OutlineHeading } from "../docs/doc-outline";
-
-const schema = BlockNoteSchema.create({
-  blockSpecs: {
-    ...defaultBlockSpecs,
-    mermaid: mermaidBlockSpec(),
-  },
-});
 
 const commentEditorSchema = BlockNoteSchema.create({
   blockSpecs: {
@@ -202,7 +195,7 @@ export const DocumentEditor = forwardRef<DocumentEditorHandle, DocumentEditorPro
 
   const editor = useCreateBlockNote(
     {
-      schema,
+      schema: mermaidSchema,
       extensions: comments ? [CommentsExtension({ threadStore, resolveUsers, schema: commentEditorSchema })] : undefined,
     },
     [threadStore],

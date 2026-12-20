@@ -56,3 +56,10 @@ export function mermaidToCodeBlock<T extends AnyBlock>(blocks: T[]): T[] {
     return next as T;
   });
 }
+
+export function parseMarkdownWithMermaid<T extends AnyBlock>(
+  editor: { tryParseMarkdownToBlocks: (markdown: string) => T[] },
+  markdown: string,
+): T[] {
+  return codeBlockToMermaid(editor.tryParseMarkdownToBlocks(markdown));
+}

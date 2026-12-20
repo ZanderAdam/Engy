@@ -1742,7 +1742,9 @@ function registerQuestionTools(mcp: McpServer, callerTerminalSessionId?: string)
       context: z
         .string()
         .optional()
-        .describe('1 paragraph explaining why these questions matter and what you need to decide'),
+        .describe(
+          'Why these questions matter and what you need to decide. Markdown; a ```mermaid fence renders as a diagram.',
+        ),
       questions: z
         .array(
           z.object({
@@ -1753,7 +1755,12 @@ function registerQuestionTools(mcp: McpServer, callerTerminalSessionId?: string)
               z.object({
                 label: z.string(),
                 description: z.string(),
-                preview: z.string().optional().describe('Markdown content for visual preview'),
+                preview: z
+                  .string()
+                  .optional()
+                  .describe(
+                    'Markdown shown beside the options when this one is picked. A ```mermaid fence renders as a diagram.',
+                  ),
               }),
             ),
           }),
