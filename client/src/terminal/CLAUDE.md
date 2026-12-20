@@ -31,6 +31,7 @@ Use `this.sendToServer?.(JSON.stringify({...}))` — no helper today, but if you
 
 - Local shell: `spawnLocal` via `node-pty`.
 - Every mode passes the spawn `command` to the shell as an argument (`runThenShell`). Never write it into the PTY: a shell startup prompt (oh-my-zsh's update `[Y/n]`) reads the typed bytes and the command loses its first character.
+- The `command` is either an agent CLI command the web app builds or a custom action command the user wrote. Both run verbatim; the daemon does not parse or quote them. A custom action terminal is run-once: the server does not store its command, so a respawn gives a plain shell.
 - Devcontainer: `spawnInContainer` shells out via `devcontainer exec --workspace-folder <folder> --config <devcontainerConfigPath(folder)>`, the same config path `ContainerManager.up()` used.
 - Coder workspace: `spawnInCoder` uses `coder ssh --no-wait` with optional reverse port (`-R`) for server callback.
 

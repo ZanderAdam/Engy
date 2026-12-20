@@ -1,10 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { WebSocket } from 'ws';
 import { appRouter } from '../root';
 import { setupTestDb, type TestContext } from '../test-helpers';
 import { getDb } from '../../db/client';
-import { tasks } from '../../db/schema';
+import { tasks, workspaces } from '../../db/schema';
 
 describe('project router', () => {
   let ctx: TestContext;
@@ -511,6 +513,255 @@ describe('project router', () => {
       });
       expect(withBranch.projectDir).toBe(withoutBranch.projectDir);
       expect(proj.slug).toBe('norepo');
+    });
+  });
+
+  describe('customActions', () => {
+    const REPO_A = '/tmp/game';
+    const REPO_B = '/tmp/tools';
+
+    function useRepos(repos: string[]) {
+      getDb().update(workspaces).set({ repos }).where(eq(workspaces.id, workspaceId)).run();
+    }
+
+    function daemonServing(files: Record<string, string | Error>) {
+      ctx.state.daemon = {
+        readyState: WebSocket.OPEN,
+        OPEN: WebSocket.OPEN,
+        send: (data: string) => {
+          const msg = JSON.parse(data);
+          if (msg.type !== 'FILE_READ_REQUEST') return;
+          const pending = ctx.state.pendingFileRead.get(msg.payload.requestId);
+          const file = files[path.join(msg.payload.repoDir, msg.payload.filePath)];
+          if (file === undefined) pending?.reject(new Error('ENOENT: no such file or directory'));
+          else if (file instanceof Error) pending?.reject(file);
+          else pending?.resolve({ content: file });
+        },
+      } as unknown as WebSocket;
+    }
+
+    function actionsJson(actions: object[]): string {
+      return JSON.stringify({ actions });
+    }
+
+    async function createProjectWithFile(content?: string) {
+      const proj = await caller.project.create({ workspaceSlug: 'test-ws', name: 'Game' });
+      const { projectDir } = await caller.project.getBySlug({ workspaceId, slug: proj.slug });
+      if (content !== undefined) {
+        fs.writeFileSync(path.join(projectDir!, 'actions.json'), content);
+      }
+      return { id: proj.id, projectDir: projectDir! };
+    }
+
+    it('[FR-PROJECT-190] should list the actions of each linked repo .engy/actions.json', async () => {
+      useRepos([REPO_A, REPO_B]);
+      daemonServing({
+        [`${REPO_A}/.engy/actions.json`]: actionsJson([
+          { label: 'Run game', command: 'godot --path .', icon: 'play' },
+        ]),
+      });
+      const { id } = await createProjectWithFile();
+
+      const result = await caller.project.customActions({ projectId: id });
+
+      expect(result.errors).toEqual([]);
+      expect(result.actions).toEqual([
+        {
+          label: 'Run game',
+          command: 'godot --path .',
+          icon: 'play',
+          repo: REPO_A,
+          sourcePath: `${REPO_A}/.engy/actions.json`,
+        },
+      ]);
+    });
+
+    it('[FR-PROJECT-200] should list project actions.json actions in the first repo by default', async () => {
+      useRepos([REPO_A, REPO_B]);
+      daemonServing({});
+      const { id, projectDir } = await createProjectWithFile(
+        actionsJson([
+          { label: 'Run game', command: 'godot --path .' },
+          { label: 'Lint tools', command: 'make lint', repo: REPO_B },
+        ]),
+      );
+
+      const result = await caller.project.customActions({ projectId: id });
+
+      expect(result.errors).toEqual([]);
+      expect(result.actions.map((a) => [a.label, a.repo])).toEqual([
+        ['Run game', REPO_A],
+        ['Lint tools', REPO_B],
+      ]);
+      expect(result.actions[0].sourcePath).toBe(path.join(projectDir, 'actions.json'));
+    });
+
+    it('[FR-PROJECT-200] should let a project action replace a repo action with the same label and repo', async () => {
+      useRepos([REPO_A]);
+      daemonServing({
+        [`${REPO_A}/.engy/actions.json`]: actionsJson([
+          { label: 'Run game', command: 'godot --path .' },
+          { label: 'Export', command: 'godot --export-release' },
+        ]),
+      });
+      const { id } = await createProjectWithFile(
+        actionsJson([{ label: 'Run game', command: 'godot --path . --debug' }]),
+      );
+
+      const result = await caller.project.customActions({ projectId: id });
+
+      expect(result.actions.map((a) => [a.label, a.command])).toEqual([
+        ['Export', 'godot --export-release'],
+        ['Run game', 'godot --path . --debug'],
+      ]);
+    });
+
+    it('[FR-PROJECT-210] should report a bad file by path and field and still load the other sources', async () => {
+      useRepos([REPO_A, REPO_B]);
+      daemonServing({
+        [`${REPO_A}/.engy/actions.json`]: actionsJson([{ label: 'Run game', command: '  ' }]),
+        [`${REPO_B}/.engy/actions.json`]: actionsJson([{ label: 'Lint', command: 'make lint' }]),
+      });
+      const { id, projectDir } = await createProjectWithFile('{ not json');
+
+      const result = await caller.project.customActions({ projectId: id });
+
+      expect(result.actions.map((a) => a.label)).toEqual(['Lint']);
+      expect(result.errors).toEqual([
+        {
+          sourcePath: `${REPO_A}/.engy/actions.json`,
+          message: 'actions.0.command: command must not be empty',
+        },
+        {
+          sourcePath: path.join(projectDir, 'actions.json'),
+          message: expect.stringMatching(/^invalid JSON: /),
+        },
+      ]);
+    });
+
+    it('[FR-PROJECT-210] should refuse an empty label', async () => {
+      useRepos([REPO_A]);
+      daemonServing({
+        [`${REPO_A}/.engy/actions.json`]: actionsJson([{ label: '', command: 'ls' }]),
+      });
+      const { id } = await createProjectWithFile();
+
+      const result = await caller.project.customActions({ projectId: id });
+
+      expect(result.actions).toEqual([]);
+      expect(result.errors[0].message).toBe('actions.0.label: label must not be empty');
+    });
+
+    it('[FR-PROJECT-210] should refuse a second action with the same label and repo in one file', async () => {
+      useRepos([REPO_A]);
+      daemonServing({});
+      const { id } = await createProjectWithFile(
+        actionsJson([
+          { label: 'Run', command: 'godot --path .' },
+          { label: 'Run', command: 'godot --path . --debug', repo: REPO_A },
+        ]),
+      );
+
+      const result = await caller.project.customActions({ projectId: id });
+
+      expect(result.actions.map((a) => a.command)).toEqual(['godot --path .']);
+      expect(result.errors[0].message).toBe(
+        'actions.1.label: "Run" is already used by another action for this repo',
+      );
+    });
+
+    it('[FR-PROJECT-210] should report a project file it cannot read without hiding repo actions', async () => {
+      useRepos([REPO_A]);
+      daemonServing({
+        [`${REPO_A}/.engy/actions.json`]: actionsJson([{ label: 'Lint', command: 'make lint' }]),
+      });
+      const { id, projectDir } = await createProjectWithFile();
+      fs.mkdirSync(path.join(projectDir, 'actions.json'));
+
+      const result = await caller.project.customActions({ projectId: id });
+
+      expect(result.actions.map((a) => a.label)).toEqual(['Lint']);
+      expect(result.errors).toEqual([
+        {
+          sourcePath: path.join(projectDir, 'actions.json'),
+          message: expect.stringMatching(/^cannot read: .*EISDIR/),
+        },
+      ]);
+    });
+
+    it('[FR-PROJECT-210] should refuse a project action whose repo is not a workspace repo', async () => {
+      useRepos([REPO_A]);
+      daemonServing({});
+      const { id } = await createProjectWithFile(
+        actionsJson([{ label: 'Elsewhere', command: 'ls', repo: '/etc' }]),
+      );
+
+      const result = await caller.project.customActions({ projectId: id });
+
+      expect(result.actions).toEqual([]);
+      expect(result.errors[0].message).toBe(
+        `actions.0.repo: "/etc" is not a workspace repo (${REPO_A})`,
+      );
+    });
+
+    it('[FR-PROJECT-210] should refuse a repo action that sets repo', async () => {
+      useRepos([REPO_A]);
+      daemonServing({
+        [`${REPO_A}/.engy/actions.json`]: actionsJson([
+          { label: 'Escape', command: 'ls', repo: '/etc' },
+        ]),
+      });
+      const { id } = await createProjectWithFile();
+
+      const result = await caller.project.customActions({ projectId: id });
+
+      expect(result.actions).toEqual([]);
+      expect(result.errors[0].message).toMatch(/^actions\.0\.repo: only the project actions\.json/);
+    });
+
+    it('[FR-PROJECT-210] should refuse a project action when the workspace has no repos', async () => {
+      const { id } = await createProjectWithFile(actionsJson([{ label: 'Run', command: 'ls' }]));
+
+      const result = await caller.project.customActions({ projectId: id });
+
+      expect(result.actions).toEqual([]);
+      expect(result.errors[0].message).toMatch(/has no repos/);
+    });
+
+    it('[FR-PROJECT-210] should reject unknown fields and icons', async () => {
+      useRepos([REPO_A]);
+      daemonServing({
+        [`${REPO_A}/.engy/actions.json`]: actionsJson([
+          { label: 'Run', command: 'ls', icon: 'rocket', extra: true },
+        ]),
+      });
+      const { id } = await createProjectWithFile();
+
+      const result = await caller.project.customActions({ projectId: id });
+
+      expect(result.actions).toEqual([]);
+      expect(result.errors[0].message).toContain('actions.0.icon');
+      expect(result.errors[0].message).toContain('extra');
+    });
+
+    it('[FR-PROJECT-210] should report a repo it cannot read without hiding project actions', async () => {
+      useRepos([REPO_A]);
+      daemonServing({ [`${REPO_A}/.engy/actions.json`]: new Error('No daemon connected') });
+      const { id } = await createProjectWithFile(actionsJson([{ label: 'Run', command: 'ls' }]));
+
+      const result = await caller.project.customActions({ projectId: id });
+
+      expect(result.actions.map((a) => a.label)).toEqual(['Run']);
+      expect(result.errors).toEqual([
+        {
+          sourcePath: `${REPO_A}/.engy/actions.json`,
+          message: 'cannot read: No daemon connected',
+        },
+      ]);
+    });
+
+    it('should reject an unknown project', async () => {
+      await expect(caller.project.customActions({ projectId: 9999 })).rejects.toThrow('not found');
     });
   });
 

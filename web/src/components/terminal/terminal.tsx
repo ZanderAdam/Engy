@@ -69,6 +69,7 @@ function buildWsUrl(tab: TerminalTab, restore: boolean): string {
   if (scope.taskId != null) params.set('taskId', String(scope.taskId));
   if (scope.linkTaskIds?.length) params.set('taskIds', scope.linkTaskIds.join(','));
   if (scope.resumedFrom) params.set('resumedFrom', scope.resumedFrom);
+  if (scope.runOnce) params.set('runOnce', '1');
   if (restore) params.set('restore', '1');
   return `${base}/ws/terminal?${params.toString()}`;
 }

@@ -330,6 +330,7 @@ async function handleTerminalConnection(
   const worktreeBranch = params.get('worktreeBranch') ?? undefined;
   const resumedFrom = params.get('resumedFrom') ?? undefined;
   const restore = params.get('restore') === '1';
+  const runOnce = params.get('runOnce') === '1';
 
   if (!sessionId || !workingDir) {
     ws.close(1008, 'Missing sessionId or workingDir');
@@ -537,7 +538,11 @@ async function handleTerminalConnection(
     scopeType,
     scopeLabel,
     workingDir,
-    command: resolvedCommand,
+    // A run-once command (a custom action) is not stored, so a respawn or
+    // restore brings back a plain shell instead of running it again. Its label
+    // is pinned, or the shell's own title would replace it on the tab.
+    command: runOnce ? undefined : resolvedCommand,
+    renamedLabel: runOnce ? scopeLabel : undefined,
     agentType,
     groupKey,
     workspaceSlug,

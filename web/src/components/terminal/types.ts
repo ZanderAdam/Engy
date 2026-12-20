@@ -109,6 +109,7 @@ export interface TerminalScope {
   // to the server so history keeps tracking the original conversation instead
   // of forking a new row per resume.
   resumedFrom?: string;
+  runOnce?: boolean;
 }
 
 export interface TerminalRailGroup {

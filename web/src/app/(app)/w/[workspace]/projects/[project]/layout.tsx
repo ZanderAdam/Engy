@@ -10,6 +10,7 @@ import { RiGitBranchLine } from "@remixicon/react";
 import { ProjectStatusBadge } from "@/components/projects/project-status-badge";
 import { WorktreeDropdown } from "@/components/projects/worktree-dropdown";
 import { ManageWorktreesDialog } from "@/components/projects/manage-worktrees-dialog";
+import { ProjectCustomActions } from "@/components/projects/project-custom-actions";
 import { sections as tabs } from "@/components/layout/header/sections";
 import { MobileHeader } from "@/components/layout/mobile-header";
 import { SectionBadge } from "@/components/layout/header/section-badge";
@@ -143,6 +144,13 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
             </Tooltip>
           </TooltipProvider>
         )}
+        <ProjectCustomActions
+          workspaceSlug={params.workspace}
+          projectSlug={params.project}
+          projectId={project.id}
+          projectDir={project.projectDir}
+          combinedWorktrees={combinedWorktrees}
+        />
       </div>
 
       <nav className="flex items-stretch border-b border-border" aria-label="Project sections">

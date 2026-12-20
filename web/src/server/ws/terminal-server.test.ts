@@ -2281,6 +2281,35 @@ describe('Terminal WebSocket Server', () => {
       );
     });
 
+    it('[FR-TERMINAL-2410] should run a run-once command at spawn but respawn a plain shell', async () => {
+      const daemonWs = await connectDaemonRelay(port);
+      const spawnPromise = waitForMessage(daemonWs);
+
+      await connectBrowser(port, {
+        sessionId: 'sess-run-once',
+        workingDir: '/tmp/game',
+        command: 'godot --path .',
+        scopeLabel: 'action: Run game',
+        runOnce: '1',
+      });
+      const spawn = JSON.parse(await spawnPromise);
+      expect(spawn.command).toBe('godot --path .');
+      expect(state.terminalSessionMeta.get('sess-run-once')?.command).toBeUndefined();
+      expect(state.terminalSessionMeta.get('sess-run-once')?.renamedLabel).toBe('action: Run game');
+
+      daemonWs.close();
+      await vi.waitFor(() => expect(state.terminalDaemon).toBeNull());
+
+      const newDaemonWs = await connectDaemonRelay(port, false);
+      const respawnPromise = waitForMessage(newDaemonWs);
+      newDaemonWs.send(JSON.stringify({ t: 'sync', sessionIds: [] }));
+
+      const respawn = JSON.parse(await respawnPromise);
+      expect(respawn.t).toBe('spawn');
+      expect(respawn.workingDir).toBe('/tmp/game');
+      expect(respawn.command).toBeUndefined();
+    });
+
     it('[FR-TERMINAL-870] should reset the tracked directory when respawning, so the new PTY reports its own branch', async () => {
       const daemonWs = await connectDaemonRelay(port);
       const spawnPromise = waitForMessage(daemonWs);

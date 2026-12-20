@@ -33,6 +33,7 @@ import {
   removeProjectDir,
 } from '../../project/service';
 import { REVIEW_GUIDE_FILE, readDefaultReviewGuide } from '../../project/review-guide';
+import { loadCustomActions } from '../../project/custom-actions';
 import { isTextPath } from '@/lib/file-types';
 
 function getWorkspace(workspaceSlug: string) {
@@ -186,6 +187,25 @@ export const projectRouter = router({
         workspaceSlug: workspace.slug,
         taskPlans: readTaskPlans(projectAbsDir, workspace.slug),
       };
+    }),
+
+  customActions: publicProcedure
+    .input(z.object({ projectId: z.number() }))
+    .query(({ input, ctx }) => {
+      const db = getDb();
+      const project = db.select().from(projects).where(eq(projects.id, input.projectId)).get();
+      if (!project) throw new TRPCError({ code: 'NOT_FOUND', message: 'Project not found' });
+      const workspace = db
+        .select()
+        .from(workspaces)
+        .where(eq(workspaces.id, project.workspaceId))
+        .get();
+      if (!workspace) throw new TRPCError({ code: 'NOT_FOUND', message: 'Workspace not found' });
+      return loadCustomActions({
+        repos: (workspace.repos as string[] | null) ?? [],
+        projectAbsDir: enrichProject(project, workspace).projectDir,
+        state: ctx.state,
+      });
     }),
 
   reviewGuide: publicProcedure.input(z.object({ projectId: z.number() })).query(({ input }) => {
