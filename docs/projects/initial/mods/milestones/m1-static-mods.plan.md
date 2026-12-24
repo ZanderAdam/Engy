@@ -7,7 +7,7 @@ status: planning
 
 ## Overview
 
-Engy finds mods, serves them from a second port, shows them as project tabs, and gives them the `engy.*` API. Requirements are FR-1.1 to FR-1.18 in `../spec.md`. Boundary: no server mods, no game feedback, no skill.
+Engy finds mods, serves them from a second port, shows them as project tabs, and gives them the `engy.*` API. Requirements are FR-1.1 to FR-1.20 in `../spec.md`. Boundary: no server mods, no game feedback, no skill.
 
 ## Codebase Context
 
@@ -51,7 +51,7 @@ Engy finds mods, serves them from a second port, shows them as project tabs, and
 
 3. **Mod tabs, frame and bridge** (depends on 2)
    - Files: `web/src/components/mods/*` [NEW], header sections, project layout, mobile header, tab content, tab state
-   - FR-1.4, 1.11, 1.12, 1.13, 1.15, 1.18
+   - FR-1.4, 1.11, 1.12, 1.13, 1.15, 1.18, 1.19, 1.20
 
 ## TG3: First mod
 

@@ -5,7 +5,7 @@ type: buildable
 ---
 # Software Requirements Specification
 
-## Engy mods — v0.3
+## Engy mods — v0.4
 
 **Prepared by:** Aleks **Date:** 2026-12-24 **Status:** Draft
 
@@ -114,7 +114,7 @@ Game (PC, phone, Steam Deck) ── POST /game-feedback + game token ──> Eng
 
 ### 3.1 User Interfaces
 
-- **Project mod:** a tab after the built-in project tabs, with the mod's name and icon. On mobile, it is in the same section menu.
+- **Project mod:** a tab after the built-in project tabs, with the mod's name and icon. On mobile, it is in the same section menu. Mods are easy to reach from every page of a project (FR-1.19, FR-1.20).
 - **Global mod:** the same kind of tab, shown in every project of every workspace. It works with the project that it is open in.
 - **Mod frame:** a thin bar above the page with the mod name, the target terminal ("Sends to: <terminal title>"), Reload, and for a server mod its state, Start, Stop and Logs.
 - **Mod errors:** a broken `mod.json` shows as an error entry with the file path and the reason. It does not hide other mods.
@@ -317,6 +317,8 @@ Feedback files are in `<project dir>/game-feedback/<time>-<slug>/`: `report.md`,
 | FR-1.16 | The file calls shall read and write only inside the repo, workspace dir or project dir that holds the mod. |
 | FR-1.17 | `engy.tasks.create` shall create the task in the open project. |
 | FR-1.18 | When the user presses Reload, the frame shall load the current files without a cache. |
+| FR-1.19 | On desktop, the user shall reach each mod with one click from every page of a project. When the tab bar has no room for all mods, the rest shall be in a "Mods" menu at its end, which stays visible. The command palette or shortcut system that the project sections use today shall also open mods. |
+| FR-1.20 | On mobile, the user shall reach each mod with at most two taps from every page of a project, also while a terminal is open. |
 
 **Exit Criteria:** Shanty packs is a tab in SpaceCorsair. Its copy button also has "Send to terminal". The flow works on desktop and on a phone through Tailscale.
 
@@ -536,3 +538,4 @@ Requirements move to `docs/system/features/` as `FR-MOD-*` and `FR-GAME-FEEDBACK
 | 2026-12-24 | Aleks | Initial draft | 0.1 |
 | 2026-12-24 | SRS review | Added terms, `server.keepBasePath` and FR-2.24. Made the terminal target, busy, park, auto start and server exit rules exact. Added `ENGY_MODS_URL`, and the rules for permission prompts, equal mod names and changed server settings. | 0.2 |
 | 2026-12-24 | Aleks | Global mods are tabs in every project instead of entries in a header menu. | 0.3 |
+| 2026-12-24 | Aleks | Added quick access to mods from every project page on desktop and mobile. | 0.4 |
