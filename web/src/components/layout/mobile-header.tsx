@@ -1,12 +1,6 @@
 'use client';
 
-import {
-  RiArrowDownSLine,
-  RiCheckLine,
-  RiFolderLine,
-  RiGitBranchLine,
-  RiTerminalLine,
-} from '@remixicon/react';
+import { RiArrowDownSLine, RiCheckLine, RiGitBranchLine, RiTerminalLine } from '@remixicon/react';
 import {
   useVirtualNavigate,
   useVirtualPathname,
@@ -24,6 +18,7 @@ import { sections, activeSection } from './header/sections';
 import { SectionBadge } from './header/section-badge';
 import { WorktreeDropdown } from '@/components/projects/worktree-dropdown';
 import { MobileIdentityBar } from './mobile-identity-bar';
+import { MobileFilesToggle } from './mobile-files-toggle';
 import { useMobileOverlay } from './mobile-overlay-context';
 
 interface WorkspaceLike {
@@ -50,7 +45,7 @@ export function MobileHeader({ workspace, project, onOpenManageWorktrees }: Mobi
   const pathname = useVirtualPathname();
   const searchParams = useVirtualSearchParams();
   const navigate = useVirtualNavigate();
-  const { overlay, openOverlay, closeOverlay } = useMobileOverlay();
+  const { overlay, openOverlay, closeOverlay, filesAvailable } = useMobileOverlay();
 
   const workspaceRepoCount = ((workspace.repos as string[] | null) ?? []).length;
 
@@ -66,9 +61,6 @@ export function MobileHeader({ workspace, project, onOpenManageWorktrees }: Mobi
     return searchString ? `${base}?${searchString}` : base;
   }
 
-  const filesAvailable =
-    current.segment === 'docs' || current.segment === 'diffs' || current.segment === 'code';
-
   return (
     <header className="sticky top-0 z-30 flex shrink-0 flex-col bg-background">
       <MobileIdentityBar workspace={workspace} project={project} />
@@ -77,15 +69,7 @@ export function MobileHeader({ workspace, project, onOpenManageWorktrees }: Mobi
       <div className="flex h-11 items-stretch border-b border-border bg-background">
         {filesAvailable && (
           <div className="flex shrink-0 items-center border-r border-border px-1.5">
-            <Button
-              variant="outline"
-              size="icon-sm"
-              aria-pressed={overlay === 'files'}
-              onClick={() => (overlay === 'files' ? closeOverlay() : openOverlay('files'))}
-              aria-label="Toggle files"
-            >
-              <RiFolderLine className="size-3.5" />
-            </Button>
+            <MobileFilesToggle />
           </div>
         )}
         <DropdownMenu>

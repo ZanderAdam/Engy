@@ -125,7 +125,9 @@ An `.mdx` file in workspace or project docs also opens in `LivePageView`, not in
 | FR-EDITOR-400 | WHEN the user opens a `.mdx` file in workspace or project docs, the system SHALL compile it and render it as a live page in the same sandboxed frame as HTML docs, with Preact from jsdelivr standing in for React, SHALL show a compile error with its position, when the compiler reports one, instead of the page, and SHALL never open it in the rich editor. |
 | FR-EDITOR-410 | The read-only markdown view (`MarkdownView`, used by question dialogs, PR review and inbox) SHALL render a ```` ```mermaid ```` fence as a diagram, and its mouse wheel SHALL zoom a diagram only with Ctrl or Cmd held, so plain wheel scrolls the page. |
 | FR-EDITOR-420 | WHILE the viewport is mobile and a document is open, the system SHALL show a close button on each document tab and a tab actions menu in the tab strip that offers Close, Close others, Close tabs to the right, and Close all tabs, each relative to the active document and scoped to its dock group. |
-| FR-EDITOR-430 | WHEN the user picks a file in the mobile files drawer of the project docs page, the system SHALL open that document and close the drawer. |
+| FR-EDITOR-430 | WHEN the user picks a file, creates a file, or picks an outline heading in the mobile files drawer of the docs, code, diffs or PR review page, the system SHALL show it and close the drawer; opening a folder, filtering, renaming a file, or picking a commit SHALL leave the drawer open. |
+| FR-EDITOR-440 | WHILE a page inside a workspace has a files drawer that was opened once, the system SHALL keep its open folders, filter and scroll position when it closes; WHEN the active file changes, the system SHALL highlight that file in the tree and, on the docs and code pages, open its folders. |
+| FR-EDITOR-450 | WHILE a mobile page inside a workspace has a files panel, the system SHALL show the files toggle in its header, and WHEN the user leaves that page, presses Escape, or uses the back gesture in a browser with `CloseWatcher`, the system SHALL close the drawer. |
 
 ## Sources
 

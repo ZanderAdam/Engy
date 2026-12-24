@@ -51,6 +51,7 @@ import {
   RiSortDesc,
 } from '@remixicon/react';
 import { toast } from 'sonner';
+import { useCloseFilesDrawer } from '@/components/layout/files-drawer-context';
 import { cn } from '@/lib/utils';
 import { isImagePath } from '@/lib/file-types';
 import {
@@ -162,7 +163,7 @@ function ItemActions({
 
   const filePlaceholder = `filename${defaultExtension ?? ''}`;
   const iconSize = size === 'xs' ? 'size-3' : 'size-3.5';
-  const btnSize = size === 'xs' ? 'size-5' : 'size-6';
+  const btnSize = size === 'xs' ? 'size-5 max-md:-my-1.5 max-md:size-8' : 'size-6 max-md:size-8';
 
   return (
     <>
@@ -383,6 +384,7 @@ export function FileTree({
   canManageFile,
   headerExtra,
 }: FileTreeProps) {
+  const closeFilesDrawer = useCloseFilesDrawer();
   const [sortMode, setSortMode] = useState<SortMode>('modified');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
   const [filterText, setFilterText] = useState('');
@@ -575,7 +577,9 @@ export function FileTree({
               data={treeData}
               initialSelectedItemId={selectedFile ?? undefined}
               onSelectChange={(item) => {
-                if (item && !item.children) onSelectFile(item.id);
+                if (!item || item.children) return;
+                onSelectFile(item.id);
+                closeFilesDrawer();
               }}
               expandAll={false}
               defaultLeafIcon={RiFileTextLine}

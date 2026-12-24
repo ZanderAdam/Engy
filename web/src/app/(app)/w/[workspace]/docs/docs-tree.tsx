@@ -3,6 +3,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { trpc } from '@/lib/trpc';
+import { useCloseFilesDrawer } from '@/components/layout/files-drawer-context';
 import { TreeView, type TreeDataItem } from '@/components/tree-view';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
@@ -57,7 +58,6 @@ function trieToTreeItems(
   node: DirNode,
   parentPath: string,
   sectionPrefix: string,
-  onSelectFile: (fullPath: string) => void,
 ): TreeDataItem[] {
   const fileItems: TreeDataItem[] = [...node.files]
     .sort((a, b) => a.name.localeCompare(b.name))
@@ -68,7 +68,6 @@ function trieToTreeItems(
         id: `${sectionPrefix}/${f.path}`,
         name: f.name,
         icon,
-        onClick: () => onSelectFile(`${sectionPrefix}/${f.path}`),
       };
     });
 
@@ -81,7 +80,7 @@ function trieToTreeItems(
         name: dirName,
         icon: RiFolderLine,
         openIcon: RiFolderOpenLine,
-        children: trieToTreeItems(dirNode, dirPath, sectionPrefix, onSelectFile),
+        children: trieToTreeItems(dirNode, dirPath, sectionPrefix),
       };
     });
 
@@ -206,6 +205,7 @@ function DocsSectionPanel({
   onSelectFile: (relPath: string) => void;
   defaultOpen?: boolean;
 }) {
+  const closeFilesDrawer = useCloseFilesDrawer();
   const [open, setOpen] = useState(defaultOpen ?? true);
   const sectionDir = `${rootDir}/${section}`;
   const { data, isLoading, error, createFile } = useDocsSectionQuery(
@@ -217,8 +217,8 @@ function DocsSectionPanel({
   const treeData: TreeDataItem[] = useMemo(() => {
     if (!data) return [];
     const root = buildTrie(data.files);
-    return trieToTreeItems(root, '', section, onSelectFile);
-  }, [data, section, onSelectFile]);
+    return trieToTreeItems(root, '', section);
+  }, [data, section]);
 
   const selectedId = useMemo(() => {
     if (!selectedFile?.startsWith(`${section}/`)) return undefined;
@@ -227,9 +227,12 @@ function DocsSectionPanel({
 
   const handleCreate = useCallback(
     (fileName: string) => {
-      createFile(fileName, onSelectFile);
+      createFile(fileName, (relPath) => {
+        onSelectFile(relPath);
+        closeFilesDrawer();
+      });
     },
-    [createFile, onSelectFile],
+    [createFile, onSelectFile, closeFilesDrawer],
   );
 
   return (
@@ -268,7 +271,9 @@ function DocsSectionPanel({
               data={treeData}
               initialSelectedItemId={selectedId}
               onSelectChange={(item) => {
-                if (item && !item.children) onSelectFile(item.id);
+                if (!item || item.children) return;
+                onSelectFile(item.id);
+                closeFilesDrawer();
               }}
               expandAll={false}
               defaultLeafIcon={RiFileTextLine}

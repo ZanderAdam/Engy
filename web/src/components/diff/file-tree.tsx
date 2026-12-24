@@ -1,6 +1,7 @@
 'use client';
 
 import { RiFolderLine } from '@remixicon/react';
+import { useCloseFilesDrawer } from '@/components/layout/files-drawer-context';
 import { TreeView, type TreeDataItem, type TreeRenderItemParams } from '@/components/tree-view';
 
 interface FileTreeProps {
@@ -32,6 +33,7 @@ export function FileTree({
   expandedIds,
   onExpandedChange,
 }: FileTreeProps) {
+  const closeFilesDrawer = useCloseFilesDrawer();
   if (items.length === 0) return null;
 
   return (
@@ -40,7 +42,9 @@ export function FileTree({
         data={items}
         initialSelectedItemId={selectedFile ?? undefined}
         onSelectChange={(item) => {
-          if (item && !item.children) onSelectFile(item.id);
+          if (!item || item.children) return;
+          onSelectFile(item.id);
+          closeFilesDrawer();
         }}
         expandedIds={expandedIds}
         onExpandedChange={onExpandedChange}
