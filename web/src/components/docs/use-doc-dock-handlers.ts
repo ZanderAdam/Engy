@@ -1,4 +1,5 @@
 import { useCallback, type RefObject } from 'react';
+import { useOptionalMobileOverlay } from '@/components/layout/mobile-overlay-context';
 import type { DocDockHandle } from './doc-dock-manager';
 
 interface DocDockHandlers {
@@ -9,19 +10,16 @@ interface DocDockHandlers {
   onDeleteDir: (subDir: string) => void;
 }
 
-export function useDocDockHandlers(
-  dockRef: RefObject<DocDockHandle | null>,
-  options?: { onAfterSelect?: () => void },
-): DocDockHandlers {
-  const onAfterSelect = options?.onAfterSelect;
+export function useDocDockHandlers(dockRef: RefObject<DocDockHandle | null>): DocDockHandlers {
+  const mobileOverlay = useOptionalMobileOverlay();
 
   const onSelectFile = useCallback(
     (file: string) => {
       if (!file) return;
       dockRef.current?.openDoc(file);
-      onAfterSelect?.();
+      if (mobileOverlay?.overlay === 'files') mobileOverlay.closeOverlay();
     },
-    [dockRef, onAfterSelect],
+    [dockRef, mobileOverlay],
   );
 
   const onRenameFile = useCallback(

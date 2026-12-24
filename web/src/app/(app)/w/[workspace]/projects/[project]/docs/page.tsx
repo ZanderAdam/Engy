@@ -73,12 +73,8 @@ export default function ProjectDocsPage() {
     [updateUrl],
   );
 
-  const onAfterSelect = useCallback(() => {
-    if (isMobile) setSidebarCollapsed(true);
-  }, [isMobile]);
-
   const { onSelectFile, onRenameFile, onDeleteFile, onRenameDir, onDeleteDir } =
-    useDocDockHandlers(dockRef, { onAfterSelect });
+    useDocDockHandlers(dockRef);
 
   const repos: string[] = Array.isArray(workspace?.repos) ? (workspace.repos as string[]) : [];
   const projectDir = projectData?.projectDir;
