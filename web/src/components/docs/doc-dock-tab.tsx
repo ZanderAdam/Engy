@@ -5,7 +5,7 @@ import { RiFileTextLine, RiCloseLine } from '@remixicon/react';
 import type { IDockviewPanelHeaderProps } from 'dockview';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { TabCloseMenu } from '@/components/tabs/tab-close-menu';
-import { activeLast, panelsToClose, type TabCloseScope } from './doc-tab-close';
+import { closeGroupPanels } from './doc-tab-close';
 import type { DocPanelParams, DocTab } from './types';
 
 function basename(filePath: string): string {
@@ -49,24 +49,14 @@ export function DocDockTab({
   const groupPanels = api.group.panels;
   const index = groupPanels.findIndex((p) => p.id === api.id);
 
-  function closePanels(scope: TabCloseScope) {
-    const panels = panelsToClose(groupPanels, api.id, scope);
-    if (panels.some((p) => p.id === api.group.activePanel?.id)) api.setActive();
-    for (const panel of panels) panel.api.close();
-  }
-
   return (
     <TabCloseMenu
       tabCount={groupPanels.length}
       isLast={index === groupPanels.length - 1}
       onClose={() => api.close()}
-      onCloseOthers={() => closePanels('others')}
-      onCloseToRight={() => closePanels('right')}
-      onCloseAll={() => {
-        for (const panel of activeLast(groupPanels, api.group.activePanel?.id)) {
-          panel.api.close();
-        }
-      }}
+      onCloseOthers={() => closeGroupPanels(api.group, api.id, 'others')}
+      onCloseToRight={() => closeGroupPanels(api.group, api.id, 'right')}
+      onCloseAll={() => closeGroupPanels(api.group, api.id, 'all')}
     >
       <div
         className="group flex h-full max-w-[180px] items-center gap-1.5 px-2.5 text-xs"
@@ -83,12 +73,16 @@ export function DocDockTab({
             </TooltipContent>
           </Tooltip>
         </TooltipProvider>
+        {/* dockview reads defaultPrevented to skip tab activation; stopPropagation would keep its overflow dropdown open. */}
         <button
+          onPointerDown={(e) => {
+            if (e.button === 0) e.preventDefault();
+          }}
           onClick={(e) => {
-            e.stopPropagation();
+            e.preventDefault();
             api.close();
           }}
-          className="ml-auto shrink-0 rounded-sm p-0.5 opacity-0 hover:bg-muted group-hover:opacity-100"
+          className="ml-auto shrink-0 rounded-sm p-0.5 opacity-0 hover:bg-muted group-hover:opacity-100 max-md:p-2 max-md:opacity-100"
           aria-label="Close document"
         >
           <RiCloseLine className="size-[10px]" />

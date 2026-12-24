@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { activeLast, panelsToClose } from './doc-tab-close';
+import { activeLast, closeGroupPanels, panelsToClose } from './doc-tab-close';
 
 const panels = [{ id: 'a.md' }, { id: 'b.md' }, { id: 'c.md' }];
 
@@ -30,6 +30,39 @@ describe('doc-tab-close', () => {
 
     it('[FR-EDITOR-190] should keep the order when no panel is active', () => {
       expect(activeLast(panels, undefined).map((p) => p.id)).toEqual(['a.md', 'b.md', 'c.md']);
+    });
+  });
+
+  describe('closeGroupPanels', () => {
+    function makeGroup(activeId: string) {
+      const calls: string[] = [];
+      const groupPanels = panels.map(({ id }) => ({
+        id,
+        api: {
+          close: () => void calls.push(`close ${id}`),
+          setActive: () => void calls.push(`activate ${id}`),
+        },
+      }));
+      const activePanel = groupPanels.find((p) => p.id === activeId);
+      return { group: { panels: groupPanels, activePanel }, calls };
+    }
+
+    it('[FR-EDITOR-190] should activate the anchor before closing the active document', () => {
+      const { group, calls } = makeGroup('c.md');
+      closeGroupPanels(group, 'a.md', 'right');
+      expect(calls).toEqual(['activate a.md', 'close b.md', 'close c.md']);
+    });
+
+    it('[FR-EDITOR-420] should keep only the active document for close others', () => {
+      const { group, calls } = makeGroup('b.md');
+      closeGroupPanels(group, 'b.md', 'others');
+      expect(calls).toEqual(['close a.md', 'close c.md']);
+    });
+
+    it('[FR-EDITOR-420] should close every document, active last, for close all', () => {
+      const { group, calls } = makeGroup('a.md');
+      closeGroupPanels(group, 'a.md', 'all');
+      expect(calls).toEqual(['close b.md', 'close c.md', 'close a.md']);
     });
   });
 });

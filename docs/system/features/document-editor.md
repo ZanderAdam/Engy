@@ -124,6 +124,7 @@ An `.mdx` file in workspace or project docs also opens in `LivePageView`, not in
 | FR-EDITOR-390 | WHEN the system renders an HTML document, the system SHALL put a Content-Security-Policy meta tag first in the document that allows only inline scripts and scripts from `cdn.jsdelivr.net`, `unpkg.com` and `cdnjs.cloudflare.com`, inline styles, and `data:`/`blob:` images, fonts and media, and blocks all other requests. |
 | FR-EDITOR-400 | WHEN the user opens a `.mdx` file in workspace or project docs, the system SHALL compile it and render it as a live page in the same sandboxed frame as HTML docs, with Preact from jsdelivr standing in for React, SHALL show a compile error with its position, when the compiler reports one, instead of the page, and SHALL never open it in the rich editor. |
 | FR-EDITOR-410 | The read-only markdown view (`MarkdownView`, used by question dialogs, PR review and inbox) SHALL render a ```` ```mermaid ```` fence as a diagram, and its mouse wheel SHALL zoom a diagram only with Ctrl or Cmd held, so plain wheel scrolls the page. |
+| FR-EDITOR-420 | WHILE the viewport is mobile and a document is open, the system SHALL show a close button on each document tab and a tab actions menu in the tab strip that offers Close, Close others, Close tabs to the right, and Close all tabs, each relative to the active document and scoped to its dock group. |
 
 ## Sources
 

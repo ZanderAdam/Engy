@@ -7,6 +7,7 @@ import {
   type IDockviewPanelProps,
 } from 'dockview';
 import { DocDockContext, type DocDockContextValue } from './doc-dock-context';
+import { DocDockActions } from './doc-dock-actions';
 import { DocDockTab } from './doc-dock-tab';
 import { DocDockWatermark } from './doc-dock-watermark';
 import type { DocOutlineState } from './doc-outline';
@@ -283,6 +284,7 @@ export const DocDockManager = forwardRef<DocDockHandle, DocDockManagerProps>(fun
         components={components}
         tabComponents={TAB_COMPONENTS}
         watermarkComponent={DocDockWatermark}
+        rightHeaderActionsComponent={DocDockActions}
         onReady={handleDockviewReady}
         disableFloatingGroups
         defaultRenderer="always"
