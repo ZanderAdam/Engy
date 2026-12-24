@@ -5,7 +5,7 @@ type: buildable
 ---
 # Software Requirements Specification
 
-## Engy mods — v0.2
+## Engy mods — v0.3
 
 **Prepared by:** Aleks **Date:** 2026-12-24 **Status:** Draft
 
@@ -19,7 +19,7 @@ This document specifies Engy mods: small web apps that load from a repo or an En
 
 ### 1.2 Scope
 
-Engy mods replace the small web servers that support game development today. Engy finds the mods, shows them as project tabs or global pages, starts their servers, and gives them an API. The most important API call sends text to the active terminal.
+Engy mods replace the small web servers that support game development today. Engy finds the mods, shows them as project tabs, starts their servers, and gives them an API. The most important API call sends text to the active terminal.
 
 Mods are trusted code. The user writes them, and they already run on the user's machine. There is no permission screen. A mod store, sharing mods, and running mods from other people are excluded.
 
@@ -115,7 +115,7 @@ Game (PC, phone, Steam Deck) ── POST /game-feedback + game token ──> Eng
 ### 3.1 User Interfaces
 
 - **Project mod:** a tab after the built-in project tabs, with the mod's name and icon. On mobile, it is in the same section menu.
-- **Global mod:** an entry in a "Mods" menu in the header, next to the other global controls. Engy has no sidebar.
+- **Global mod:** the same kind of tab, shown in every project of every workspace. It works with the project that it is open in.
 - **Mod frame:** a thin bar above the page with the mod name, the target terminal ("Sends to: <terminal title>"), Reload, and for a server mod its state, Start, Stop and Logs.
 - **Mod errors:** a broken `mod.json` shows as an error entry with the file path and the reason. It does not hide other mods.
 - **Project settings:** a "Game feedback" section that lists game tokens with name, created date, last used date and a Revoke button.
@@ -130,13 +130,13 @@ A mod is a folder in one of these places:
 | `<workspace dir>/mods/<name>/` | All projects of the workspace |
 | `<project dir>/mods/<name>/` | That project |
 
-A mod with `"scope": "global"` shows in the header menu instead, from any of these places. A mod in the project dir replaces a workspace mod with the same folder name, and a workspace mod replaces a repo mod. When two linked repos have a mod with the same folder name, both show, with the repo name in the label.
+A mod with `"scope": "global"` shows in all projects of all workspaces instead, from any of these places. When a global mod and a mod of the open project have the same folder name, the project shows its own mod. A mod in the project dir replaces a workspace mod with the same folder name, and a workspace mod replaces a repo mod. When two linked repos have a mod with the same folder name, both show, with the repo name in the label.
 
 `mod.json`:
 
 | Field | Required | Meaning |
 |---|---|---|
-| `name` | Yes | Label of the tab or menu entry |
+| `name` | Yes | Label of the tab |
 | `icon` | No | An icon name from the same list as custom actions |
 | `scope` | No | `project` (default) or `global` |
 | `page` | No | The page to open, relative to the mod folder. Default `index.html`. For a server mod, a URL path. Default `/`. |
@@ -166,13 +166,13 @@ A mod page loads `<script src="/engy.js"></script>` from the mod host. All calls
 
 | Call | Result |
 |---|---|
-| `engy.context()` | `{ mod, workspace, project, theme }`. `project` is null for a global mod. |
+| `engy.context()` | `{ mod, workspace, project, theme }`. For a global mod, `project` is the project that it is open in. |
 | `engy.terminal.target()` | The terminal that `send` will use, or null |
 | `engy.terminal.send(text, { submit })` | Puts the text in the target terminal. `submit` is false by default. |
 | `engy.files.list(path)` | Names and types in a folder |
 | `engy.files.read(path, { as })` | File content as `text`, `json` or `blob` |
 | `engy.files.write(path, content)` | Writes text or a blob |
-| `engy.tasks.create({ title, description })` | The new task id. A global mod must also pass `projectId`. |
+| `engy.tasks.create({ title, description })` | The new task id. The task goes to the open project. |
 
 File paths are relative to the repo, workspace dir or project dir that holds the mod.
 
@@ -302,7 +302,7 @@ Feedback files are in `<project dir>/game-feedback/<time>-<slug>/`: `report.md`,
 | FR-1.1 | The system shall list mods from the linked repos, the workspace dir and the project dir as section 3.2 describes. It shall read repo files through the daemon. |
 | FR-1.2 | The system shall apply the override order project dir, workspace dir, repo for mods with the same folder name. |
 | FR-1.3 | The system shall check `mod.json` against a strict schema and shall return an error entry for a bad file without hiding other mods. |
-| FR-1.4 | The system shall show project mods as project tabs and global mods in the header menu, on desktop and on mobile. |
+| FR-1.4 | The system shall show project mods as tabs in their projects, and global mods as tabs in every project, on desktop and on mobile. |
 | FR-1.5 | The system shall serve mod pages from a mod host on a separate port. `pnpm dev` shall pick a free port for it, as it does for the Engy port. An `ENGY_MODS_URL` setting shall give the public address of the mod host, for example a second `tailscale serve` port. The mod host shall allow that Host, and the frame shall use that address when the user opens Engy through a non-local address. |
 | FR-1.6 | When the user opens a mod, the Engy page shall get a one-time ticket from the server and open the frame with it. The mod host shall exchange the ticket for an HttpOnly session cookie and redirect to a URL without the ticket. A used or expired ticket shall be refused. |
 | FR-1.7 | The Engy page policy shall allow frames from the mod host only. Links from the HTML preview to other sites shall stay blocked. |
@@ -310,12 +310,12 @@ Feedback files are in `<project dir>/game-feedback/<time>-<slug>/`: `report.md`,
 | FR-1.9 | The mod host shall support HTTP Range for served files, so audio and video can seek. |
 | FR-1.10 | The mod host shall serve `/engy.js` with the API in section 3.3. |
 | FR-1.11 | The Engy page shall accept an API message only when both its source window and its origin match an open mod frame. |
-| FR-1.12 | `engy.terminal.send` shall write to the active terminal of the in-app tab that shows the mod, when it is an agent terminal. When the active terminal is a plain shell, the call shall fail. When the tab has no active terminal, a project mod shall use the agent terminal of the project that the user focused last in this browser, and a global mod shall use the last focused agent terminal of any project. When there is none, the call shall fail. Each failure shall come with a message that says to open an agent terminal. |
+| FR-1.12 | `engy.terminal.send` shall write to the active terminal of the in-app tab that shows the mod, when it is an agent terminal. When the active terminal is a plain shell, the call shall fail. When the tab has no active terminal, the call shall use the agent terminal of the open project that the user focused last in this browser. When there is none, the call shall fail. Each failure shall come with a message that says to open an agent terminal. |
 | FR-1.13 | `engy.terminal.send` without `submit` shall paste the text and shall not press Enter. Line breaks in the text shall not submit it. |
 | FR-1.14 | `engy.terminal.send` with `submit` shall send the text through the server by session id, with the same control character and leading `!` or `/` guards as other injected prompts. When the agent waits for an answer from the user, for example a permission prompt, the call shall fail with a message that says so, because Enter could answer that prompt. |
 | FR-1.15 | The mod frame shall show the terminal that `send` will use, and shall update when the focus changes. |
 | FR-1.16 | The file calls shall read and write only inside the repo, workspace dir or project dir that holds the mod. |
-| FR-1.17 | `engy.tasks.create` shall create the task in the open project, or in `projectId` for a global mod. It shall fail when a global mod gives no `projectId`. |
+| FR-1.17 | `engy.tasks.create` shall create the task in the open project. |
 | FR-1.18 | When the user presses Reload, the frame shall load the current files without a cache. |
 
 **Exit Criteria:** Shanty packs is a tab in SpaceCorsair. Its copy button also has "Send to terminal". The flow works on desktop and on a phone through Tailscale.
@@ -457,7 +457,7 @@ web/src/server/game-feedback/                # NEW: endpoint, storage, delivery
 web/src/server/db/schema.ts                  # MODIFY: game tokens, feedback, mod trust, lastUsedAt
 web/src/server/terminal-dispatch.ts          # MODIFY: feedback queue on idle and on exit
 web/src/server/ws/terminal-server.ts         # MODIFY: record lastUsedAt
-web/src/components/mods/                     # NEW: frame, bridge, menu
+web/src/components/mods/                     # NEW: frame, bridge, tabs
 web/src/components/layout/header/sections.ts # MODIFY: tabs from mods
 web/src/components/tabs/tab-content.tsx      # MODIFY: mod routes
 plugins/engy/skills/mods/                    # NEW: skill (M4)
@@ -478,6 +478,7 @@ Requirements move to `docs/system/features/` as `FR-MOD-*` and `FR-GAME-FEEDBACK
 5. **Game feedback has its own queue.** The existing notice queue drops its items when a terminal closes and joins many items into one message.
 6. **The addon in godot-kit stays the game UI.** It already has a report screen with drawing, notes, log and scene info. Only the address, the header and the offline storage change.
 7. **All mods share one origin.** They can read each other's `localStorage`. This is acceptable for trusted mods and keeps the Tailscale setup to one entry.
+8. **A global mod is a tab in every project, not a separate page.** The terminals of the project are next to it, so the target is clear, and all mods use one layout and one set of rules.
 
 ---
 
@@ -534,3 +535,4 @@ Requirements move to `docs/system/features/` as `FR-MOD-*` and `FR-GAME-FEEDBACK
 |------|--------|---------|---------|
 | 2026-12-24 | Aleks | Initial draft | 0.1 |
 | 2026-12-24 | SRS review | Added terms, `server.keepBasePath` and FR-2.24. Made the terminal target, busy, park, auto start and server exit rules exact. Added `ENGY_MODS_URL`, and the rules for permission prompts, equal mod names and changed server settings. | 0.2 |
+| 2026-12-24 | Aleks | Global mods are tabs in every project instead of entries in a header menu. | 0.3 |
