@@ -5,7 +5,7 @@ type: buildable
 ---
 # Software Requirements Specification
 
-## Engy mods — v0.4
+## Engy mods — v0.7
 
 **Prepared by:** Aleks **Date:** 2026-12-24 **Status:** Draft
 
@@ -139,10 +139,14 @@ A mod with `"scope": "global"` shows in all projects of all workspaces instead, 
 | `name` | Yes | Label of the tab |
 | `icon` | No | An icon name from the same list as custom actions |
 | `scope` | No | `project` (default) or `global` |
+| `internet` | No | `true` lets the page of a static mod reach the internet. Default `false`. A server mod with `internet: true` is refused. |
+| `directSubmit` | No | `true` lets `engy.terminal.send` use `submit`. Default `false`. |
 | `page` | No | The page to open, relative to the mod folder. Default `index.html`. For a server mod, a URL path. Default `/`. |
 | `root` | No | The folder to serve, relative to the mod folder. It must stay inside the repo, workspace dir or project dir that holds the mod. Default: the mod folder. |
 | `server.command` | No | An argument array that starts a server. Its presence makes the mod a server mod. |
 | `server.cwd` | No | The run folder, with the same limit as `root`. Default: the mod folder. |
+| `server.write` | No | Folders that the server may write, inside the repo, workspace dir or project dir that holds the mod. A folder that holds `.git`, a `mod.json` or other mods is refused. Default: none. |
+| `server.read` | No | Extra folders outside it that the server may read. The home folder itself, key folders and the Engy data folder are refused. Default: none. |
 | `server.keepBasePath` | No | `true` keeps the `/m/<mod id>` prefix in requests to the server. Default `false`. |
 
 Example:
@@ -211,7 +215,7 @@ The response is `{ "delivery": "sent" | "queued" | "task", "task_id": number | n
 
 ### 4.2 Security
 
-The user trusts the mods. These rules protect the Engy login and the network surface, and they need no action from the user.
+The user writes all mods, and there is no marketplace. The one attacker is a bad npm package inside a mod, in its server or its page. `mod.json` is trusted, and a package must not get more than `mod.json` gives. These rules also protect the Engy login and the network surface. The first Start click is the only action they need from the user.
 
 | ID | Requirement |
 |----|-------------|
@@ -220,8 +224,14 @@ The user trusts the mods. These rules protect the Engy login and the network sur
 | NF-6 | A game token shall open only `/game-feedback`. Engy shall refuse it on all other surfaces. |
 | NF-7 | Engy shall store only a hash of a game token. |
 | NF-8 | A mod server process shall get no Engy credential in its environment, and the proxy shall remove Engy cookies and token headers from each request to it. |
-| NF-9 | File calls and served files shall use the existing daemon path guards, with symlinks resolved. |
+| NF-9 | File calls and served files shall use the existing daemon path guards, with symlinks resolved. A file or folder that a mod reads or writes shall stay inside the repo, workspace dir or project dir that holds the mod. |
 | NF-10 | Each refusal in this section shall have a test that proves it. |
+| NF-15 | Every mod server shall run in a sandbox. It shall not see the home folder, keys, the Engy data folder or other repos, except the folders in `server.read`. |
+| NF-16 | A mod server shall write only to the folders in `server.write`, and it shall see a program outside the system folders only as that one file or its install folder. `.git` and `mod.json` shall never be writable. |
+| NF-17 | A mod server shall never reach the internet or the local network. A mod page shall reach the internet only when it belongs to a static mod with `internet: true`. Limit: a browser cannot block WebRTC. |
+| NF-18 | The page policy and the session cookie of a mod shall cover only the paths of that mod. Limit: see Key Decision 7. |
+| NF-19 | When the sandbox tool is missing, the system shall refuse to start the server and shall say how to install it. |
+| NF-20 | Packages for a mod shall be installed in a sandbox that sees only the mod folder, with install scripts off and from a lock file. |
 
 ### 4.3 Reliability
 
@@ -246,7 +256,7 @@ The user trusts the mods. These rules protect the Engy login and the network sur
 | Entity | Key attributes | Relationships |
 |--------|---------------|---------------|
 | Mod | Not stored. Read from `mod.json` on each list call. The id comes from the source folder and the mod folder name. | Belongs to a repo, workspace or project |
-| Mod trust | Mod id, hash of `server.command` and `server.cwd`, time | One for each server mod that the user has started |
+| Mod trust | Mod id, hash of the `server` settings, `internet` and `directSubmit`, time | One for each server mod that the user has started |
 | Game token | Id, name, token hash, created, last used, revoked | Belongs to a project |
 | Game feedback | `report_id`, text, folder path, state (`queued`, `sent`, `task`), session id, task id, created | Belongs to a project |
 | Terminal session (existing) | New: `lastUsedAt` | Used to find the last-used terminal |
@@ -319,6 +329,9 @@ Feedback files are in `<project dir>/game-feedback/<time>-<slug>/`: `report.md`,
 | FR-1.18 | When the user presses Reload, the frame shall load the current files without a cache. |
 | FR-1.19 | On desktop, the user shall reach each mod with one click from every page of a project. When the tab bar has no room for all mods, the rest shall be in a "Mods" menu at its end, which stays visible. The command palette or shortcut system that the project sections use today shall also open mods. |
 | FR-1.20 | On mobile, the user shall reach each mod with at most two taps from every page of a project, also while a terminal is open. |
+| FR-1.21 | A static mod shall be able to load `.ts` and `.tsx` files as module scripts with no build step. The mod host shall bundle them on request, with relative imports inside the served folder, and with `react` and `react-dom` from Engy. |
+| FR-1.22 | When a script does not compile, or imports another npm package, the mod page shall show the error with the file and line. |
+| FR-1.23 | `engy.terminal.send` with `submit` shall fail when `directSubmit` is not true, with a message that names the field. |
 
 **Exit Criteria:** Shanty packs is a tab in SpaceCorsair. Its copy button also has "Send to terminal". The flow works on desktop and on a phone through Tailscale.
 
@@ -393,7 +406,7 @@ Feedback files are in `<project dir>/game-feedback/<time>-<slug>/`: `report.md`,
 |----|-------------|
 | FR-3.1 | The daemon shall start a mod server from the argument array without a shell, on a free port of `127.0.0.1`. |
 | FR-3.2 | The daemon shall replace `${PORT}` in the arguments, and shall set `PORT` and `ENGY_MOD_BASE_PATH` in the environment. |
-| FR-3.3 | The first start of a mod shall need a click on Start, with the full command visible. After that, while `server.command` and `server.cwd` stay the same, Engy shall start the server when the user opens the mod and it does not run, and `startMod` shall start it for an agent. A change of either field shall need one new click. |
+| FR-3.3 | The first start of a mod shall need a click on Start, with the full command visible. After that, while the `server` settings, `internet` and `directSubmit` stay the same, Engy shall start the server when the user opens the mod and it does not run, and `startMod` shall start it for an agent. A change of any of them shall need one new click. Start shall fail when the settings changed after the screen showed them. |
 | FR-3.4 | The daemon shall run at most one server for each mod, also when many tabs open it at the same time. |
 | FR-3.5 | The mod host shall proxy HTTP and WebSocket requests under `/m/<mod id>/` to the server, and shall remove that prefix unless the mod sets `server.keepBasePath` to true. |
 | FR-3.6 | The system shall show the page when the port accepts connections, and shall show an error with the log if that takes more than 60 seconds. It shall then stop the server. |
@@ -401,13 +414,14 @@ Feedback files are in `<project dir>/game-feedback/<time>-<slug>/`: `report.md`,
 | FR-3.8 | The daemon shall keep the last 500 log lines of each server, and the frame shall show them. When a server exits by itself, the frame shall show the exit code, the last log lines and a Start button. |
 | FR-3.9 | `listMods` shall return for each mod its state, its Engy page URL, which can carry a path inside the mod, and its local server URL, so an agent on the same machine can call the server directly. |
 | FR-3.10 | `startMod` shall refuse a mod that still needs the click of FR-3.3, with a message that asks the user to open it in Engy. |
+| FR-3.11 | The Start screen shall show the command, and the folders that the server can write and read. |
 
-**App changes:**
+**App changes:** each app is a copy inside its mod folder. The standalone app does not change, and the user removes it after the mod is confirmed.
 
-- **Sound library:** link `sound_assets` as a repo of an Engy workspace and add `.engy/mods/sounds/`. Change the two `/api/suggestions` calls in `suggest.html` to relative URLs. Change the `suggest-sounds` skill to get the URLs from `listMods`: the local server URL for its own calls, and the Engy page URL for the link that it gives the user. The Engy page URL must be able to open one suggestion. Remove the PM2 entry.
-- **Milo Studio:** set Next.js `basePath` from `ENGY_MOD_BASE_PATH`, set `keepBasePath`, and add the base path to its own API calls.
+- **Sound library:** link `sound_assets` as a repo of a new "Tools" workspace. Copy the page and server code to `.engy/mods/sounds/`, with relative URLs. It serves the same sound files. The `suggest-sounds` skill uses the mod when Engy lists it, and gives the user the Engy page URL of the suggestion.
+- **Milo Studio:** copy it to `.engy/mods/studio/`. In the copy, replace the Next.js shell with Vite, which also serves the API routes. Keep the React components and the image code. Take the base path from `ENGY_MOD_BASE_PATH` and set `keepBasePath`.
 
-**Exit Criteria:** Both apps work in Engy on desktop and on a phone. Sound playback can seek. An agent can still send sound suggestions and wait for the answer. Port 8768 is free.
+**Exit Criteria:** Both apps work in Engy on desktop and on a phone. Sound playback can seek. An agent can still send sound suggestions and wait for the answer. They do not need the standalone servers.
 
 ### 6.6 M4: Mod skill and remaining apps
 
@@ -479,8 +493,9 @@ Requirements move to `docs/system/features/` as `FR-MOD-*` and `FR-GAME-FEEDBACK
 4. **Game feedback submits at once.** The user cannot press Enter from a Steam Deck.
 5. **Game feedback has its own queue.** The existing notice queue drops its items when a terminal closes and joins many items into one message.
 6. **The addon in godot-kit stays the game UI.** It already has a report screen with drawing, notes, log and scene info. Only the address, the header and the offline storage change.
-7. **All mods share one origin.** They can read each other's `localStorage`. This is acceptable for trusted mods and keeps the Tailscale setup to one entry.
+7. **All mods share one origin.** They can read each other's `localStorage`. While two mods are open at the same time, the page of one can also script the page of the other and use its `engy` API. A mod page never reaches the Engy page or the master token. This is acceptable for mods that the user writes and keeps the Tailscale setup to one entry. One origin for each mod would close it, and needs one address for each mod.
 8. **A global mod is a tab in every project, not a separate page.** The terminals of the project are next to it, so the target is clear, and all mods use one layout and one set of rules.
+9. **Mod servers run in a bubblewrap sandbox.** The user trusts the mods, but not every npm package in them. There is no off switch. Linux is the only supported system for server mods.
 
 ---
 
@@ -500,7 +515,8 @@ Requirements move to `docs/system/features/` as `FR-MOD-*` and `FR-GAME-FEEDBACK
 
 | Package | Target | Purpose |
 |---------|--------|---------|
-| None planned | web, client | Node HTTP and the existing `ws` package cover the mod host and the proxy. The M3 plan confirms this. |
+| esbuild | web | Bundles TypeScript for static mods. It is a dev dependency today and becomes a runtime dependency. |
+| No others planned | web, client | Node HTTP and the existing `ws` package cover the mod host and the proxy. The M3 plan confirms this. |
 | Tailscale | Steam Deck, phone | Network path to Engy |
 
 ---
@@ -527,7 +543,7 @@ Requirements move to `docs/system/features/` as `FR-MOD-*` and `FR-GAME-FEEDBACK
 | # | Question | Owner | Status |
 |---|----------|-------|--------|
 | 1 | Does the Tailscale install script for the Steam Deck survive a SteamOS update? Its docs do not say. Plan: test in M2, and document the re-install if it does not. | Engineering | Open |
-| 2 | Which workspace links `sound_assets`? Suggestion: a new workspace "Tools" for shared tools. | Aleks | Open |
+| 2 | Which workspace links `sound_assets`? A new workspace "Tools" for shared tools. | Aleks | Closed |
 
 ---
 
@@ -539,3 +555,6 @@ Requirements move to `docs/system/features/` as `FR-MOD-*` and `FR-GAME-FEEDBACK
 | 2026-12-24 | SRS review | Added terms, `server.keepBasePath` and FR-2.24. Made the terminal target, busy, park, auto start and server exit rules exact. Added `ENGY_MODS_URL`, and the rules for permission prompts, equal mod names and changed server settings. | 0.2 |
 | 2026-12-24 | Aleks | Global mods are tabs in every project instead of entries in a header menu. | 0.3 |
 | 2026-12-24 | Aleks | Added quick access to mods from every project page on desktop and mobile. | 0.4 |
+| 2026-12-24 | Aleks | Static mods support TypeScript. Milo Studio moves from Next.js to Vite. Apps are copied into mod folders, and the standalone apps stay until the user confirms the mods. | 0.5 |
+| 2026-12-24 | Aleks | Server mods run in a sandbox. Internet access, writable folders and direct submit are settings in `mod.json`. | 0.6 |
+| 2026-12-24 | Aleks | The threat model is a bad npm package in a mod that the user wrote. Corrected what one open mod can do to another. | 0.7 |
