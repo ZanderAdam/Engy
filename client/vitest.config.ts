@@ -3,6 +3,7 @@ import { configDefaults, defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     globals: true,
+    setupFiles: ['../scripts/vitest-engy-dir.mjs'],
     // The module graph cannot see these: `@engy/common` is mostly type imports.
     forceRerunTriggers: [
       ...configDefaults.forceRerunTriggers,

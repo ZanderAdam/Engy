@@ -4,6 +4,7 @@ import path from 'node:path';
 export default defineConfig({
   test: {
     globals: true,
+    setupFiles: ['../scripts/vitest-engy-dir.mjs'],
     // Workspace-creating hooks (fresh ENGY_DIR + git init) can exceed the 10s
     // default under full-suite parallel load — see m7-validation.md Phase 1.
     hookTimeout: 30_000,

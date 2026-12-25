@@ -6,6 +6,11 @@ import fs from 'node:fs';
 import * as schema from './schema';
 
 function resolveEngyDir(): string {
+  if (process.env.VITEST && !process.env.ENGY_DIR) {
+    throw new Error(
+      'ENGY_DIR is not set, so this test would use the real ~/.engy. Call setupTestDb(), or set ENGY_DIR to a temporary folder.',
+    );
+  }
   const raw = process.env.ENGY_DIR || '~/.engy/';
   if (raw.startsWith('~')) {
     return path.join(os.homedir(), raw.slice(1));

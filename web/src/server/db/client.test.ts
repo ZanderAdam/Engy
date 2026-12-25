@@ -20,6 +20,13 @@ describe('db client', () => {
       if (dir) fs.rmSync(dir, { recursive: true, force: true });
     });
 
+    it('should refuse to open the real ~/.engy in a test', () => {
+      delete process.env.ENGY_DIR;
+      resetDb();
+
+      expect(() => getDb()).toThrow(/would use the real ~\/\.engy/);
+    });
+
     it.skipIf(process.platform === 'win32')(
       '[FR-WS-1610] should make an existing data directory and its database private to the owner',
       () => {

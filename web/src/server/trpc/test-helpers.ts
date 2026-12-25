@@ -22,6 +22,7 @@ export function setupTestDb(): TestContext {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'engy-test-'));
   const dbPath = path.join(tmpDir, 'engy.db');
 
+  const previousEngyDir = process.env.ENGY_DIR;
   process.env.ENGY_DIR = tmpDir;
   resetDb();
   resetAppState();
@@ -44,7 +45,8 @@ export function setupTestDb(): TestContext {
       // as ENOTEMPTY and turns one slow test into a second, misleading failure.
       // `force` only forgives ENOENT, so the retries are what cover that race.
       fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
-      delete process.env.ENGY_DIR;
+      if (previousEngyDir === undefined) delete process.env.ENGY_DIR;
+      else process.env.ENGY_DIR = previousEngyDir;
       resetDb();
       resetAppState();
     },
