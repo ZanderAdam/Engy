@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>My mod</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --bg: #ffffff;
+        --fg: #18181b;
+        --line: #d4d4d8;
+      }
+      :root[data-theme='dark'] {
+        color-scheme: dark;
+        --bg: #09090b;
+        --fg: #fafafa;
+        --line: #3f3f46;
+      }
+      body {
+        margin: 0;
+        padding: 1rem;
+        background: var(--bg);
+        color: var(--fg);
+        font: 14px/1.5 system-ui, sans-serif;
+        overflow-wrap: anywhere;
+      }
+      button {
+        min-height: 44px;
+        padding: 0 1rem;
+        border: 1px solid var(--line);
+        background: transparent;
+        color: inherit;
+        font: inherit;
+      }
+    </style>
+  </head>
+  <body>
+    <h1 id="title">My mod</h1>
+    <button id="send">Send to terminal</button>
+    <p id="status" role="status"></p>
+    <script src="/engy.js"></script>
+    <script>
+      const status = document.getElementById('status');
+      const show = (error) => (status.textContent = error.message);
+
+      engy
+        .context()
+        .then(({ project, theme }) => {
+          document.documentElement.dataset.theme = theme;
+          document.getElementById('title').textContent = project.name;
+        })
+        .catch(show);
+
+      document.getElementById('send').addEventListener('click', () => {
+        engy.terminal
+          .send('Hello from my mod')
+          .then(() => (status.textContent = 'Sent'))
+          .catch(show);
+      });
+    </script>
+  </body>
+</html>
