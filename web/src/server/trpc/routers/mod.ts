@@ -16,7 +16,11 @@ import {
 } from '../../mods/servers';
 import { resolveModsOrigin } from '../../lib/network-config';
 import { isPathInside } from '../../lib/path-inside';
-import { injectPromptToTerminal } from '../../terminal-dispatch';
+import {
+  AGENT_STARTING_REASON,
+  injectPromptToTerminal,
+  isAgentStarting,
+} from '../../terminal-dispatch';
 import { dispatchFileReadRange, dispatchFileWrite, dispatchModDirList } from '../../ws/server';
 
 const READ_CHUNK_BYTES = 4 * 1024 * 1024;
@@ -247,6 +251,9 @@ export const modRouter = router({
           code: 'PRECONDITION_FAILED',
           message: 'The agent in this terminal has ended. Open an agent terminal and send again.',
         });
+      }
+      if (isAgentStarting(meta)) {
+        throw new TRPCError({ code: 'PRECONDITION_FAILED', message: AGENT_STARTING_REASON });
       }
       if (meta.activityState === 'waiting') {
         throw new TRPCError({

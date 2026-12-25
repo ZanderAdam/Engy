@@ -657,8 +657,9 @@ describe('mod router', () => {
       ['a plain shell', { agentType: undefined }, /open an agent terminal/i],
       ['a parked terminal', { dormant: true }, /open an agent terminal/i],
       ['an agent that waits', { activityState: 'waiting' }, /waits for your answer/],
+      ['an agent that has not started', { agentStarting: true }, /has not started yet/],
       ['a terminal whose agent ended', { agentExited: true }, /agent in this terminal has ended/],
-    ])('should refuse %s', async (_case, meta, message) => {
+    ])('[FR-MODS-310] should refuse %s', async (_case, meta, message) => {
       session(meta);
 
       await expect(send()).rejects.toThrow(message);

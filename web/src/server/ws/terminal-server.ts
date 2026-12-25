@@ -40,6 +40,7 @@ import {
   markSessionDormant,
   markTerminalUsed,
   recordWorkerOutput,
+  resetAgentStart,
 } from '../terminal-dispatch';
 import { MCP_SESSION_PLACEHOLDER, toClaudeResumeCommand } from '@/lib/agent-types';
 import { agentTokenFor } from '../lib/network-config';
@@ -212,6 +213,9 @@ function respawnLostSession(
 
   const exitReset = meta.agentExited === true;
   delete meta.agentExited;
+  const wasStarting = meta.agentStarting;
+  resetAgentStart(meta);
+  const startReset = meta.agentStarting !== wasStarting;
   state.daemonTerminalSessions.agentExited?.delete(sessionId);
   daemon.send(JSON.stringify(buildRespawnCmd(sessionId, meta)));
   state.daemonTerminalSessions.ids.add(sessionId);
@@ -225,7 +229,7 @@ function respawnLostSession(
     if (wasQuiet) meta.activityStateAt = Date.now();
     meta.activityState = 'active';
   }
-  if (wasDormant || trackedDirReset || turnReset || wasQuiet || exitReset)
+  if (wasDormant || trackedDirReset || turnReset || wasQuiet || exitReset || startReset)
     persistTerminalSession(sessionId, meta);
   broadcastTerminalSessionsChange('created', sessionId, meta.groupKey);
 }
@@ -687,6 +691,7 @@ async function handleTerminalConnection(
         metaFromParams.sandboxed = Boolean(
           spawnCmd.containerWorkspaceFolder || spawnCmd.coderWorkspace,
         );
+        resetAgentStart(metaFromParams);
         state.terminalSessionMeta.set(sessionId, metaFromParams);
         persistTerminalSession(sessionId, metaFromParams);
         // Write-ahead history: the row exists from spawn so no crash timing

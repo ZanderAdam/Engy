@@ -12,6 +12,7 @@ import {
   createDispatch,
   destroyTerminalSession,
   dropSessionDispatchState,
+  markAgentStarted,
   parkTerminalSession,
   recordHumanInput,
 } from '../terminal-dispatch';
@@ -131,6 +132,50 @@ describe('game feedback delivery', () => {
       await vi.advanceTimersByTimeAsync(2000);
 
       expect(daemon.pastes()).toHaveLength(1);
+    });
+
+    it('[FR-FEEDBACK-180] should hold the feedback until Claude reports its start', async () => {
+      vi.useFakeTimers();
+      state.deliveryRetryFlush = flushIdleSession;
+      const meta = addTerminal(state, 'agent', { activityState: 'idle', agentStarting: true });
+
+      expect(send().delivery).toBe('queued');
+      flushIdleSession(state, 'agent');
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(daemon.pastes()).toHaveLength(0);
+
+      markAgentStarted(state, 'agent', meta);
+      flushIdleSession(state, 'agent');
+      expect(daemon.pastes()).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(4000);
+
+      expect(daemon.pastes()).toHaveLength(1);
+    });
+
+    it('[FR-TERMINAL-2450] should send after the Enter of the user when no hook ever comes', async () => {
+      vi.useFakeTimers();
+      state.deliveryRetryFlush = flushIdleSession;
+      addTerminal(state, 'agent', { activityState: 'idle', agentStarting: true });
+      send();
+
+      recordHumanInput(state, 'agent', JSON.stringify({ t: 'i', sessionId: 'agent', d: 'x' }));
+      flushIdleSession(state, 'agent');
+      recordHumanInput(state, 'agent', JSON.stringify({ t: 'i', sessionId: 'agent', d: '\r' }));
+      await vi.advanceTimersByTimeAsync(29_000);
+      expect(daemon.pastes()).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(2000);
+
+      expect(daemon.pastes()).toHaveLength(1);
+    });
+
+    it('[FR-FEEDBACK-200] should file a task when Claude quits at a startup prompt', () => {
+      const meta = addTerminal(state, 'agent', { agentStarting: true });
+      send();
+
+      meta.agentExited = true;
+      requeueFeedback(state, 'agent');
+
+      expect(rows()[0].state).toBe('task');
     });
   });
 

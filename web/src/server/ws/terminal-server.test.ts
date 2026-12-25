@@ -2394,6 +2394,24 @@ describe('Terminal WebSocket Server', () => {
       return state.terminalSessionMeta.get(sessionId)!;
     }
 
+    it('[FR-TERMINAL-2450] should wait for the start of Claude on a spawn and on a respawn', async () => {
+      const daemonWs = await connectDaemonRelay(port);
+      daemonWs.send(syncFrame([], []));
+      const command = "ENGY_HOOK_URL='http://localhost:3000/hooks/x' claude";
+      const params = { sessionId: 'starting', workingDir: '/tmp', agentType: 'claude', command };
+      const browser = await connectBrowser(port, params);
+      await vi.waitFor(() => expect(state.terminalSessionMeta.has('starting')).toBe(true));
+      const meta = state.terminalSessionMeta.get('starting')!;
+      expect(meta.agentStarting).toBe(true);
+
+      browser.close();
+      delete meta.agentStarting;
+      state.daemonTerminalSessions.ids.delete('starting');
+      await connectBrowser(port, params);
+
+      await vi.waitFor(() => expect(meta.agentStarting).toBe(true));
+    });
+
     function queueFeedbackFor(sessionId: string) {
       const workspace = ctx.db
         .insert(workspaces)

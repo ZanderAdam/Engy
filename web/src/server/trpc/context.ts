@@ -64,6 +64,12 @@ export interface TerminalSessionMeta {
   lastUsedAt?: number;
   // The agent command ended and the PTY is a plain shell. `agentType` stays for the tab.
   agentExited?: boolean;
+  // Set when a host Claude process is spawned, cleared by its first hook. Until then the
+  // terminal can show a startup prompt (folder trust), which a pasted Enter would answer.
+  agentStarting?: boolean;
+  // Epoch ms of the user's last Enter while the agent was starting.
+  startupAnsweredAt?: number;
+  agentStartedAt?: number;
   // Epoch ms of the last server paste (dispatch, notice or comment). Holds
   // further pastes until the delayed Enter has gone out.
   lastPasteAt?: number;

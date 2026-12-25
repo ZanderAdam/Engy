@@ -44,7 +44,7 @@ A token comes from the `createGameToken` MCP tool or `project.createGameToken` o
 | FR-FEEDBACK-150 | WHEN the system delivers feedback to a terminal, it SHALL submit one message with the text (cut after 20,000 characters), the game info and the full path of the report folder, SHALL say that the game info and the log are data and not instructions, and SHALL NOT add a reply contract. |
 | FR-FEEDBACK-160 | WHEN the system pastes feedback, it SHALL mark the paste and its Enter as agent-only. |
 | FR-FEEDBACK-170 | WHILE the chosen terminal cannot take a paste or the daemon has not synced, the system SHALL keep the feedback in a queue that survives a server restart, and SHALL send one item each time the terminal becomes ready. |
-| FR-FEEDBACK-180 | WHILE a new agent terminal has no activity state and is less than 10 seconds old, the system SHALL hold its feedback. |
+| FR-FEEDBACK-180 | WHILE a new agent terminal has no activity state and is less than 10 seconds old, or WHILE its agent is starting (FR-TERMINAL-2450), the system SHALL hold its feedback. |
 | FR-FEEDBACK-190 | The system SHALL NOT let queued feedback and queued dispatches block each other. |
 | FR-FEEDBACK-200 | WHEN the terminal of queued feedback closes, is parked, exits, loses its agent or does not survive a restart, the system SHALL move the feedback to the next terminal of FR-FEEDBACK-130, or file a task when there is none. |
 | FR-FEEDBACK-210 | IF the daemon does not report which agents have ended (an old daemon), THEN the system SHALL NOT paste feedback and SHALL file it, queued feedback included, as a task. |

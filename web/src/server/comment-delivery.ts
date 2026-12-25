@@ -1,6 +1,12 @@
 import { TRPCError } from '@trpc/server';
-import type { AppState, LiveCommentTarget } from './trpc/context';
-import { canInjectNow, injectPromptToTerminal, scheduleHoldRetry } from './terminal-dispatch';
+import type { AppState, LiveCommentTarget, TerminalSessionMeta } from './trpc/context';
+import {
+  AGENT_STARTING_REASON,
+  canInjectNow,
+  injectPromptToTerminal,
+  isAgentStarting,
+  scheduleHoldRetry,
+} from './terminal-dispatch';
 import { broadcastCommentLiveChange } from './ws/broadcast';
 import { scopeContains, type CommentScope } from './services/comment';
 import {
@@ -9,8 +15,9 @@ import {
   type PendingFeedbackOptions,
 } from './services/comment-feedback';
 
-function requireSession(state: AppState, sessionId: string): void {
-  if (state.terminalSessionMeta.has(sessionId)) return;
+function requireSession(state: AppState, sessionId: string): TerminalSessionMeta {
+  const meta = state.terminalSessionMeta.get(sessionId);
+  if (meta) return meta;
   throw new TRPCError({
     code: 'NOT_FOUND',
     message: `Terminal session "${sessionId}" is not running. Focus a running terminal and try again.`,
@@ -23,9 +30,12 @@ export function sendPendingComments(
   scope: CommentScope,
   opts: PendingFeedbackOptions = {},
 ): number {
-  requireSession(state, sessionId);
+  const meta = requireSession(state, sessionId);
   const feedback = buildPendingFeedback(scope, opts);
   if (feedback.commentIds.length === 0) return 0;
+  if (isAgentStarting(meta)) {
+    throw new TRPCError({ code: 'PRECONDITION_FAILED', message: AGENT_STARTING_REASON });
+  }
 
   if (!injectPromptToTerminal(state, sessionId, feedback.text)) {
     throw new TRPCError({

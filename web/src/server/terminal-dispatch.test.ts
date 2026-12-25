@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type WebSocket from 'ws';
-import { createAppState, type AppState } from './trpc/context';
+import { createAppState, type AppState, type TerminalSessionMeta } from './trpc/context';
 import { setupTestDb, type TestContext } from './trpc/test-helpers';
 import { projects, tasks, terminalSessionHistory, workspaces } from './db/schema';
 import { linkTaskSessions, listSessionTaskIds } from './tasks/sessions';
@@ -37,6 +37,7 @@ import {
   replyContract,
   resolveDispatchReply,
   resolveWorkerReply,
+  resetAgentStart,
   spawnAgentTerminal,
   waitForDispatchReply,
 } from './terminal-dispatch';
@@ -54,7 +55,7 @@ function fakeDaemon(): { sent: string[]; ws: WebSocket } {
 function addSession(
   state: AppState,
   sessionId: string,
-  overrides: Partial<{ activityState: 'idle' | 'active' | 'waiting' | 'done'; agentType: string }> = {},
+  overrides: Partial<TerminalSessionMeta> = {},
 ): void {
   state.terminalSessionMeta.set(sessionId, {
     scopeType: 'project',
@@ -762,6 +763,47 @@ describe('terminal dispatch', () => {
         mcpOrigin: 'http://localhost:3000',
       });
       expect(state.terminalSessionMeta.get(result!.sessionId)?.containerMode).toBe('host');
+    });
+
+    it.each([
+      ['claude', true],
+      ['codex', undefined],
+    ] as const)(
+      '[FR-TERMINAL-2450] should wait for the start only of an agent that reports it (%s)',
+      (agentType, agentStarting) => {
+        const result = spawnAgentTerminal(state, {
+          agentType,
+          workingDir: '/tmp/proj',
+          description: 'd',
+          scope: { scopeType: 'workspace', workspaceSlug: 'ws' },
+          mcpOrigin: 'http://localhost:3000',
+        });
+
+        expect(state.terminalSessionMeta.get(result!.sessionId)?.agentStarting).toBe(agentStarting);
+      },
+    );
+
+    it('[FR-TERMINAL-2450] should not wait for the start of a sandboxed Claude', () => {
+      addSession(state, 'w1', {
+        agentType: 'claude',
+        command: "ENGY_HOOK_URL='x' claude",
+        sandboxed: true,
+      });
+      const meta = state.terminalSessionMeta.get('w1')!;
+
+      resetAgentStart(meta);
+
+      expect(meta.agentStarting).toBeUndefined();
+    });
+
+    it('[FR-TERMINAL-2450] should queue a dispatch while a startup prompt can be open', () => {
+      addSession(state, 'w1', { activityState: 'done', agentType: 'claude', agentStarting: true });
+
+      const entry = createDispatch(state, 'w1', 'go');
+      flushDispatchInbox(state, 'w1');
+
+      expect(entry.status).toBe('queued');
+      expect(inputFrames(sent)).toHaveLength(0);
     });
 
     it('[FR-TERMINAL-2080] should stamp activityStateAt on a server-spawned terminal', () => {

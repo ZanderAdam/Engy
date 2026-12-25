@@ -259,6 +259,16 @@ describe('hooks/index', () => {
     });
 
     describe('SessionStart special case', () => {
+      it('[FR-TERMINAL-2450] should mark the agent as started', async () => {
+        const sessionId = 'sess-starting';
+        ctx.state.terminalSessionMeta.set(sessionId, baseMeta({ agentStarting: true }));
+        ({ server, port } = await startServer(ctx.state, {}));
+
+        await postHook(port, sessionId, { hook_event_name: 'SessionStart', source: 'startup' });
+
+        expect(ctx.state.terminalSessionMeta.get(sessionId)?.agentStarting).toBeUndefined();
+      });
+
       it('[FR-TERMINAL-640] returns {} for a session with no project binding', async () => {
         const sessionId = 'sess-session-start-unbound';
         ctx.state.terminalSessionMeta.set(sessionId, baseMeta());

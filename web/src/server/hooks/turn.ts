@@ -42,17 +42,20 @@ export const handleTurnStart: HookHandler = (_payload, meta, state, sessionId) =
   applyActivityState(state, sessionId, 'active', 'hook');
 };
 
-// An answer is left to Stop, which settles the turn's dispatch before the done
-// state flushes the next one. An interrupt is the user's own action at the
-// terminal, so it reads as seen.
+// Stop comes before the end of an answered turn. Escape on a permission prompt
+// also ends the turn as an answer, but with no Stop, so the state is still busy.
+// An interrupt is the user's own action at the terminal, so it reads as seen.
 export const handleTurnComplete: HookHandler = (payload, meta, state, sessionId) => {
   const reason = readTurnEndReason(payload.reason);
   meta.turnDriven = true;
   meta.turnRunning = false;
   meta.lastTurnEnd = reason;
   persistTerminalSession(sessionId, meta);
-  if (reason === 'answer') return;
-  applyActivityState(state, sessionId, reason === 'aborted' ? 'idle' : 'done', 'hook');
+  const settledByStop = meta.activityState === 'done' || meta.activityState === 'idle';
+  if (reason === 'answer' && settledByStop) return;
+  clearAttention(state, sessionId);
+  const interrupted = reason === 'aborted' || reason === 'answer';
+  applyActivityState(state, sessionId, interrupted ? 'idle' : 'done', 'hook');
 };
 
 // A tool that ran after a prompt means the prompt was answered.

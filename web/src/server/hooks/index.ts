@@ -30,6 +30,7 @@ import {
   isNewAgentProcess,
   resetTurnTracking,
 } from './turn';
+import { markAgentStarted } from '../terminal-dispatch';
 import type { HookHandler, HookPayload, HookRegistry } from './types';
 
 /**
@@ -261,6 +262,7 @@ export function handleHookRequest(
     // restart instead of silently resetting to "trust the relay" every time.
     meta.hookDriven = true;
     meta.lastHookAt = Date.now();
+    markAgentStarted(state, resolvedSessionId, meta);
     persistTerminalSession(resolvedSessionId, meta);
 
     // SessionStart is the one event whose response the session mod reads back,

@@ -23,15 +23,16 @@ describe('hooks/turn', () => {
   });
 
   describe('turn events', () => {
-    it('[FR-TERMINAL-2160] should set active on TurnStart and leave an answer to Stop', () => {
+    it('[FR-TERMINAL-2160] should set active on TurnStart and keep the done state of Stop', () => {
       const meta = addSession(ctx.state, 's1');
 
       handleTurnStart(hookPayload('TurnStart'), meta, ctx.state, 's1');
       expect(meta).toMatchObject({ activityState: 'active', turnDriven: true, turnRunning: true });
 
+      handleStopActivity(hookPayload('Stop'), meta, ctx.state, 's1');
       handleTurnComplete(hookPayload('TurnComplete', { reason: 'answer' }), meta, ctx.state, 's1');
       expect(meta).toMatchObject({
-        activityState: 'active',
+        activityState: 'done',
         turnRunning: false,
         lastTurnEnd: 'answer',
       });
@@ -55,6 +56,29 @@ describe('hooks/turn', () => {
 
       expect(meta).toMatchObject({ activityState: 'idle', lastTurnEnd: 'aborted' });
     });
+
+    it.each(['waiting', 'active'] as const)(
+      '[FR-TERMINAL-2160] should set idle when an answer ends a %s turn with no Stop',
+      (activityState) => {
+        const meta = addSession(ctx.state, 's1');
+        handleTurnStart(hookPayload('TurnStart'), meta, ctx.state, 's1');
+        applyActivityState(ctx.state, 's1', activityState, 'hook');
+        meta.needsAttention = true;
+
+        handleTurnComplete(
+          hookPayload('TurnComplete', { reason: 'answer' }),
+          meta,
+          ctx.state,
+          's1',
+        );
+
+        expect(meta).toMatchObject({
+          activityState: 'idle',
+          needsAttention: false,
+          turnRunning: false,
+        });
+      },
+    );
 
     it('[FR-TERMINAL-2160] should keep an error or refusal as done with its reason', () => {
       const meta = addSession(ctx.state, 's1');

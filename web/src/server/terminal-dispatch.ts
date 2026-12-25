@@ -30,6 +30,7 @@ import {
 import { linkSpawnedTerminal, listSessionTaskIds } from './tasks/sessions';
 import { clearLiveTargetsForSession } from './live-comment-targets';
 import { agentTokenFor } from './lib/network-config';
+import { isSandboxedSession } from './terminal-spawn-scope';
 import { AUTO_REVIEW_SPAWNER } from './review/auto-review-spawner';
 import {
   SETTLED_STATUSES,
@@ -59,6 +60,10 @@ const HUMAN_TYPING_HOLD_MS = 5_000;
 const LAST_USED_PERSIST_MS = 5_000;
 const WRITTEN_HOLD_MS = 60_000;
 const PASTE_HOLD_MS = 2_000;
+// The input box can still be loading when the first hook arrives, and a paste is lost there.
+const AGENT_STARTED_HOLD_MS = 3_000;
+// Without the Engy plugin no hook ever comes, so the user's Enter must also end the start.
+const STARTUP_ANSWER_HOLD_MS = 30_000;
 const LATE_REPLY_WINDOW_MS = 10 * 60_000;
 const OUTSIDE_PROJECT_REASON =
   'That terminal is outside your project — an orchestrator reaches only terminals in the project it runs in.';
@@ -231,6 +236,8 @@ function metaHoldRemainingMs(state: AppState, sessionId: string): number {
   return Math.max(
     remainingMs(meta?.lastHumanInputAt, HUMAN_TYPING_HOLD_MS),
     remainingMs(meta?.lastPasteAt, PASTE_HOLD_MS),
+    remainingMs(meta?.agentStartedAt, AGENT_STARTED_HOLD_MS),
+    remainingMs(meta?.startupAnsweredAt, STARTUP_ANSWER_HOLD_MS),
     remainingMs(meta?.lastFailure?.at, STOP_FAILURE_HOLD_MS),
   );
 }
@@ -263,13 +270,48 @@ export function scheduleHoldRetry(state: AppState, sessionId: string, minDelayMs
   state.deliveryRetries.set(sessionId, { timer, fireAt });
 }
 
+/** Only a host Claude reports its start: its command carries the hook URL for the session mod. */
+function reportsAgentStart(meta: TerminalSessionMeta): boolean {
+  const hasHookUrl = meta.command?.includes('ENGY_HOOK_URL=') ?? false;
+  return meta.agentType === 'claude' && hasHookUrl && !isSandboxedSession(meta);
+}
+
+export function isAgentStarting(meta: TerminalSessionMeta): boolean {
+  if (!meta.agentStarting) return false;
+  return (
+    meta.startupAnsweredAt === undefined ||
+    remainingMs(meta.startupAnsweredAt, STARTUP_ANSWER_HOLD_MS) > 0
+  );
+}
+
+export const AGENT_STARTING_REASON =
+  'Claude has not started yet. Answer any startup question in the terminal, then send again.';
+
+export function resetAgentStart(meta: TerminalSessionMeta): void {
+  meta.agentStarting = reportsAgentStart(meta) || undefined;
+  delete meta.startupAnsweredAt;
+  delete meta.agentStartedAt;
+}
+
+export function markAgentStarted(
+  state: AppState,
+  sessionId: string,
+  meta: TerminalSessionMeta,
+): void {
+  if (!meta.agentStarting) return;
+  delete meta.agentStarting;
+  delete meta.startupAnsweredAt;
+  meta.agentStartedAt = Date.now();
+  scheduleHoldRetry(state, sessionId);
+}
+
 // A worker can receive input when it isn't mid-turn ('active') and isn't
 // blocked on an interactive prompt ('waiting' — injecting there would answer
 // the pending prompt instead of starting a new turn), isn't holding a
 // StopFailure that hasn't yet cleared, and no human typed in it moments ago.
 function isDeliverable(state: AppState, workerSessionId: string): boolean {
   const meta = state.terminalSessionMeta.get(workerSessionId);
-  if (meta?.dormant) return false;
+  if (meta?.dormant || (meta && isAgentStarting(meta))) return false;
   const activity = meta?.activityState;
   if (!(activity == null || activity === 'idle' || activity === 'done')) return false;
 
@@ -301,6 +343,10 @@ export function recordHumanInput(state: AppState, sessionId: string, frame: stri
     const { d } = JSON.parse(frame) as { d?: unknown };
     if (typeof d !== 'string' || d === '' || TERMINAL_REPORT_RE.test(d)) return;
     meta.lastHumanInputAt = Date.now();
+    if (meta.agentStarting && d.includes('\r')) {
+      meta.startupAnsweredAt = Date.now();
+      scheduleHoldRetry(state, sessionId);
+    }
     markTerminalUsed(state, sessionId);
   } catch {
     return;
@@ -813,6 +859,7 @@ export function spawnAgentTerminal(
     cols: SPAWNED_TERMINAL_COLS,
     rows: SPAWNED_TERMINAL_ROWS,
   };
+  resetAgentStart(meta);
   state.terminalSessionMeta.set(sessionId, meta);
   state.daemonTerminalSessions.ids.add(sessionId);
   persistTerminalSession(sessionId, meta);

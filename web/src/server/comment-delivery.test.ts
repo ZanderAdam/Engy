@@ -184,6 +184,19 @@ describe('comment delivery', () => {
       ).rejects.toMatchObject({ code: 'NOT_FOUND' });
     });
 
+    it('[FR-TERMINAL-2450] should not send comments to an agent that is starting', async () => {
+      addSession(ctx.state, SESSION);
+      ctx.state.terminalSessionMeta.get(SESSION)!.agentStarting = true;
+      await docThread('t1', 'Fix this');
+
+      await expect(caller.comment.sendPending({ scope: DOC, sessionId: SESSION })).rejects.toThrow(
+        /has not started yet/,
+      );
+      await caller.comment.setLive({ scope: DOC, sessionId: SESSION });
+
+      expect(pastes()).toHaveLength(0);
+    });
+
     it('[FR-EDITOR-230] should keep comments unsent when no daemon is connected', async () => {
       await docThread('t1', 'Note');
       ctx.state.terminalDaemon = null;
