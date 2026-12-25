@@ -1,6 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
+import { useCloseFilesDrawer } from '@/components/layout/files-drawer-context';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { cn } from '@/lib/utils';
 import type { DocOutlineState } from './doc-outline';
@@ -12,6 +13,7 @@ interface DocOutlineProps {
 }
 
 export function DocOutline({ outline, headerExtra }: DocOutlineProps) {
+  const closeFilesDrawer = useCloseFilesDrawer();
   const headings = outline?.headings ?? [];
 
   return (
@@ -35,7 +37,10 @@ export function DocOutline({ outline, headerExtra }: DocOutlineProps) {
               <button
                 key={h.id}
                 type="button"
-                onClick={() => outline?.scrollTo(h.id)}
+                onClick={() => {
+                  outline?.scrollTo(h.id);
+                  closeFilesDrawer();
+                }}
                 style={{ paddingLeft: (h.level - 1) * 12 + 8 }}
                 className={cn(
                   'flex w-full items-center rounded-sm py-1 pr-2 text-left text-sm',

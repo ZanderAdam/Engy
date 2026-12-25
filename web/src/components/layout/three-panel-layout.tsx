@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Kbd, KbdGroup } from '@/components/ui/kbd';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { useOptionalMobileOverlay } from './mobile-overlay-context';
+import { FilesDrawerContext } from './files-drawer-context';
 import { MobileFilesSheet } from './mobile-files-sheet';
 import {
   PanelMaximizeContext,
@@ -171,6 +172,8 @@ export function ThreePanelLayout({
     [onLeftCollapsedChange, leftPanel],
   );
 
+  const closeLeftSheet = useCallback(() => setLeftCollapsed(true), [setLeftCollapsed]);
+
   const setRightCollapsed = useCallback(
     (collapsed: boolean) => {
       if (onRightCollapsedChange) {
@@ -331,7 +334,9 @@ export function ThreePanelLayout({
           <Sheet open={!isLeftCollapsed} onOpenChange={(open) => setLeftCollapsed(!open)}>
             <SheetContent side="left" className="w-3/4 max-w-[300px] p-0" showCloseButton={false}>
               <SheetTitle className="sr-only">Sidebar</SheetTitle>
-              {leftContent}
+              <FilesDrawerContext.Provider value={closeLeftSheet}>
+                {leftContent}
+              </FilesDrawerContext.Provider>
             </SheetContent>
           </Sheet>
         </>

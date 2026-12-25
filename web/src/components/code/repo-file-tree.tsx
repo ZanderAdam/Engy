@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { trpc } from '@/lib/trpc';
 import { toast } from 'sonner';
+import { useCloseFilesDrawer } from '@/components/layout/files-drawer-context';
 import { FileTree } from '@/components/file-tree';
 import {
   flattenLoadedDirs,
@@ -40,6 +41,7 @@ export function RepoFileTree({
   onSelectFile,
 }: RepoFileTreeProps) {
   const trpcUtils = trpc.useUtils();
+  const closeFilesDrawer = useCloseFilesDrawer();
   const [loaded, setLoaded] = useState<Map<string, LoadedDir>>(new Map());
   const [isRefreshing, setIsRefreshing] = useState(false);
 
@@ -113,14 +115,15 @@ export function RepoFileTree({
       writeMutation.mutate(
         { repoDir, filePath: relPath, content: '', worktreePath },
         {
-          onSuccess: () => {
-            void refreshDir(relDir);
+          onSuccess: async () => {
+            await refreshDir(relDir).catch(showError);
             onSelectFile(relPath);
+            closeFilesDrawer();
           },
         },
       );
     },
-    [writeMutation, repoDir, worktreePath, refreshDir, onSelectFile],
+    [writeMutation, repoDir, worktreePath, refreshDir, onSelectFile, closeFilesDrawer],
   );
 
   const handleCreateDir = useCallback(

@@ -13,6 +13,9 @@ interface MobileOverlayContextValue {
   overlay: MobileOverlay;
   openOverlay: (kind: Exclude<MobileOverlay, null>) => void;
   closeOverlay: () => void;
+  closeFiles: () => void;
+  filesAvailable: boolean;
+  setFilesAvailable: (available: boolean) => void;
   // Measured height of the mobile header's identity bar (0 when absent), so
   // full-screen overlays sit below it — only workspace/project/tab switching
   // stays visible above them. Scoped per provider — i.e. per open tab — so
@@ -25,6 +28,7 @@ const Ctx = createContext<MobileOverlayContextValue | null>(null);
 
 export function MobileOverlayProvider({ children }: { children: React.ReactNode }) {
   const [overlay, setOverlay] = useState<MobileOverlay>(null);
+  const [filesAvailable, setFilesAvailable] = useState(false);
   const [headerHeight, setHeaderHeight] = useState(0);
 
   const openOverlay = useCallback((kind: Exclude<MobileOverlay, null>) => {
@@ -35,9 +39,22 @@ export function MobileOverlayProvider({ children }: { children: React.ReactNode 
     setOverlay(null);
   }, []);
 
+  const closeFiles = useCallback(() => {
+    setOverlay((current) => (current === 'files' ? null : current));
+  }, []);
+
   const value = useMemo(
-    () => ({ overlay, openOverlay, closeOverlay, headerHeight, setHeaderHeight }),
-    [overlay, openOverlay, closeOverlay, headerHeight],
+    () => ({
+      overlay,
+      openOverlay,
+      closeOverlay,
+      closeFiles,
+      filesAvailable,
+      setFilesAvailable,
+      headerHeight,
+      setHeaderHeight,
+    }),
+    [overlay, openOverlay, closeOverlay, closeFiles, filesAvailable, headerHeight],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

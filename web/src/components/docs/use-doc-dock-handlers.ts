@@ -1,5 +1,4 @@
 import { useCallback, type RefObject } from 'react';
-import { useOptionalMobileOverlay } from '@/components/layout/mobile-overlay-context';
 import type { DocDockHandle } from './doc-dock-manager';
 
 interface DocDockHandlers {
@@ -11,15 +10,12 @@ interface DocDockHandlers {
 }
 
 export function useDocDockHandlers(dockRef: RefObject<DocDockHandle | null>): DocDockHandlers {
-  const mobileOverlay = useOptionalMobileOverlay();
-
   const onSelectFile = useCallback(
     (file: string) => {
       if (!file) return;
       dockRef.current?.openDoc(file);
-      if (mobileOverlay?.overlay === 'files') mobileOverlay.closeOverlay();
     },
-    [dockRef, mobileOverlay],
+    [dockRef],
   );
 
   const onRenameFile = useCallback(

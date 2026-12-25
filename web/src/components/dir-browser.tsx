@@ -7,6 +7,7 @@ import { trpc } from '@/lib/trpc';
 import { DynamicDocumentEditor } from '@/components/editor/dynamic-document-editor';
 import { EngyThreadStore } from '@/components/editor/document-editor';
 import { FileContentPreview } from '@/components/editor/file-content-preview';
+import { useCloseFilesDrawer } from '@/components/layout/files-drawer-context';
 import { FileTree } from '@/components/file-tree';
 import { fileKind } from '@/lib/file-types';
 import { RiFolderOpenLine } from '@remixicon/react';
@@ -33,6 +34,7 @@ export function DirFileTree({
   headerExtra?: React.ReactNode;
 }) {
   const utils = trpc.useUtils();
+  const closeFilesDrawer = useCloseFilesDrawer();
   const { data, isLoading, isFetching, error, refetch } = trpc.dir.listFiles.useQuery({ dirPath });
 
   const writeMutation = trpc.dir.write.useMutation({
@@ -64,10 +66,16 @@ export function DirFileTree({
       const filePath = relDir ? `${relDir}/${fileName}` : fileName;
       writeMutation.mutate(
         { dirPath, filePath, content: '', createOnly: true },
-        { onSuccess: () => onSelectFile(filePath), onError: (err) => toast.error(err.message) },
+        {
+          onSuccess: () => {
+            onSelectFile(filePath);
+            closeFilesDrawer();
+          },
+          onError: (err) => toast.error(err.message),
+        },
       );
     },
-    [writeMutation, dirPath, onSelectFile],
+    [writeMutation, dirPath, onSelectFile, closeFilesDrawer],
   );
 
   const handleCreateDir = useCallback(

@@ -143,6 +143,13 @@ const TreeView = React.forwardRef<HTMLDivElement, TreeProps>(
             Set<string>
         >(() => new Set(expandedItemIds))
 
+        const [prevInitialId, setPrevInitialId] = React.useState(initialSelectedItemId)
+        if (initialSelectedItemId !== prevInitialId) {
+            setPrevInitialId(initialSelectedItemId)
+            setSelectedItemId(initialSelectedItemId)
+            setUncontrolledExpandedIds((prev) => new Set([...prev, ...expandedItemIds]))
+        }
+
         const isControlled = expandedIds !== undefined
         const resolvedExpandedIds = isControlled ? expandedIds : uncontrolledExpandedIds
 
@@ -388,7 +395,7 @@ const TreeNode = ({
                             {triggerContent}
                         </AccordionPrimitive.Trigger>
                         <div
-                            className="shrink-0 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto has-[[data-state=open]]:opacity-100 has-[[data-state=open]]:pointer-events-auto"
+                            className="shrink-0 opacity-0 pointer-events-none max-md:opacity-100 max-md:pointer-events-auto group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto has-[[data-state=open]]:opacity-100 has-[[data-state=open]]:pointer-events-auto"
                             onClick={(e) => e.stopPropagation()}
                         >
                             {item.actions}
@@ -611,7 +618,7 @@ const TreeActions = ({
         <div
             className={cn(
                 isSelected ? 'opacity-100' : 'opacity-0 pointer-events-none',
-                'absolute right-3 group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto has-[[data-state=open]]:opacity-100 has-[[data-state=open]]:pointer-events-auto'
+                'absolute right-3 max-md:static max-md:shrink-0 max-md:opacity-100 max-md:pointer-events-auto group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto has-[[data-state=open]]:opacity-100 has-[[data-state=open]]:pointer-events-auto'
             )}
         >
             {children}

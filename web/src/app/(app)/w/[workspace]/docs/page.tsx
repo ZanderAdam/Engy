@@ -6,6 +6,7 @@ import {
   useVirtualParams,
   useVirtualSearchParams,
 } from '@/components/tabs/tab-context';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { trpc } from '@/lib/trpc';
 import { ThreePanelLayout } from '@/components/layout/three-panel-layout';
 import { DocDockManager, type DocDockHandle } from '@/components/docs/doc-dock-manager';
@@ -27,6 +28,7 @@ export default function WorkspaceDocsPage() {
   const params = useVirtualParams<{ workspace: string }>();
   const nav = useVirtualNavigate();
   const searchParams = useVirtualSearchParams();
+  const isMobile = useIsMobile();
   const initialFile = searchParams.get('file');
 
   const dockRef = useRef<DocDockHandle>(null);
@@ -81,6 +83,7 @@ export default function WorkspaceDocsPage() {
     <ThreePanelLayout
       className="flex-1 min-h-0"
       left={SIDEBAR_CONFIG}
+      isMobile={isMobile}
       leftContent={
         <DocsSidebar
           outline={outline}

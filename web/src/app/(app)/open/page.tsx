@@ -72,14 +72,10 @@ function OpenPageInner({ dirPath }: { dirPath: string }) {
   );
   const isGitRepo = !!gitStatus;
 
-  const handleSelectFile = useCallback(
-    (relPath: string) => {
-      setSelectedRelPath(relPath);
-      setCenterMode('editor');
-      if (isMobile) setSidebarCollapsed(true);
-    },
-    [isMobile],
-  );
+  const handleSelectFile = useCallback((relPath: string) => {
+    setSelectedRelPath(relPath);
+    setCenterMode('editor');
+  }, []);
 
   const terminalScope = useMemo<TerminalScope>(
     () => ({
@@ -132,7 +128,10 @@ function OpenPageInner({ dirPath }: { dirPath: string }) {
                 Files
               </button>
               <button
-                onClick={() => setCenterMode('diffs')}
+                onClick={() => {
+                  setCenterMode('diffs');
+                  if (isMobile) setSidebarCollapsed(true);
+                }}
                 className={cn(
                   'flex-1 px-3 py-2 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground',
                   centerMode === 'diffs' && 'text-foreground bg-muted/50',

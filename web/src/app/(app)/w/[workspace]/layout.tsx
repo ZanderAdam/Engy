@@ -23,6 +23,7 @@ import { useIsMobile } from '@/hooks/use-mobile';
 import { ThreePanelLayout } from '@/components/layout/three-panel-layout';
 import { MobileIdentityBar } from '@/components/layout/mobile-identity-bar';
 import { MobileOverlayProvider } from '@/components/layout/mobile-overlay-context';
+import { MobileFilesToggle } from '@/components/layout/mobile-files-toggle';
 import { WorkspaceMobileTerminalToggle } from '@/components/layout/workspace-mobile-terminal-toggle';
 import { MobileTerminalShortcuts } from '@/components/layout/mobile-terminal-shortcuts';
 import { useShortcut } from '@/lib/shortcuts';
@@ -615,9 +616,10 @@ export default function WorkspaceLayout({ children }: { children: React.ReactNod
                 </VLink>
               ))}
               {/* Mobile-only: the workspace nav has no MobileHeader, so it hosts
-                  the terminal overlay toggle itself (desktop uses TerminalRail). */}
+                  the overlay toggles itself (desktop uses TerminalRail). */}
               {isMobile && (
-                <div className="ml-auto pl-2">
+                <div className="ml-auto flex items-center gap-1 pl-2">
+                  <MobileFilesToggle />
                   <WorkspaceMobileTerminalToggle />
                 </div>
               )}
