@@ -17,6 +17,7 @@ import type {
   TerminalKillCmd,
   TerminalSyncEvent,
   TerminalActivityEvent,
+  TerminalAgentExitEvent,
   TerminalPongEvent,
   TerminalTitleMsg,
 } from '@engy/common';
@@ -30,12 +31,14 @@ import { applyActivityState, flushIdleSession } from '../hooks/activity';
 import { clearAttention, storeTerminalTitle } from '../hooks/title';
 import { resetTurnTracking } from '../hooks/turn';
 import {
+  broadcastDispatchFlags,
   destroyTerminalSession,
   dropSessionDispatchState,
   recordHumanInput,
   failWorkerDispatches,
   isTrackedWorker,
   markSessionDormant,
+  markTerminalUsed,
   recordWorkerOutput,
 } from '../terminal-dispatch';
 import { MCP_SESSION_PLACEHOLDER, toClaudeResumeCommand } from '@/lib/agent-types';
@@ -48,6 +51,7 @@ import {
   terminalSessionKey,
 } from './terminal-session-history';
 import { linkSpawnedTerminal } from '../tasks/sessions';
+import { requeueFeedback, requeueOrphanedFeedback } from '../game-feedback/delivery';
 
 // How long a browser connect with no session metadata waits for the daemon's
 // `{ t: 'sync' }` before classifying as spawn-vs-reconnect. Covers the
@@ -206,6 +210,9 @@ function respawnLostSession(
   delete meta.agentCwd;
   const turnReset = resetTurnTracking(meta);
 
+  const exitReset = meta.agentExited === true;
+  delete meta.agentExited;
+  state.daemonTerminalSessions.agentExited?.delete(sessionId);
   daemon.send(JSON.stringify(buildRespawnCmd(sessionId, meta)));
   state.daemonTerminalSessions.ids.add(sessionId);
   const wasDormant = meta.dormant;
@@ -218,7 +225,7 @@ function respawnLostSession(
     if (wasQuiet) meta.activityStateAt = Date.now();
     meta.activityState = 'active';
   }
-  if (wasDormant || trackedDirReset || turnReset || wasQuiet)
+  if (wasDormant || trackedDirReset || turnReset || wasQuiet || exitReset)
     persistTerminalSession(sessionId, meta);
   broadcastTerminalSessionsChange('created', sessionId, meta.groupKey);
 }
@@ -447,6 +454,7 @@ async function handleTerminalConnection(
       // nor UserPromptSubmit fires — the focus ack is the only signal left to
       // clear a stale attention mark (FR-TERMINAL-730).
       clearAttention(state, sessionId);
+      markTerminalUsed(state, sessionId);
     }
 
     // The browser's resize guard assumes "last sent" === "PTY size". Track the
@@ -567,6 +575,7 @@ async function handleTerminalConnection(
     state.daemonTerminalSessions.ids.has(sessionId)
   ) {
     console.log(`[terminal] adopting daemon-surviving session sid=${short}`);
+    if (state.daemonTerminalSessions.agentExited?.has(sessionId)) metaFromParams.agentExited = true;
     state.terminalSessionMeta.set(sessionId, metaFromParams);
     persistTerminalSession(sessionId, metaFromParams);
   }
@@ -751,6 +760,16 @@ export function createTerminalRelayWebSocketServer(
   return wss;
 }
 
+function markAgentExited(state: AppState, sessionId: string): void {
+  state.daemonTerminalSessions.agentExited?.add(sessionId);
+  const meta = state.terminalSessionMeta.get(sessionId);
+  if (!meta) return;
+  meta.agentExited = true;
+  persistTerminalSession(sessionId, meta);
+  broadcastDispatchFlags(state, sessionId);
+  requeueFeedback(state, sessionId);
+}
+
 function attachTerminalRelay(ws: WebSocket, state: AppState): void {
   console.log(
     `[terminal-relay] Daemon connected to terminal relay (meta count: ${state.terminalSessionMeta.size})`,
@@ -773,6 +792,14 @@ function attachTerminalRelay(ws: WebSocket, state: AppState): void {
         // sessions instead of respawning over live PTYs.
         state.daemonTerminalSessions.ids = daemonSessionIds;
         state.daemonTerminalSessions.synced = true;
+        const exited = sync.agentExited && new Set(sync.agentExited);
+        state.daemonTerminalSessions.agentExited = exited;
+        for (const [sessionId, meta] of state.terminalSessionMeta) {
+          if (!exited || !daemonSessionIds.has(sessionId)) continue;
+          if (Boolean(meta.agentExited) === exited.has(sessionId)) continue;
+          meta.agentExited = exited.has(sessionId) || undefined;
+          persistTerminalSession(sessionId, meta);
+        }
 
         // Heal activity states dropped while the relay was down — act
         // messages sent during the outage never arrived, so the stored
@@ -822,10 +849,11 @@ function attachTerminalRelay(ws: WebSocket, state: AppState): void {
             );
             failWorkerDispatches(state, sessionId, 'Worker terminal is no longer running');
             state.terminalOutputTails.delete(sessionId);
-            markSessionDormant(sessionId, meta);
+            markSessionDormant(state, sessionId, meta);
           }
         }
 
+        requeueOrphanedFeedback(state);
         for (const sessionId of daemonSessionIds) {
           if (state.terminalSessionMeta.has(sessionId)) flushIdleSession(state, sessionId);
         }
@@ -853,6 +881,16 @@ function attachTerminalRelay(ws: WebSocket, state: AppState): void {
         applyActivityState(state, act.sessionId, act.state, 'relay');
       } catch {
         console.warn('[terminal-relay] Failed to parse act message');
+      }
+      return;
+    }
+
+    if (str.startsWith('{"t":"agentExit"')) {
+      try {
+        const exit = JSON.parse(str) as TerminalAgentExitEvent;
+        markAgentExited(state, exit.sessionId);
+      } catch {
+        console.warn('[terminal-relay] Failed to parse agentExit message');
       }
       return;
     }

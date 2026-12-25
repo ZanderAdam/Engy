@@ -7,6 +7,8 @@
 //
 // Env contract mirrors `.env.example`:
 //   PORT             web listen port (default 3000)
+//   ENGY_MODS_PORT   mod host listen port, engy-web only (default PORT + 1)
+//   ENGY_MODS_URL    public origin of the mod host, engy-web only
 //   ENGY_SERVER_URL  client → web URL (default derived from ENGY_BIND_HOST + PORT)
 //   ENGY_DIR         data directory (default ~/.engy, resolved by each process)
 //   ENGY_GITHUB_TOKEN  GitHub token, engy-web only
@@ -25,13 +27,19 @@ const githubToken = process.env.ENGY_GITHUB_TOKEN
   ? { ENGY_GITHUB_TOKEN: process.env.ENGY_GITHUB_TOKEN }
   : {};
 
+const mods = Object.fromEntries(
+  ['ENGY_MODS_PORT', 'ENGY_MODS_URL']
+    .filter((name) => process.env[name])
+    .map((name) => [name, process.env[name]]),
+);
+
 module.exports = {
   apps: [
     {
       name: 'engy-web',
       cwd: path.join(__dirname, 'web'),
       script: 'dist-server/server.mjs',
-      env: { ...dataDir, ...githubToken, NODE_ENV: 'production', PORT },
+      env: { ...dataDir, ...githubToken, ...mods, NODE_ENV: 'production', PORT },
     },
     {
       name: 'engy-client',

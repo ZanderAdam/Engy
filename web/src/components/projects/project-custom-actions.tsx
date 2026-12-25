@@ -1,15 +1,8 @@
 'use client';
 
-import { useCallback, type ElementType } from 'react';
-import {
-  RiBugLine,
-  RiErrorWarningLine,
-  RiFlaskLine,
-  RiHammerLine,
-  RiPlayLine,
-  RiRocketLine,
-  RiTerminalBoxLine,
-} from '@remixicon/react';
+import { useCallback } from 'react';
+import { RiErrorWarningLine } from '@remixicon/react';
+import { ACTION_ICONS } from '@/components/custom-action-icons';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { useVirtualSearchParams } from '@/components/tabs/tab-context';
@@ -17,18 +10,8 @@ import { useSendToTerminal } from '@/components/terminal/use-send-to-terminal';
 import { normalizeWtParam } from '@/components/terminal/group-key';
 import { useProjectWorktreeMap } from '@/hooks/use-project-worktree-map';
 import { useOnFileChange, useWatchPaths } from '@/contexts/events-context';
-import type { CustomActionIcon } from '@/lib/custom-actions';
 import { trpc } from '@/lib/trpc';
 import { buildCustomActionScope } from './custom-action-scope';
-
-const ACTION_ICONS: Record<CustomActionIcon, ElementType> = {
-  play: RiPlayLine,
-  build: RiHammerLine,
-  test: RiFlaskLine,
-  debug: RiBugLine,
-  terminal: RiTerminalBoxLine,
-  deploy: RiRocketLine,
-};
 
 interface ProjectCustomActionsProps {
   workspaceSlug: string;

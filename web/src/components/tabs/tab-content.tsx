@@ -26,6 +26,7 @@ import ProjectClaudePlansPage from '@/app/(app)/w/[workspace]/projects/[project]
 import ProjectMemoryPage from '@/app/(app)/w/[workspace]/projects/[project]/memory/page';
 import ProjectPrsPage from '@/app/(app)/w/[workspace]/projects/[project]/prs/page';
 import ProjectUsagePage from '@/app/(app)/w/[workspace]/projects/[project]/usage/page';
+import ProjectModPage from '@/app/(app)/w/[workspace]/projects/[project]/mods/[modId]/page';
 
 function NotFound({ path }: { path: string }) {
   return (
@@ -38,7 +39,7 @@ function NotFound({ path }: { path: string }) {
   );
 }
 
-function dispatchProject(section: string | undefined): React.ReactNode {
+function dispatchProject(section: string | undefined, modId: string | undefined): React.ReactNode {
   switch (section) {
     case undefined:
       return <ProjectPage />;
@@ -58,6 +59,8 @@ function dispatchProject(section: string | undefined): React.ReactNode {
       return <ProjectPrsPage />;
     case 'usage':
       return <ProjectUsagePage />;
+    case 'mods':
+      return modId ? <ProjectModPage /> : <NotFound path="project/mods" />;
     default:
       return <NotFound path={`project/${section}`} />;
   }
@@ -93,13 +96,13 @@ export const TabContent = memo(function TabContent({ virtualPath }: { virtualPat
     return <TerminalLinkPage sessionId={decodeSessionId(path.slice('/t/'.length))} />;
   }
 
-  const { workspace, project, section } = parseVirtualPath(virtualPath);
+  const { workspace, project, section, modId } = parseVirtualPath(virtualPath);
   if (!workspace) return <NotFound path={path} />;
 
   if (project) {
     return (
       <WorkspaceLayout>
-        <ProjectLayout>{dispatchProject(section)}</ProjectLayout>
+        <ProjectLayout>{dispatchProject(section, modId)}</ProjectLayout>
       </WorkspaceLayout>
     );
   }

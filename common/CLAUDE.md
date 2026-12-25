@@ -22,13 +22,13 @@ Single discriminated union on `type`. Aggregate unions exported alongside the le
 - `WsMessage` — every message in either direction
 - `ClientToServerMessage` — daemon → server
 - `ServerToClientMessage` — server → daemon
-- `TerminalRelayCommand` / `TerminalRelayEvent` — typed sub-union for `/ws/terminal-relay` (the relay uses compact short-key wire format; see `client/src/terminal/CLAUDE.md`)
+- `TerminalRelayCommand` / `TerminalRelayEvent` — typed sub-union for `/ws/terminal-relay` (the relay uses compact short-key wire format; see `client/src/terminal/CLAUDE.md`). `agentExit`, `sync.agentExited` and `i.agentOnly` keep server text out of the shell that is left after an agent ends; `agentExited` is optional because an older daemon does not send it
 
 Daemon handshake (`/ws` and `/ws/terminal-relay`, before any other frame): `DAEMON_CHALLENGE` (server), `DAEMON_PROOF` (daemon), `DAEMON_ACCEPT` (server). Both sockets use the same `type`-keyed shape for these three frames; compact `t` keys apply only after the handshake.
 
 ### Categories (editorial overlay, not enforced)
 
-Messages cluster into six domains: **registration / sync**, **file system** (validation, search, change events, dir/file I/O, remote pull/push), **git** (status, diff, log, show, branch-files, worktree list/merge/add/remove), **container lifecycle** (up/down/status/progress, devcontainer config generation), **agent execution** (start/stop, status/complete events), and **terminal relay**. Grep `type:` in `protocol.ts` for the leaf list.
+Messages cluster into seven domains: **registration / sync**, **file system** (validation, search, change events, dir/file I/O, remote pull/push), **git** (status, diff, log, show, branch-files, worktree list/merge/add/remove), **container lifecycle** (up/down/status/progress, devcontainer config generation), **agent execution** (start/stop, status/complete events), **mod servers** (start/stop/status, state events), and **terminal relay**. Grep `type:` in `protocol.ts` for the leaf list.
 
 ## Adding a new message type
 

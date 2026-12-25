@@ -7,6 +7,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
@@ -19,8 +20,17 @@ import { ThemeMenuItems } from '@/components/theme-menu-items';
 import { trpc } from '@/lib/trpc';
 import { hasHeaderAttention } from './header-attention';
 import { useMenuDialogFocus } from './use-menu-dialog-focus';
+import { ModMenuItems } from '@/components/mods/mod-menu-items';
+import { useProjectMods } from '@/components/mods/use-project-mods';
+import { useOptionalMobileOverlay } from '../mobile-overlay-context';
 
-export function MobileHeaderMenu() {
+interface OpenProject {
+  workspaceId: number;
+  projectId: number;
+  basePath: string;
+}
+
+export function MobileHeaderMenu({ project }: { project?: OpenProject }) {
   const state = useHeaderActionState();
   const openInbox = useOpenInbox();
   const { data: inboxCounts } = trpc.inbox.counts.useQuery();
@@ -73,6 +83,7 @@ export function MobileHeaderMenu() {
             </DropdownMenuItem>
           )}
           <DropdownMenuSeparator />
+          {project && <ModsGroup {...project} />}
           <ThemeMenuItems />
         </DropdownMenuContent>
       </DropdownMenu>
@@ -89,6 +100,25 @@ export function MobileHeaderMenu() {
       </PopoverContent>
       <HeaderActionDialogs state={state} />
     </Popover>
+  );
+}
+
+// The terminal sheet covers the section menu, so mods are listed here too.
+function ModsGroup({ workspaceId, projectId, basePath }: OpenProject) {
+  const { mods, errors } = useProjectMods(workspaceId, projectId);
+  const overlay = useOptionalMobileOverlay();
+  if (mods.length === 0 && errors.length === 0) return null;
+  return (
+    <>
+      <DropdownMenuLabel>Mods</DropdownMenuLabel>
+      <ModMenuItems
+        basePath={basePath}
+        mods={mods}
+        errors={errors}
+        onSelect={overlay?.closeOverlay}
+      />
+      <DropdownMenuSeparator />
+    </>
   );
 }
 

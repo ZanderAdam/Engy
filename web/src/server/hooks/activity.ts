@@ -4,6 +4,7 @@ import { persistTerminalSession } from '../ws/terminal-session-store';
 import { broadcastSessionActivity } from '../ws/broadcast';
 import { flushDispatchInbox } from '../terminal-dispatch';
 import { flushLiveComments } from '../comment-delivery';
+import { flushFeedback } from '../game-feedback/delivery';
 import { ATTENTION_NOTIFICATION_TYPES, isSubagentEvent, resolveNotificationType } from './shared';
 import type { HookHandler } from './types';
 
@@ -71,7 +72,7 @@ export function applyActivityState(
   broadcastSessionActivity(sessionId, meta);
   if (source === 'hook' && next === 'idle') settleDaemonTracker(state, sessionId);
   // Idle-gated delivery: a terminal that just finished its turn receives the
-  // next queued cross-terminal dispatch, or else its waiting live comments.
+  // next queued cross-terminal dispatch, game feedback or live comments.
   if (next === 'idle' || next === 'done') flushIdleSession(state, sessionId);
 }
 
@@ -84,7 +85,8 @@ function settleDaemonTracker(state: AppState, sessionId: string): void {
 }
 
 export function flushIdleSession(state: AppState, sessionId: string): void {
-  if (!flushDispatchInbox(state, sessionId)) flushLiveComments(state, sessionId);
+  if (flushDispatchInbox(state, sessionId) || flushFeedback(state, sessionId)) return;
+  flushLiveComments(state, sessionId);
 }
 
 export const handleUserPromptSubmitActivity: HookHandler = (payload, _meta, state, sessionId) => {

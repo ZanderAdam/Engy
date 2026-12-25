@@ -61,7 +61,10 @@ import { getAppState } from '../trpc/context';
 import { chooseRepoAdapter } from '../search/repo-adapter';
 import { resolveWorktreeRoots } from '../trpc/routers/shared';
 import { mcpResult, mcpError } from './result';
+import { createGameToken } from '../game-feedback/tokens';
+import { isSandboxedSession } from '../terminal-spawn-scope';
 import { registerTerminalTools } from './terminal-tools';
+import { registerModTools } from './mod-tools';
 import { registerVoiceTools } from './voice-tools';
 import { registerCommentTools } from './comment-tools';
 import { registerDiffReviewTools } from './diff-review-tools';
@@ -203,6 +206,11 @@ const listProjectsInput = {
 
 const getProjectDetailsInput = {
   projectId: z.number().describe('Project ID'),
+};
+
+const createGameTokenInput = {
+  projectId: z.number().describe('Project that receives the feedback'),
+  name: z.string().min(1).describe('Label in the project settings, for example the game and device'),
 };
 
 const createTaskInput = {
@@ -410,6 +418,7 @@ export function getMcpServer(callerTerminalSessionId?: string): McpServer {
   );
 
   registerWorkspaceTools(mcp);
+  registerGameTools(mcp, callerTerminalSessionId);
   registerTaskTools(mcp, callerTerminalSessionId);
   registerTaskGroupTools(mcp);
   registerMemoryTools(mcp);
@@ -421,6 +430,7 @@ export function getMcpServer(callerTerminalSessionId?: string): McpServer {
   registerCommentTools(mcp);
   registerDiffReviewTools(mcp, callerTerminalSessionId);
   registerWorktreeTools(mcp);
+  registerModTools(mcp, callerTerminalSessionId);
 
   return mcp;
 }
@@ -889,6 +899,26 @@ function registerWorkspaceTools(mcp: McpServer): void {
       });
 
       return mcpResult({ id: updated.id, slug: updated.slug, earsBdd: updated.earsBdd });
+    },
+  );
+}
+
+function registerGameTools(mcp: McpServer, callerTerminalSessionId?: string): void {
+  mcp.tool(
+    'createGameToken',
+    'Create a game token that can only send game feedback to one project. The token is returned once and cannot be read again.',
+    createGameTokenInput,
+    async ({ projectId, name }) => {
+      const callerMeta = callerTerminalSessionId
+        ? getAppState().terminalSessionMeta.get(callerTerminalSessionId)
+        : undefined;
+      if (callerMeta && isSandboxedSession(callerMeta)) {
+        return mcpError(
+          'This terminal runs in a sandbox and cannot create game tokens. Run the publish command from a terminal on the host.',
+        );
+      }
+      const created = createGameToken(projectId, name);
+      return created ? mcpResult(created) : mcpError('Project not found');
     },
   );
 }

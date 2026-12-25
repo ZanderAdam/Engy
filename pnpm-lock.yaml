@@ -211,6 +211,9 @@ importers:
       drizzle-orm:
         specifier: 0.45.2
         version: 0.45.2(@types/better-sqlite3@7.6.13)(better-sqlite3@12.6.2)
+      esbuild:
+        specifier: ^0.27.3
+        version: 0.27.3
       gray-matter:
         specifier: ^4.0.3
         version: 4.0.3
@@ -335,9 +338,6 @@ importers:
       drizzle-kit:
         specifier: ^0.31.9
         version: 0.31.9
-      esbuild:
-        specifier: ^0.27.3
-        version: 0.27.3
       eslint:
         specifier: ^9
         version: 9.39.3(jiti@2.6.1)

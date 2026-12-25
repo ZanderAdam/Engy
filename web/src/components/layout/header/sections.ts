@@ -36,3 +36,23 @@ export function activeSection(pathname: string, basePath: string): SectionDef | 
   if (pathname === basePath) return sections[0];
   return sections.find((s) => s.segment && pathname.startsWith(`${basePath}/${s.segment}`));
 }
+
+/** `path` belongs to the mod that is open, and other sections read the same
+ * name, so it does not travel. */
+export function projectHref(
+  { pathname, basePath, search }: { pathname: string; basePath: string; search: URLSearchParams },
+  segment: string,
+): string {
+  const params = new URLSearchParams(search);
+  if (segment.startsWith('mods/') || pathname.startsWith(`${basePath}/mods/`)) {
+    params.delete('path');
+  }
+  const base = segment ? `${basePath}/${segment}` : basePath;
+  const query = params.toString();
+  return query ? `${base}?${query}` : base;
+}
+
+export function activeModId(pathname: string, basePath: string): string | undefined {
+  const prefix = `${basePath}/mods/`;
+  return pathname.startsWith(prefix) ? pathname.slice(prefix.length).split('/')[0] : undefined;
+}

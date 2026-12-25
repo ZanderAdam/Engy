@@ -19,7 +19,8 @@ export type ShortcutId =
   | 'goTasks'
   | 'goDocs'
   | 'goCode'
-  | 'goMemory';
+  | 'goMemory'
+  | 'goMods';
 
 export interface Binding {
   /** Cmd on Mac and iOS, Ctrl everywhere else. */
@@ -150,6 +151,7 @@ export const SHORTCUTS: ShortcutDef[] = [
   chord('goDocs', 'Go to docs', 'd'),
   chord('goCode', 'Go to code', 'c'),
   chord('goMemory', 'Go to memory', 'm'),
+  chord('goMods', 'Go to mods', 'o'),
   {
     id: 'newTab',
     label: 'New tab',

@@ -26,6 +26,11 @@ import type {
   DirListRequestMessage,
   FileReadRequestMessage,
   FileReadImageRequestMessage,
+  FileReadRangeRequestMessage,
+  ModServerStartRequestMessage,
+  ModServerState,
+  ModServerStopRequestMessage,
+  ModServerStatusRequestMessage,
   FileWriteRequestMessage,
   ContainerUpRequestMessage,
   ContainerDownRequestMessage,
@@ -78,9 +83,14 @@ import {
   mkdirGuarded,
   readBytesGuarded,
   readFileGuarded,
+  withGuardedDir,
+  readRangeGuarded,
   realpathNearest,
   writeFileGuarded,
 } from './path-guard.js';
+import { ModServerManager } from '../mods/manager.js';
+import { writeModFile } from '../mods/write-guard.js';
+import { confinementRefusal, resolveConfinement } from '../mods/confine.js';
 import { resolveEngyDir } from '../engy-dir.js';
 import {
   DAEMON_HANDSHAKE_TIMEOUT_MS,
@@ -197,6 +207,7 @@ async function validatePaths(paths: string[]): Promise<Array<{ path: string; exi
 
 const MAX_READDIR_DEPTH = 10;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+const MAX_RANGE_BYTES = 4 * 1024 * 1024;
 
 async function getGitRoot(dir: string): Promise<string | null> {
   try {
@@ -322,6 +333,27 @@ const MAX_CREATE_DIR_PATHS = 100;
 
 const ROOTS_SYNC_WAIT_MS = 10_000;
 
+async function listDir(dirPath: string): Promise<{ dirs: string[]; files: DirListEntry[] }> {
+  const entries = await readdir(dirPath, { withFileTypes: true });
+  const dirs = entries.filter((e) => e.isDirectory()).map((e) => e.name);
+  const statted = await Promise.all(
+    entries
+      .filter((e) => e.isFile())
+      .map(async (e): Promise<DirListEntry | null> => {
+        try {
+          const s = await stat(path.join(dirPath, e.name));
+          return { name: e.name, mtime: s.mtimeMs };
+        } catch {
+          return null; // Entry deleted between readdir and stat — skip it
+        }
+      }),
+  );
+  const files = statted.filter((e): e is DirListEntry => e !== null);
+  dirs.sort();
+  files.sort((a, b) => a.name.localeCompare(b.name));
+  return { dirs, files };
+}
+
 export class WsClient {
   private ws: WebSocket | null = null;
   private terminalWs: WebSocket | null = null;
@@ -357,6 +389,10 @@ export class WsClient {
   private readonly onWatchPathsSync?: (message: WatchPathsSyncMessage) => void;
   private readonly terminalManager?: TerminalManager;
   private readonly runner: Runner;
+
+  private readonly modServers = new ModServerManager({
+    onState: (state) => this.send({ type: 'MOD_SERVER_STATE', payload: { state } }),
+  });
 
   constructor(options: WsClientOptions) {
     const transport = checkServerUrlTransport(options.serverUrl);
@@ -447,6 +483,17 @@ export class WsClient {
     assertNoGitSegment(await realpathNearest(target), label);
   }
 
+  /** The check for everything that is read for a mod: a daemon root, and inside its folder. */
+  private async modPathCheck(containerDir: string): Promise<(real: string) => Promise<void>> {
+    await this.assertDaemonRootAllowed(containerDir);
+    const confinement = await resolveConfinement(containerDir, this.engyDir);
+    return async (real) => {
+      await this.assertDaemonRootAllowed(real);
+      const refusal = confinementRefusal(real, confinement);
+      if (refusal) throw new Error(`A mod cannot use ${real}: ${refusal}.`);
+    };
+  }
+
   connect(): void {
     this.intentionallyClosed = false;
     this.createConnection();
@@ -523,6 +570,7 @@ export class WsClient {
 
   close(): void {
     this.intentionallyClosed = true;
+    void this.modServers.stopAll();
     this.stopPing('main');
     this.stopPing('terminal');
     if (this.reconnectTimer) {
@@ -674,7 +722,15 @@ export class WsClient {
       console.log(
         `[ws-terminal] Sending sync with ${sessionIds.length} sessions: [${sessionIds.join(', ')}]`,
       );
-      ws.send(JSON.stringify({ t: 'sync', sessionIds, activity } satisfies TerminalSyncEvent));
+      const agentExited = this.terminalManager!.getExitedAgentSessions();
+      ws.send(
+        JSON.stringify({
+          t: 'sync',
+          sessionIds,
+          activity,
+          agentExited,
+        } satisfies TerminalSyncEvent),
+      );
 
       // Resync: resume any sessions suspended during disconnect
       const suspended = allSessions.filter((s) => s.state === 'suspended');
@@ -793,6 +849,22 @@ export class WsClient {
       case 'FILE_READ_IMAGE_REQUEST':
         this.handleFileReadImageRequest(message as FileReadImageRequestMessage);
         break;
+      case 'FILE_READ_RANGE_REQUEST':
+        this.handleFileReadRangeRequest(message as FileReadRangeRequestMessage);
+        break;
+      case 'MOD_SERVER_START_REQUEST':
+        this.handleModServerStartRequest(message as ModServerStartRequestMessage);
+        break;
+      case 'MOD_SERVER_STOP_REQUEST': {
+        const { requestId, modId } = (message as ModServerStopRequestMessage).payload;
+        this.replyModServer(requestId, () => this.modServers.stop(modId));
+        break;
+      }
+      case 'MOD_SERVER_STATUS_REQUEST': {
+        const { requestId, modId } = (message as ModServerStatusRequestMessage).payload;
+        this.replyModServer(requestId, () => this.modServers.status(modId));
+        break;
+      }
       case 'GLOB_FILES_REQUEST':
         this.handleGlobFilesRequest(message as GlobFilesRequestMessage);
         break;
@@ -921,7 +993,7 @@ export class WsClient {
         });
         break;
       case 'i':
-        this.terminalManager?.write(msg.sessionId, msg.d);
+        this.terminalManager?.write(msg.sessionId, msg.d, msg.agentOnly);
         break;
       case 'resize':
         this.terminalManager?.resize(msg.sessionId, msg.cols, msg.rows);
@@ -1202,7 +1274,7 @@ export class WsClient {
   }
 
   private async handleDirListRequest(message: DirListRequestMessage): Promise<void> {
-    const { requestId, dirPath } = message.payload;
+    const { requestId, dirPath, containerDir } = message.payload;
     if (!(await this.isDaemonPathAllowed(dirPath))) {
       console.warn(`[ws-main] DIR_LIST_REQUEST: rejected path outside allowed roots: ${dirPath}`);
       this.send({
@@ -1212,26 +1284,12 @@ export class WsClient {
       return;
     }
     try {
-      const entries = await readdir(dirPath, { withFileTypes: true });
-      const dirs = entries.filter((e) => e.isDirectory()).map((e) => e.name);
-      const statted = await Promise.all(
-        entries
-          .filter((e) => e.isFile())
-          .map(async (e): Promise<DirListEntry | null> => {
-            try {
-              const s = await stat(path.join(dirPath, e.name));
-              return { name: e.name, mtime: s.mtimeMs };
-            } catch {
-              return null; // Entry deleted between readdir and stat — skip it
-            }
-          }),
-      );
-      const fileEntries = statted.filter((e): e is DirListEntry => e !== null);
-      dirs.sort();
-      fileEntries.sort((a, b) => a.name.localeCompare(b.name));
+      const listing = containerDir
+        ? await withGuardedDir(dirPath, await this.modPathCheck(containerDir), listDir)
+        : await listDir(dirPath);
       this.send({
         type: 'DIR_LIST_RESPONSE',
-        payload: { requestId, dirs, files: fileEntries },
+        payload: { requestId, ...listing },
       });
     } catch (err) {
       this.send({
@@ -1347,9 +1405,16 @@ export class WsClient {
   }
 
   private async handleFileReadRequest(message: FileReadRequestMessage): Promise<void> {
-    const { requestId, repoDir, filePath, ref, coderWorkspace, tailBytes } = message.payload;
+    const { requestId, repoDir, filePath, ref, coderWorkspace, tailBytes, containerDir } =
+      message.payload;
     try {
+      if (containerDir && (ref || coderWorkspace)) {
+        throw new Error('A mod can only read local working files.');
+      }
       await this.assertDaemonRootAllowed(repoDir, coderWorkspace);
+      const check = containerDir
+        ? await this.modPathCheck(containerDir)
+        : (real: string) => this.assertDaemonRootAllowed(real);
       if (!coderWorkspace && (!ref || tailBytes)) {
         await this.assertDaemonRootAllowed(resolveAndValidatePath(repoDir, filePath));
       }
@@ -1369,11 +1434,9 @@ export class WsClient {
           content = stdout;
         }
       } else if (!ref) {
-        content = await readFileGuarded(
-          resolveAndValidatePath(repoDir, filePath),
-          (real) => this.assertDaemonRootAllowed(real),
-          tailBytes,
-        );
+        const fullPath = resolveAndValidatePath(repoDir, filePath);
+        if (containerDir) await check(await realpathNearest(fullPath));
+        content = await readFileGuarded(fullPath, check, tailBytes);
       } else {
         content = await getFileContent(repoDir, filePath, ref);
       }
@@ -1429,6 +1492,58 @@ export class WsClient {
         type: 'FILE_READ_IMAGE_RESPONSE',
         payload: { requestId, error },
       });
+    }
+  }
+
+  private async handleFileReadRangeRequest(message: FileReadRangeRequestMessage): Promise<void> {
+    const { requestId, repoDir, filePath, offset, length } = message.payload;
+    try {
+      if (!Number.isSafeInteger(offset) || offset < 0) {
+        throw new Error(`Invalid offset: ${offset}`);
+      }
+      if (!Number.isSafeInteger(length) || length < 0 || length > MAX_RANGE_BYTES) {
+        throw new Error(`Invalid length: ${length} (max ${MAX_RANGE_BYTES} bytes a call)`);
+      }
+      const check = await this.modPathCheck(repoDir);
+      const fullPath = resolveAndValidatePath(repoDir, filePath);
+      await this.assertDaemonRootAllowed(fullPath);
+      await check(await realpathNearest(fullPath));
+      const { size, mtimeMs, bytes } = await readRangeGuarded(fullPath, check, offset, length);
+      this.send({
+        type: 'FILE_READ_RANGE_RESPONSE',
+        payload: { requestId, size, mtimeMs, base64: bytes.toString('base64') },
+      });
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      console.error(
+        `[ws-main] FILE_READ_RANGE_REQUEST failed repoDir=${repoDir} filePath=${filePath}: ${error}`,
+      );
+      this.send({ type: 'FILE_READ_RANGE_RESPONSE', payload: { requestId, error } });
+    }
+  }
+
+  private handleModServerStartRequest(message: ModServerStartRequestMessage): void {
+    const { requestId, ...request } = message.payload;
+    this.replyModServer(requestId, async () => {
+      const { containerDir, modDir, cwd, write } = request;
+      for (const hostPath of [containerDir, modDir, cwd, ...write]) {
+        await this.assertDaemonRootAllowed(hostPath);
+      }
+      return this.modServers.start(request);
+    });
+  }
+
+  private async replyModServer(
+    requestId: string,
+    run: () => ModServerState | Promise<ModServerState>,
+  ): Promise<void> {
+    try {
+      const state = await run();
+      this.send({ type: 'MOD_SERVER_RESPONSE', payload: { requestId, state } });
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      console.error(`[ws-main] mod server request failed: ${error}`);
+      this.send({ type: 'MOD_SERVER_RESPONSE', payload: { requestId, error } });
     }
   }
 
@@ -1501,11 +1616,18 @@ export class WsClient {
   }
 
   private async handleFileWriteRequest(message: FileWriteRequestMessage): Promise<void> {
-    const { requestId, repoDir, filePath, content, encoding, coderWorkspace } = message.payload;
+    const { requestId, repoDir, filePath, content, encoding, coderWorkspace, modGuard } =
+      message.payload;
     const data = encoding === 'base64' ? Buffer.from(content, 'base64') : content;
     try {
       await this.assertDaemonRootAllowed(repoDir, coderWorkspace);
-      if (coderWorkspace) {
+      if (modGuard) {
+        if (coderWorkspace) throw new Error('A mod cannot write into a Coder workspace.');
+        const fullPath = resolveAndValidatePath(repoDir, filePath);
+        await writeModFile(fullPath, data, repoDir, modGuard, (real) =>
+          this.assertDaemonWriteAllowed(real, 'filePath'),
+        );
+      } else if (coderWorkspace) {
         const posixPath = filePath.startsWith('/') ? filePath : `${repoDir}/${filePath}`;
         const safeFilePath = posixPath.replace(/'/g, "'\\''");
         const remoteCmd = `mkdir -p "$(dirname '${safeFilePath}')" && cat > '${safeFilePath}'`;

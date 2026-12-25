@@ -347,3 +347,20 @@ describe('TerminalInstance activity ownership (FR-TERMINAL-800)', () => {
     expect(terminal).not.toContain('createActivityTracker');
   });
 });
+
+describe('inject target of a dock that is not on screen', () => {
+  it('[FR-MODS-280] should not answer a caller that wants a visible dock', () => {
+    const target = resolveInjectTarget({
+      eventTabId: 'tab',
+      myTabId: 'tab',
+      terminalId: undefined,
+      disableExternalEvents: false,
+      primaryReady: false,
+      activePanelId: 'a',
+      hasHandler: () => true,
+      hidden: true,
+    });
+
+    expect(target).toBeNull();
+  });
+});

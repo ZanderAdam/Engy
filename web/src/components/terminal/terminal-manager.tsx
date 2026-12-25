@@ -24,6 +24,8 @@ import { publishTerminalSessions, clearTerminalSessions, terminalRailKey } from 
 import { orderTabsByPanelIds, reorderIndex } from "./tab-order";
 import { registerPrimaryInjectTarget, isPrimaryReadyFor } from "./terminal-inject-priority";
 import { COMMAND_CENTER_GROUP_KEY } from "./group-key";
+import { resolveTerminalName } from "./terminal-label";
+import { rememberAgentTerminal } from "./last-agent-terminal";
 
 /** Pure decision for the `terminal:inject` race: which session id (if any)
  * this manager should write `context` to.
@@ -39,8 +41,11 @@ export function resolveInjectTarget(params: {
   primaryReady: boolean;
   activePanelId: string | undefined;
   hasHandler: (targetId: string) => boolean;
+  /** The caller wants a dock on screen, and this one is not. */
+  hidden?: boolean;
 }): string | null {
   const { eventTabId, myTabId, terminalId, disableExternalEvents, primaryReady, activePanelId, hasHandler } = params;
+  if (params.hidden) return null;
   // `!= null` deliberately: an absent tabId means "any manager may take
   // this", and a null must not be mistaken for a tab address no one owns.
   if (eventTabId != null && eventTabId !== myTabId) return null;
@@ -48,6 +53,13 @@ export function resolveInjectTarget(params: {
   const targetId = terminalId ?? activePanelId;
   if (!targetId || !hasHandler(targetId)) return null;
   return targetId;
+}
+
+/** A collapsed dock keeps its size-less host mounted, and a hidden tab is display:none. */
+function isOnScreen(el: HTMLElement | null): boolean {
+  return (
+    el !== null && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden'
+  );
 }
 
 interface InjectEvent {
@@ -59,7 +71,12 @@ interface InjectEvent {
   handled?: boolean;
   /** Only report the target: the manager sets `sessionId` and writes nothing. */
   resolveOnly?: boolean;
+  visibleOnly?: boolean;
   sessionId?: string;
+  agent?: boolean;
+  title?: string;
+  /** The terminal is connected, so a write reaches its process. */
+  ready?: boolean;
 }
 
 interface OpenEvent {
@@ -526,7 +543,8 @@ export function TerminalManager({ onCollapse, onReveal, defaultScope, extraDropd
   // defer to it — see terminal-inject-priority.ts.
   useEffect(() => {
     if (disableExternalEvents) return;
-    return registerPrimaryInjectTarget(myTabId, () => {
+    return registerPrimaryInjectTarget(myTabId, (visibleOnly) => {
+      if (visibleOnly && !isOnScreen(dockviewRef.current)) return false;
       const targetId = dockviewApiRef.current?.activePanel?.id;
       return targetId != null && tabWsRefs.current.has(targetId);
     });
@@ -544,14 +562,23 @@ export function TerminalManager({ onCollapse, onReveal, defaultScope, extraDropd
         myTabId,
         terminalId: detail.terminalId,
         disableExternalEvents,
-        primaryReady: disableExternalEvents && !detail.terminalId && isPrimaryReadyFor(detail.tabId),
+        primaryReady:
+          disableExternalEvents &&
+          !detail.terminalId &&
+          isPrimaryReadyFor(detail.tabId, detail.visibleOnly),
+        hidden: detail.visibleOnly && !isOnScreen(dockviewRef.current),
         activePanelId: dockviewApiRef.current?.activePanel?.id,
         hasHandler: (id) => tabWsRefs.current.has(id),
       });
       if (!targetId) return;
 
-      if (detail.resolveOnly) detail.sessionId = targetId;
-      else tabWsRefs.current.get(targetId)!.write(detail.context);
+      if (detail.resolveOnly) {
+        const tab = tabsRef.current.get(targetId);
+        detail.sessionId = targetId;
+        detail.agent = !!tab?.scope.agentType;
+        detail.title = tab && resolveTerminalName(tab);
+        detail.ready = tab?.status === 'active';
+      } else tabWsRefs.current.get(targetId)!.write(detail.context);
       detail.handled = true;
     }
 
@@ -1062,22 +1089,33 @@ export function TerminalManager({ onCollapse, onReveal, defaultScope, extraDropd
     return () => tabsContainer.removeEventListener('wheel', onWheel);
   }, []);
 
+  // Deferred, because dockview marks the focused panel active after the focus event.
+  const rememberFocusedAgent = useCallback(() => {
+    setTimeout(() => {
+      const activeId = dockviewApiRef.current?.activePanel?.id;
+      const tab = activeId != null ? tabsRef.current.get(activeId) : undefined;
+      if (tab?.scope.agentType) rememberAgentTerminal(tab.sessionId, tab.scope);
+    }, 0);
+  }, []);
+
   return (
     <TerminalDockContext.Provider value={contextValue}>
-      <DockviewReact
-        ref={dockviewRef}
-        className="flex-1 min-h-0"
-        theme={ENGY_THEME}
-        components={COMPONENTS}
-        tabComponents={TAB_COMPONENTS}
-        watermarkComponent={TerminalDockWatermark}
-        rightHeaderActionsComponent={TerminalDockActions}
-        onReady={handleDockviewReady}
-        disableFloatingGroups
-        disableTabsOverflowList
-        defaultRenderer="always"
-        scrollbars="native"
-      />
+      <div className="contents" onFocus={rememberFocusedAgent}>
+        <DockviewReact
+          ref={dockviewRef}
+          className="flex-1 min-h-0"
+          theme={ENGY_THEME}
+          components={COMPONENTS}
+          tabComponents={TAB_COMPONENTS}
+          watermarkComponent={TerminalDockWatermark}
+          rightHeaderActionsComponent={TerminalDockActions}
+          onReady={handleDockviewReady}
+          disableFloatingGroups
+          disableTabsOverflowList
+          defaultRenderer="always"
+          scrollbars="native"
+        />
+      </div>
     </TerminalDockContext.Provider>
   );
 }

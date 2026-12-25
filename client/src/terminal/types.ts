@@ -15,4 +15,5 @@ export interface PersistentSession {
   isSgrMouseOn: () => boolean;
   lastActivity: number;
   suspendedAt?: number;
+  agentExited?: boolean;
 }

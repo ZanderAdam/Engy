@@ -18,6 +18,7 @@ import {
   type TaskListSelection,
 } from './milestone-list';
 import { MilestoneForm } from './milestone-form';
+import { GameFeedbackSettings } from './game-feedback-settings';
 import { TaskPageDialogs, TaskSelectionBar, useTaskPageController } from './task-page-controller';
 import { RiAddLine, RiCheckboxMultipleLine } from '@remixicon/react';
 
@@ -139,6 +140,8 @@ export function ProjectOverview({
           selection={taskSelection}
           containerEnabled={containerEnabled}
         />
+
+        <GameFeedbackSettings projectId={project.id} />
 
         <MilestoneForm
           projectId={project.id}

@@ -434,6 +434,7 @@ function createMockTerminalManager(
     suspend: vi.fn(),
     acknowledge: vi.fn(),
     getAllSessions: vi.fn(() => sessions),
+    getExitedAgentSessions: vi.fn(() => sessions.slice(1).map((s) => s.sessionId)),
     getActivityStates: vi.fn(() =>
       sessions.map((s) => ({ sessionId: s.sessionId, state: 'idle' as const })),
     ),
@@ -727,7 +728,7 @@ describe('WsClient terminal relay', () => {
     relayWs.send(JSON.stringify({ t: 'i', sessionId: 'sess-1', d: 'ls\r' }));
 
     await vi.waitFor(() => {
-      expect(mockTm.write).toHaveBeenCalledWith('sess-1', 'ls\r');
+      expect(mockTm.write).toHaveBeenCalledWith('sess-1', 'ls\r', undefined);
     });
   });
 
@@ -826,6 +827,7 @@ describe('WsClient terminal relay', () => {
         { sessionId: 'a1', state: 'idle' },
         { sessionId: 'b2', state: 'idle' },
       ],
+      agentExited: ['b2'],
     });
   });
 
@@ -4269,6 +4271,242 @@ describe('WsClient daemon path hardening', () => {
     client?.close();
     await new Promise<void>((resolve) => server.close(() => resolve()));
     rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  describe('MOD_SERVER', () => {
+    const request = () => ({
+      modId: 'm1',
+      modDir: repo,
+      containerDir: repo,
+      command: ['node', '-e', ''],
+      cwd: repo,
+      basePath: '/m/m1',
+      write: [] as string[],
+      read: [] as string[],
+    });
+
+    it.each([
+      ['cwd', () => outside],
+      ['modDir', () => outside],
+      ['containerDir', () => outside],
+      ['write', () => [outside]],
+    ])('[FR-MODS-430] refuses a start with a %s outside the roots', async (key, value) => {
+      const payload = await call('MOD_SERVER_START_REQUEST', { ...request(), [key]: value() });
+      expect(payload.error).toMatch(/outside allowed workspace roots/);
+      expect(payload.state).toBeUndefined();
+    });
+
+    it('answers a status request with the state of the server', async () => {
+      const payload = await call('MOD_SERVER_STATUS_REQUEST', { modId: 'm1' });
+      expect(payload.state).toMatchObject({ modId: 'm1', status: 'stopped' });
+    });
+
+    it('answers a stop request for a server that does not run', async () => {
+      const payload = await call('MOD_SERVER_STOP_REQUEST', { modId: 'm1' });
+      expect(payload.state).toMatchObject({ modId: 'm1', status: 'stopped' });
+    });
+  });
+
+  describe('FILE_READ_RANGE', () => {
+    function range(filePath: string, offset = 0, length = 100, repoDir = repo) {
+      return call('FILE_READ_RANGE_REQUEST', { repoDir, filePath, offset, length });
+    }
+
+    beforeEach(() => {
+      nodeFs.writeFileSync(nodePath.join(repo, 'data.bin'), Buffer.from('0123456789'));
+    });
+
+    it('returns the requested bytes with the file size and mtime', async () => {
+      const payload = await range('data.bin', 2, 3);
+      expect(Buffer.from(payload.base64 as string, 'base64').toString()).toBe('234');
+      expect(payload.size).toBe(10);
+      expect(payload.mtimeMs).toBe(nodeFs.statSync(nodePath.join(repo, 'data.bin')).mtimeMs);
+    });
+
+    it('returns no bytes past the end of the file', async () => {
+      const payload = await range('data.bin', 20, 5);
+      expect(payload.base64).toBe('');
+      expect(payload.size).toBe(10);
+    });
+
+    it('[FR-MODS-340] refuses more than 4 MiB in one call', async () => {
+      const payload = await range('data.bin', 0, 4 * 1024 * 1024 + 1);
+      expect(payload.error).toMatch(/Invalid length/);
+    });
+
+    it('refuses a negative offset', async () => {
+      expect((await range('data.bin', -1)).error).toMatch(/Invalid offset/);
+    });
+
+    it('refuses a directory', async () => {
+      nodeFs.mkdirSync(nodePath.join(repo, 'sub'));
+      expect((await range('sub')).error).toMatch(/Not a file/);
+    });
+
+    it('refuses a root outside the allowed roots', async () => {
+      const payload = await range('secret.txt', 0, 100, outside);
+      expect(payload.error).toMatch(/outside allowed workspace roots/);
+    });
+
+    it('refuses a path that climbs out of the root', async () => {
+      expect((await range('../outside/secret.txt')).error).toMatch(/Path traversal/);
+    });
+
+    it('refuses a path through a symlink out of the root', async () => {
+      nodeFs.symlinkSync(outside, nodePath.join(repo, 'link'));
+      const payload = await range('link/secret.txt');
+      expect(payload.error).toMatch(/outside allowed workspace roots/);
+      expect(payload.base64).toBeUndefined();
+    });
+  });
+
+  describe('mod reads', () => {
+    let engyInRepo: string;
+    let previous: string | undefined;
+
+    beforeEach(async () => {
+      nodeFs.mkdirSync(nodePath.join(repo, 'mod/data'), { recursive: true });
+      nodeFs.writeFileSync(nodePath.join(repo, 'secret.env'), 'top');
+      engyInRepo = nodePath.join(repo, 'dev-engy');
+      nodeFs.mkdirSync(engyInRepo);
+      nodeFs.writeFileSync(nodePath.join(engyInRepo, 'auth-token'), 'token');
+      previous = process.env.ENGY_DIR;
+      process.env.ENGY_DIR = engyInRepo;
+      client.close();
+      const connection = new Promise<WsWebSocket>((resolve) => server.once('connection', resolve));
+      client = new WsClient({ serverUrl: `http://127.0.0.1:${port}`, onWatchPathsSync: vi.fn() });
+      client.connect();
+      ws = await connection;
+      await nextMessage();
+      ws.send(
+        JSON.stringify({
+          type: 'WORKSPACE_ROOTS_SYNC',
+          payload: { workspaces: [{ slug: 'test', repos: [repo] }] },
+        }),
+      );
+      await new Promise<void>((resolve) => setTimeout(resolve, 10));
+      nodeFs.symlinkSync(
+        nodePath.join(engyInRepo, 'auth-token'),
+        nodePath.join(repo, 'mod/data/token'),
+      );
+      nodeFs.symlinkSync(engyInRepo, nodePath.join(repo, 'mod/data/engy'));
+    });
+
+    afterEach(() => {
+      if (previous === undefined) delete process.env.ENGY_DIR;
+      else process.env.ENGY_DIR = previous;
+    });
+
+    it.each(['mod/data/token', 'mod/data/engy/auth-token'])(
+      '[FR-MODS-330] refuses a range read of the Engy token through %s',
+      async (filePath) => {
+        const payload = await call('FILE_READ_RANGE_REQUEST', {
+          repoDir: repo,
+          filePath,
+          offset: 0,
+          length: 100,
+        });
+        expect(payload.error).toMatch(/Engy data folder/);
+        expect(payload.base64).toBeUndefined();
+      },
+    );
+
+    it('[FR-MODS-330] refuses a range read through a symlink that leaves the folder of the mod', async () => {
+      nodeFs.symlinkSync(nodePath.join(repo, 'secret.env'), nodePath.join(repo, 'mod/data/env'));
+      const payload = await call('FILE_READ_RANGE_REQUEST', {
+        repoDir: nodePath.join(repo, 'mod'),
+        filePath: 'data/env',
+        offset: 0,
+        length: 100,
+      });
+      expect(payload.error).toMatch(/it is outside/);
+    });
+
+    it('[FR-MODS-330] refuses a range read inside .git', async () => {
+      nodeFs.mkdirSync(nodePath.join(repo, '.git'));
+      nodeFs.writeFileSync(nodePath.join(repo, '.git/config'), 'x');
+      const payload = await call('FILE_READ_RANGE_REQUEST', {
+        repoDir: repo,
+        filePath: '.git/config',
+        offset: 0,
+        length: 100,
+      });
+      expect(payload.error).toMatch(/\.git/);
+    });
+
+    it('[FR-MODS-330] refuses a mod.json read that is a symlink to the token', async () => {
+      const payload = await call('FILE_READ_REQUEST', {
+        repoDir: repo,
+        filePath: 'mod/data/token',
+        containerDir: repo,
+      });
+      expect(payload.error).toMatch(/Engy data folder/);
+      expect(payload.content).toBeUndefined();
+    });
+
+    it('[FR-MODS-330] refuses a mod list of the Engy folder', async () => {
+      const payload = await call('DIR_LIST_REQUEST', {
+        dirPath: nodePath.join(repo, 'mod/data/engy'),
+        containerDir: repo,
+      });
+      expect(payload.error).toMatch(/Engy data folder/);
+      expect(payload.files).toBeUndefined();
+    });
+
+    it('lists and reads inside the folder of the mod', async () => {
+      const listed = await call('DIR_LIST_REQUEST', {
+        dirPath: nodePath.join(repo, 'mod'),
+        containerDir: repo,
+      });
+      expect(listed.dirs).toEqual(['data']);
+    });
+
+    it('refuses the read of a token symlink that a sandboxed server made', async () => {
+      const modDir = nodePath.join(repo, 'mod');
+      const token = nodePath.join(engyInRepo, 'auth-token');
+      const link = nodePath.join(modDir, 'data/made');
+      const script = `const fs = require('node:fs');
+        fs.symlinkSync(${JSON.stringify(token)}, 'data/made');
+        try { fs.mkdirSync('../.engy'); } catch (err) { fs.writeFileSync('data/blocked', err.code); }
+        require('node:http').createServer().listen(Number(process.env.PORT), '127.0.0.1');`;
+      const started = await call('MOD_SERVER_START_REQUEST', {
+        modId: 'attack',
+        modDir,
+        containerDir: repo,
+        command: [process.execPath, '-e', script],
+        cwd: modDir,
+        basePath: '/m/attack',
+        write: [nodePath.join(modDir, 'data')],
+        read: [],
+      });
+      expect(started.error).toBeUndefined();
+      await vi.waitFor(() => expect(nodeFs.lstatSync(link).isSymbolicLink()).toBe(true), {
+        timeout: 20_000,
+      });
+
+      const payload = await call('FILE_READ_RANGE_REQUEST', {
+        repoDir: repo,
+        filePath: 'mod/data/made',
+        offset: 0,
+        length: 100,
+      });
+      await call('MOD_SERVER_STOP_REQUEST', { modId: 'attack' });
+
+      expect(payload.error).toMatch(/Engy data folder/);
+      expect(payload.base64).toBeUndefined();
+      expect(nodeFs.readFileSync(nodePath.join(modDir, 'data/blocked'), 'utf-8')).toBe('EROFS');
+    }, 30_000);
+
+    it('refuses a mod write of the Engy token', async () => {
+      const payload = await call('FILE_WRITE_REQUEST', {
+        repoDir: repo,
+        filePath: 'mod/data/token',
+        content: 'mine',
+        modGuard: { modDir: nodePath.join(repo, 'mod') },
+      });
+      expect(payload.error).toMatch(/Engy data folder/);
+      expect(nodeFs.readFileSync(nodePath.join(engyInRepo, 'auth-token'), 'utf-8')).toBe('token');
+    });
   });
 
   describe('symlinks', () => {

@@ -17,10 +17,15 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { ModIcon } from '@/components/mods/mod-icon';
+import { ModMenuItems } from '@/components/mods/mod-menu-items';
+import { useProjectMods } from '@/components/mods/use-project-mods';
 import { cn } from '@/lib/utils';
-import { sections, activeSection } from './header/sections';
+import { sections, activeSection, activeModId, projectHref } from './header/sections';
 import { SectionBadge } from './header/section-badge';
 import { WorktreeDropdown } from '@/components/projects/worktree-dropdown';
 import { MobileIdentityBar } from './mobile-identity-bar';
@@ -57,13 +62,14 @@ export function MobileHeader({ workspace, project, onOpenManageWorktrees }: Mobi
   const basePath = `/w/${workspace.slug}/projects/${project.slug}`;
 
   const current = activeSection(pathname, basePath) ?? sections[0];
+  const { mods, errors } = useProjectMods(workspace.id, project.id);
+  const modId = activeModId(pathname, basePath);
+  const currentMod = mods.find((m) => m.id === modId);
   const enabledSections = sections.filter((s) => !s.disabled);
   const sectionPosition = `${enabledSections.findIndex((s) => s.segment === current.segment) + 1}/${enabledSections.length}`;
 
-  const searchString = searchParams.toString();
   function sectionHref(segment: string): string {
-    const base = segment ? `${basePath}/${segment}` : basePath;
-    return searchString ? `${base}?${searchString}` : base;
+    return projectHref({ pathname, basePath, search: searchParams }, segment);
   }
 
   const filesAvailable =
@@ -92,11 +98,17 @@ export function MobileHeader({ workspace, project, onOpenManageWorktrees }: Mobi
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" className="h-full flex-1 justify-between rounded-none px-3">
               <span className="flex items-center gap-1.5">
-                <current.icon className="size-3.5" />
-                <span className="text-sm font-medium">{current.label}</span>
+                {modId ? (
+                  <ModIcon icon={currentMod?.icon} className="size-3.5" />
+                ) : (
+                  <current.icon className="size-3.5" />
+                )}
+                <span className="text-sm font-medium">
+                  {modId ? (currentMod?.label ?? 'Mod') : current.label}
+                </span>
                 <RiArrowDownSLine className="size-3.5" />
               </span>
-              <span className="text-xs text-muted-foreground">{sectionPosition}</span>
+              {!modId && <span className="text-xs text-muted-foreground">{sectionPosition}</span>}
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent
@@ -105,7 +117,7 @@ export function MobileHeader({ workspace, project, onOpenManageWorktrees }: Mobi
           >
             {sections.map((s) => {
               const Icon = s.icon;
-              const isActive = s.segment === current.segment;
+              const isActive = !modId && s.segment === current.segment;
               return (
                 <DropdownMenuItem
                   key={s.segment || 'overview'}
@@ -127,6 +139,13 @@ export function MobileHeader({ workspace, project, onOpenManageWorktrees }: Mobi
                 </DropdownMenuItem>
               );
             })}
+            {(mods.length > 0 || errors.length > 0) && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel>Mods</DropdownMenuLabel>
+                <ModMenuItems basePath={basePath} mods={mods} errors={errors} />
+              </>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
 

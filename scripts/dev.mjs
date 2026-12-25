@@ -18,6 +18,10 @@ const env = resolveDevEnv(process.env, devEnvFile);
 // then hand the same port to both web (PORT) and client (ENGY_SERVER_URL).
 const port = await getPort(env.PORT ? { port: parseInt(env.PORT, 10) } : undefined);
 
+const modsPort = await getPort(
+  env.ENGY_MODS_PORT ? { port: parseInt(env.ENGY_MODS_PORT, 10) } : { exclude: [port] },
+);
+
 const host = daemonHostModule.daemonHost(env.ENGY_BIND_HOST);
 
 console.log(`[dev] web + client running on http://${host}:${port}`);
@@ -38,6 +42,7 @@ const child = spawn('turbo run dev', {
     ...env,
     ENGY_DIR: engyDir,
     PORT: String(port),
+    ENGY_MODS_PORT: String(modsPort),
     ENGY_SERVER_URL: `http://${host}:${port}`,
   },
 });

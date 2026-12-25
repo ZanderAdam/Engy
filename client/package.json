@@ -6,7 +6,7 @@
   "main": "./src/index.ts",
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "build": "tsc",
+    "build": "tsc && cp src/mods/sandbox-bridge.mjs dist/mods/",
     "start": "node dist/index.js",
     "test": "vitest run",
     "test:changed": "vitest run --changed --passWithNoTests",

@@ -4,6 +4,7 @@ import { WebSocket } from 'ws';
 import { createAppState, type AppState } from '../trpc/context';
 import { setupTestDb, type TestContext } from '../trpc/test-helpers';
 import {
+  gameFeedback,
   projects,
   tasks,
   terminalSessions as terminalSessionsTable,
@@ -2335,6 +2336,123 @@ describe('Terminal WebSocket Server', () => {
       const respawn = JSON.parse(await respawnPromise);
       expect(respawn.workingDir).toBe('/tmp/proj');
       expect(state.terminalSessionMeta.get('sess-respawn-cwd')?.agentCwd).toBeUndefined();
+    });
+  });
+
+  describe('game feedback', () => {
+    it('[FR-FEEDBACK-140] should stamp a terminal as used when the browser focuses or types in it', async () => {
+      await connectDaemonRelay(port);
+      const browser = await connectBrowser(port, { sessionId: 'sess-used', workingDir: '/tmp' });
+      await vi.waitFor(() => expect(state.terminalSessionMeta.has('sess-used')).toBe(true));
+      const meta = state.terminalSessionMeta.get('sess-used')!;
+
+      browser.send(JSON.stringify({ t: 'ack', sessionId: 'sess-used' }));
+      await vi.waitFor(() => expect(meta.lastUsedAt).toBeDefined());
+      const [row] = ctx.db.select().from(terminalSessionsTable).all();
+      expect(row.meta.lastUsedAt).toBe(meta.lastUsedAt);
+
+      meta.lastUsedAt = 1;
+      browser.send(JSON.stringify({ t: 'i', sessionId: 'sess-used', d: 'a' }));
+      await vi.waitFor(() => expect(meta.lastUsedAt).toBeGreaterThan(1));
+    });
+
+    it('should move queued feedback of a lost terminal at the daemon sync', async () => {
+      const workspace = ctx.db
+        .insert(workspaces)
+        .values({ name: 'W', slug: 'w' })
+        .returning()
+        .get();
+      const project = ctx.db
+        .insert(projects)
+        .values({ workspaceId: workspace.id, name: 'P', slug: 'p' })
+        .returning()
+        .get();
+      ctx.db
+        .insert(gameFeedback)
+        .values({
+          projectId: project.id,
+          reportId: 'r',
+          text: 'stuck',
+          gameInfo: '-',
+          folderPath: '/tmp/f',
+          sessionId: 'sess-gone',
+        })
+        .run();
+
+      await connectDaemonRelay(port);
+
+      await vi.waitFor(() => expect(ctx.db.select().from(gameFeedback).get()!.state).toBe('task'));
+    });
+
+    function syncFrame(sessionIds: string[], agentExited?: string[]) {
+      return JSON.stringify({ t: 'sync', sessionIds, agentExited });
+    }
+
+    async function spawnAgent(daemonWs: WebSocket, sessionId: string) {
+      await connectBrowser(port, { sessionId, workingDir: '/tmp', agentType: 'claude' });
+      await vi.waitFor(() => expect(state.terminalSessionMeta.has(sessionId)).toBe(true));
+      return state.terminalSessionMeta.get(sessionId)!;
+    }
+
+    function queueFeedbackFor(sessionId: string) {
+      const workspace = ctx.db
+        .insert(workspaces)
+        .values({ name: 'W', slug: 'w' })
+        .returning()
+        .get();
+      const project = ctx.db
+        .insert(projects)
+        .values({ workspaceId: workspace.id, name: 'P', slug: 'p' })
+        .returning()
+        .get();
+      ctx.db
+        .insert(gameFeedback)
+        .values({
+          projectId: project.id,
+          reportId: 'r',
+          text: 'stuck',
+          gameInfo: '-',
+          folderPath: '/tmp/f',
+          sessionId,
+        })
+        .run();
+    }
+
+    it('[FR-TERMINAL-2420][FR-FEEDBACK-200] should mark an ended agent and move its queued feedback on', async () => {
+      const daemonWs = await connectDaemonRelay(port, false);
+      daemonWs.send(syncFrame([], []));
+      const meta = await spawnAgent(daemonWs, 'sess-end');
+      queueFeedbackFor('sess-end');
+
+      daemonWs.send(JSON.stringify({ t: 'agentExit', sessionId: 'sess-end' }));
+
+      await vi.waitFor(() => expect(ctx.db.select().from(gameFeedback).get()!.state).toBe('task'));
+      expect(meta.agentExited).toBe(true);
+      const [row] = ctx.db.select().from(terminalSessionsTable).all();
+      expect(row.meta.agentExited).toBe(true);
+    });
+
+    it('[FR-TERMINAL-2430] should take the ended agents from the daemon sync', async () => {
+      const daemonWs = await connectDaemonRelay(port, false);
+      daemonWs.send(syncFrame([], []));
+      const meta = await spawnAgent(daemonWs, 'sess-sync');
+
+      daemonWs.send(syncFrame(['sess-sync'], ['sess-sync']));
+      await vi.waitFor(() => expect(meta.agentExited).toBe(true));
+
+      daemonWs.send(syncFrame(['sess-sync'], []));
+      await vi.waitFor(() => expect(meta.agentExited).toBeUndefined());
+    });
+
+    it('[FR-TERMINAL-2430] should clear the ended mark when the session is respawned', async () => {
+      const daemonWs = await connectDaemonRelay(port, false);
+      daemonWs.send(syncFrame([], []));
+      const meta = await spawnAgent(daemonWs, 'sess-respawn');
+      meta.agentExited = true;
+
+      daemonWs.send(syncFrame([], []));
+
+      await vi.waitFor(() => expect(meta.agentExited).toBeUndefined());
     });
   });
 });

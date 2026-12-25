@@ -56,6 +56,7 @@ import {
 const OUTPUT_TAIL_MAX_CHARS = 65_536;
 const DISPATCH_RETENTION_MS = 60 * 60_000;
 const HUMAN_TYPING_HOLD_MS = 5_000;
+const LAST_USED_PERSIST_MS = 5_000;
 const WRITTEN_HOLD_MS = 60_000;
 const PASTE_HOLD_MS = 2_000;
 const LATE_REPLY_WINDOW_MS = 10 * 60_000;
@@ -98,10 +99,19 @@ export function replyContract(correlationId: string, hasSessionEndpoint: boolean
   );
 }
 
-export function injectTerminalInput(state: AppState, sessionId: string, data: string): boolean {
+export function stripControlChars(text: string): string {
+  return text.replace(CONTROL_CHARS_RE, '');
+}
+
+export function injectTerminalInput(
+  state: AppState,
+  sessionId: string,
+  data: string,
+  agentOnly?: boolean,
+): boolean {
   const daemon = state.terminalDaemon;
   if (!daemon || daemon.readyState !== daemon.OPEN) return false;
-  daemon.send(JSON.stringify({ t: 'i', sessionId, d: data }));
+  daemon.send(JSON.stringify({ t: 'i', sessionId, d: data, agentOnly }));
   return true;
 }
 
@@ -120,6 +130,7 @@ export function dropSessionDispatchState(state: AppState, sessionId: string): vo
   clearTimeout(state.deliveryRetries.get(sessionId)?.timer);
   state.deliveryRetries.delete(sessionId);
   deleteNoticesFor(sessionId);
+  state.onTerminalLost?.(state, sessionId);
 }
 
 interface WorkerInfo {
@@ -129,12 +140,14 @@ interface WorkerInfo {
   scopeLabel: string;
   workingDir: string;
   activityState: string;
+  agentExited: boolean;
   connected: boolean;
   orchestrator: boolean;
   workspaceSlug?: string;
   projectSlug?: string;
   worktreeBranch?: string;
   taskId?: number;
+  groupKey?: string;
 }
 
 export function listWorkers(state: AppState): WorkerInfo[] {
@@ -149,12 +162,14 @@ export function listWorkers(state: AppState): WorkerInfo[] {
       scopeLabel: meta.scopeLabel,
       workingDir: meta.workingDir,
       activityState: meta.activityState ?? 'idle',
+      agentExited: meta.agentExited === true,
       connected: connection !== undefined,
       orchestrator: meta.orchestrator === true,
       workspaceSlug: meta.workspaceSlug,
       projectSlug: meta.projectSlug,
       worktreeBranch: meta.worktreeBranch,
       taskId: meta.taskId,
+      groupKey: meta.groupKey,
     });
   }
   return workers;
@@ -229,8 +244,9 @@ function writtenHoldRemainingMs(sessionId: string): number {
   return remaining;
 }
 
-export function scheduleHoldRetry(state: AppState, sessionId: string): void {
+export function scheduleHoldRetry(state: AppState, sessionId: string, minDelayMs = 0): void {
   const delayMs = Math.max(
+    minDelayMs,
     metaHoldRemainingMs(state, sessionId),
     writtenHoldRemainingMs(sessionId),
   );
@@ -263,6 +279,17 @@ function isDeliverable(state: AppState, workerSessionId: string): boolean {
 const TERMINAL_REPORT_RE =
   /^(?:\x1b\[(?:[IO]|<[\d;]*[Mm]|[?>]?[\d;]*[Rc])|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\))+$/;
 
+const lastUsedPersistedAt = new WeakMap<TerminalSessionMeta, number>();
+
+export function markTerminalUsed(state: AppState, sessionId: string): void {
+  const meta = state.terminalSessionMeta.get(sessionId);
+  if (!meta) return;
+  meta.lastUsedAt = Date.now();
+  if (meta.lastUsedAt - (lastUsedPersistedAt.get(meta) ?? 0) < LAST_USED_PERSIST_MS) return;
+  lastUsedPersistedAt.set(meta, meta.lastUsedAt);
+  persistTerminalSession(sessionId, meta);
+}
+
 /**
  * Stamps the session when a browser input frame carries real keystrokes.
  * xterm's automatic focus and cursor-position replies do not count as typing.
@@ -274,6 +301,7 @@ export function recordHumanInput(state: AppState, sessionId: string, frame: stri
     const { d } = JSON.parse(frame) as { d?: unknown };
     if (typeof d !== 'string' || d === '' || TERMINAL_REPORT_RE.test(d)) return;
     meta.lastHumanInputAt = Date.now();
+    markTerminalUsed(state, sessionId);
   } catch {
     return;
   }
@@ -335,23 +363,28 @@ export function canInjectNow(state: AppState, sessionId: string): boolean {
   );
 }
 
-export function injectPromptToTerminal(state: AppState, sessionId: string, text: string): boolean {
+export function injectPromptToTerminal(
+  state: AppState,
+  sessionId: string,
+  text: string,
+  { agentOnly }: { agentOnly?: boolean } = {},
+): boolean {
   const meta = state.terminalSessionMeta.get(sessionId);
   const agentTypeId: AgentTypeId | undefined =
     meta?.agentType && isAgentTypeId(meta.agentType) ? meta.agentType : undefined;
   const paste = getAgentType(agentTypeId).paste;
 
-  const clean = text.replace(CONTROL_CHARS_RE, '');
+  const clean = stripControlChars(text);
   const guarded = SAFE_FIRST_CHAR_RE.test(clean) ? clean : `${PASTE_GUARD_PREFIX}${clean}`;
   const pasted = `${BRACKETED_PASTE_START}${guarded}${BRACKETED_PASTE_END}`;
-  if (!injectTerminalInput(state, sessionId, pasted)) return false;
+  if (!injectTerminalInput(state, sessionId, pasted, agentOnly)) return false;
   if (meta) meta.lastPasteAt = Date.now();
 
   // TUIs swallow an Enter sent in the same instant as the paste — submit after
   // a short per-CLI delay (see AgentPasteBehavior).
   const timer = setTimeout(() => {
     for (let i = 0; i < paste.enterCount; i++) {
-      injectTerminalInput(state, sessionId, '\r');
+      injectTerminalInput(state, sessionId, '\r', agentOnly);
     }
   }, paste.submitDelayMs);
   timer.unref?.();
@@ -853,7 +886,11 @@ export function destroyTerminalSession(
  * conversation, which is not something to do behind their back for every
  * terminal they ever left open.
  */
-export function markSessionDormant(sessionId: string, meta: TerminalSessionMeta): void {
+export function markSessionDormant(
+  state: AppState,
+  sessionId: string,
+  meta: TerminalSessionMeta,
+): void {
   meta.dormant = true;
   // The PTY is gone; a leftover waiting/done badge would keep asking for
   // attention no restore will ever satisfy.
@@ -861,6 +898,7 @@ export function markSessionDormant(sessionId: string, meta: TerminalSessionMeta)
   meta.activityState = 'idle';
   persistTerminalSession(sessionId, meta);
   if (meta.projectSlug) broadcastSessionActivity(sessionId, meta);
+  state.onTerminalLost?.(state, sessionId);
 }
 
 /**
@@ -882,7 +920,7 @@ export function parkTerminalSession(
   meta.activeSubagents = undefined;
   meta.needsAttention = false;
   meta.attentionMessage = undefined;
-  markSessionDormant(sessionId, meta);
+  markSessionDormant(state, sessionId, meta);
   daemon.send(JSON.stringify({ t: 'kill', sessionId } satisfies TerminalKillCmd));
   state.daemonTerminalSessions.ids.delete(sessionId);
 

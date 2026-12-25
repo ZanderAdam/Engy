@@ -2,7 +2,7 @@ import { initTRPC } from '@trpc/server';
 import superjson from 'superjson';
 import type { AppState } from './context';
 
-const t = initTRPC.context<{ state: AppState }>().create({
+const t = initTRPC.context<{ state: AppState; headers?: Headers }>().create({
   transformer: superjson,
 });
 

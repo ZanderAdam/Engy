@@ -14,7 +14,7 @@ const handler = (req: Request) => {
     endpoint: '/api/trpc',
     req,
     router: appRouter,
-    createContext: () => ({ state: getAppState() }),
+    createContext: () => ({ state: getAppState(), headers: req.headers }),
     onError: ({ path, error }) => {
       console.error(`[tRPC] ${path}: ${error.message}`, {
         code: error.code,

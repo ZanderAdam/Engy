@@ -425,3 +425,64 @@ export function isFetchRequestAuthorized(req: Request): boolean {
     isTokenValid(token)
   );
 }
+
+const DEFAULT_PORT = 3000;
+
+export function getModsPort(): number {
+  const raw = process.env.ENGY_MODS_PORT?.trim();
+  if (!raw) return Number(process.env.PORT || DEFAULT_PORT) + 1;
+  const port = Number(raw);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) {
+    throw new Error(`Invalid ENGY_MODS_PORT='${raw}'. Use a port number.`);
+  }
+  return port;
+}
+
+/** The public address of the mod host, for access through a proxy such as `tailscale serve`. */
+export function getModsUrl(): URL | null {
+  const raw = process.env.ENGY_MODS_URL?.trim();
+  if (!raw) return null;
+  const url = URL.canParse(raw) ? new URL(raw) : null;
+  if (url?.protocol !== 'http:' && url?.protocol !== 'https:') {
+    throw new Error(
+      `Invalid ENGY_MODS_URL='${raw}'. Use an origin such as https://<name>.ts.net:8443.`,
+    );
+  }
+  return url;
+}
+
+/**
+ * The origin a browser uses for the mod host, given how it reached Engy. A local
+ * address gets the mods port on the same name. Any other address is a proxy or a
+ * DNS name, which only ENGY_MODS_URL can describe. Null means mods have no
+ * address for this request.
+ */
+export function resolveModsOrigin(
+  requestHost: string | null | undefined,
+  protocol: string,
+): string | null {
+  // The result goes into a CSP header, so only plain host names pass.
+  const hostname = requestHost?.match(/^(\[[0-9a-f:.]+\]|[a-z0-9._-]+)(:\d+)?$/i)?.[1];
+  const scheme = protocol.replace(/:$/, '');
+  if (hostname) {
+    const { bindHost } = getNetworkConfig();
+    const isDirect =
+      isLoopbackHostname(hostname) ||
+      hostname === bindHost ||
+      (isWildcardBind(bindHost) && scheme === 'http');
+    if (isDirect) return `${scheme}://${hostname}:${getModsPort()}`;
+  }
+  return getModsUrl()?.origin ?? null;
+}
+
+/** `isHostAllowed` plus the addresses that only the mod host answers on. */
+export function isModsHostAllowed(hostHeader: string | undefined): boolean {
+  if (isHostAllowed(hostHeader)) return true;
+  if (!hostHeader) return false;
+  const modsUrl = getModsUrl();
+  if (modsUrl && modsUrl.host === stripDefaultPort(hostHeader, modsUrl.protocol)) return true;
+  const modsPort = String(getModsPort());
+  return getNetworkConfig().allowedOrigins.some(
+    (origin) => URL.canParse(origin) && `${new URL(origin).hostname}:${modsPort}` === hostHeader,
+  );
+}

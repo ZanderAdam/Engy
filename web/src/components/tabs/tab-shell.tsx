@@ -47,6 +47,7 @@ import {
   type Tab,
   type TabsState,
 } from './tab-state';
+import { useModTitles } from '@/components/mods/mod-titles';
 import { ProjectActivityBadge } from '@/components/projects/project-activity-badge';
 import { NewTaskDialogHost } from '@/components/projects/new-task-dialog-host';
 
@@ -118,6 +119,7 @@ function TabShellClient({ initialUrlPath }: TabShellClientProps) {
   // When set, the next history write replaces instead of pushing — closing a
   // tab swaps the URL without leaving a back-stack entry to the closed tab.
   const replaceNextRef = useRef(false);
+  const modTitles = useModTitles();
 
   useEffect(() => {
     if (!activeTab) return;
@@ -144,7 +146,7 @@ function TabShellClient({ initialUrlPath }: TabShellClientProps) {
     } else {
       window.history.pushState(historyState, '', target);
     }
-  }, [activeTab]);
+  }, [activeTab, modTitles]);
 
   useEffect(() => {
     function onPop(e: PopStateEvent) {
@@ -444,6 +446,7 @@ function TabStrip({
     return counts;
   }, [closableTabs]);
   const titleOrdinals = new Map<string, number>();
+  useModTitles();
 
   return (
     <div

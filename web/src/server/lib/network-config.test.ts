@@ -18,6 +18,10 @@ import {
   agentTokenFor,
   rotateAuthToken,
   isSessionRequestAuthorized,
+  getModsPort,
+  getModsUrl,
+  resolveModsOrigin,
+  isModsHostAllowed,
 } from './network-config';
 import { resetDb } from '../db/client';
 
@@ -28,6 +32,9 @@ const ENV_KEYS = [
   'ENGY_ALLOWED_ORIGINS',
   'ENGY_DIR',
   'ENGY_DAEMON_REMOTE',
+  'ENGY_MODS_PORT',
+  'ENGY_MODS_URL',
+  'PORT',
 ] as const;
 
 function fakeReq(opts: {
@@ -583,6 +590,55 @@ describe('network-config', () => {
         headers: { origin: 'http://localhost:3000' },
       });
       expect(isFetchRequestAuthorized(req)).toBe(false);
+    });
+  });
+
+  describe('mod host address', () => {
+    const PUBLIC = 'https://pc.tail.ts.net:8443';
+
+    it('[FR-MODS-150] should default the port to PORT + 1', () => {
+      expect(getModsPort()).toBe(3001);
+      process.env.PORT = '4000';
+      expect(getModsPort()).toBe(4001);
+      process.env.ENGY_MODS_PORT = '5005';
+      expect(getModsPort()).toBe(5005);
+    });
+
+    it('[FR-MODS-150] should refuse a bad port or URL', () => {
+      process.env.ENGY_MODS_PORT = 'abc';
+      expect(() => getModsPort()).toThrow('ENGY_MODS_PORT');
+      process.env.ENGY_MODS_URL = 'pc.tail.ts.net';
+      expect(() => getModsUrl()).toThrow('ENGY_MODS_URL');
+    });
+
+    it('[FR-MODS-150] should use the request host name with the mods port for a local address', () => {
+      expect(resolveModsOrigin('localhost:3000', 'http:')).toBe('http://localhost:3001');
+      expect(resolveModsOrigin('127.0.0.1:3000', 'http')).toBe('http://127.0.0.1:3001');
+      expect(resolveModsOrigin('[::1]:3000', 'http:')).toBe('http://[::1]:3001');
+    });
+
+    it('[FR-MODS-150] should use ENGY_MODS_URL for any other address, and nothing without it', () => {
+      expect(resolveModsOrigin('pc.tail.ts.net', 'https:')).toBeNull();
+      process.env.ENGY_MODS_URL = PUBLIC;
+      expect(resolveModsOrigin('pc.tail.ts.net', 'https:')).toBe(PUBLIC);
+    });
+
+    it('[FR-MODS-140] should not put a crafted host into the policy', () => {
+      process.env.ENGY_BIND_HOST = '0.0.0.0';
+      process.env.ENGY_ALLOWED_ORIGINS = 'http://192.168.1.5:3000';
+      resetNetworkConfig();
+
+      expect(resolveModsOrigin('a;script-src *:3000', 'http:')).toBeNull();
+      expect(resolveModsOrigin('192.168.1.5:3000', 'http:')).toBe('http://192.168.1.5:3001');
+      expect(isModsHostAllowed('192.168.1.5:3001')).toBe(true);
+    });
+
+    it('[FR-MODS-190] should allow only known hosts', () => {
+      expect(isModsHostAllowed('localhost:3001')).toBe(true);
+      expect(isModsHostAllowed('pc.tail.ts.net:8443')).toBe(false);
+      process.env.ENGY_MODS_URL = PUBLIC;
+      expect(isModsHostAllowed('pc.tail.ts.net:8443')).toBe(true);
+      expect(isModsHostAllowed('evil.test:8443')).toBe(false);
     });
   });
 });

@@ -17,7 +17,7 @@ The `/ws` control channel is the exclusive path between the server (`web/`) and 
 
 When the daemon connects it immediately sends `REGISTER` carrying `os.homedir()` as `payload.homeDir`. The server's `handleRegister` stores the new socket in `state.daemon` and the home directory in `state.daemonHomeDir`, then force-sends a `WATCH_PATHS_SYNC` message carrying the current per-workspace union of UI-subscribed watch paths (sent even when empty, so a restarted daemon clears stale watchers). If a second daemon registers while one is already registered the old socket is replaced in `state.daemon` first, then terminated via `ws.terminate()` (not `ws.close()`) so no close-frame reaches it. The client-side closure guard `this.ws !== ws` in the `close` handler silently absorbs the resulting close event on the superseded socket.
 
-On disconnect the `close` handler detects `state.daemon === ws`, sets both `state.daemon` and `state.daemonHomeDir` to `null`, and calls `rejectAllPending` which drains all 33 pending maps and rejects every in-flight promise with `Error('Daemon disconnected')`.
+On disconnect the `close` handler detects `state.daemon === ws`, sets both `state.daemon` and `state.daemonHomeDir` to `null`, and calls `rejectAllPending`, which drains the pending maps and rejects every in-flight promise with `Error('Daemon disconnected')`. It also clears the mod server states ([mods.md](mods.md)).
 
 ## Request/Response Dispatch
 
@@ -78,7 +78,7 @@ Broadcasts are fire-and-forget and must not be awaited.
 |----|--------------------|
 | FR-WS-010 | WHEN the daemon sends `REGISTER`, the system SHALL store the socket as `state.daemon`, store `payload.homeDir` (or `null` if absent) as `state.daemonHomeDir`, and respond with a `WATCH_PATHS_SYNC` message containing the current per-workspace union of subscribed watch paths (sent even when the union is empty). |
 | FR-WS-020 | WHEN a second daemon sends `REGISTER` while one is already registered, the system SHALL atomically replace `state.daemon` with the new socket before terminating the old socket via `ws.terminate()`, so the old socket receives no close-frame. |
-| FR-WS-030 | WHEN the registered daemon's socket closes, the system SHALL set `state.daemon` and `state.daemonHomeDir` to `null` and reject every in-flight pending-map promise with `Error('Daemon disconnected')`. |
+| FR-WS-030 | WHEN the registered daemon's socket closes, the system SHALL set `state.daemon` and `state.daemonHomeDir` to `null` and reject every in-flight pending-map promise with `Error('Daemon disconnected')`, and SHALL clear the mod server states. |
 | FR-WS-040 | WHEN a daemon operation is dispatched, the system SHALL assign a `randomUUID` `requestId`, record `{ resolve, reject }` in the typed pending map, and start a per-class timeout timer before sending the request to the daemon. |
 | FR-WS-050 | WHEN a `*_RESPONSE` message arrives with a known `requestId`, the system SHALL remove the pending-map entry, cancel the timeout, and resolve the promise; IF `payload.error` is set, THEN the system SHALL reject the promise instead. |
 | FR-WS-060 | IF `state.daemon` is `null` or its `readyState` is not `OPEN`, THEN the system SHALL immediately reject the dispatch promise with `Error('No daemon connected')` without inserting into the pending map. |

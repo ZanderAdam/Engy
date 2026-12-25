@@ -392,7 +392,7 @@ describe('TerminalManager', () => {
 
       expect(mockedSpawn).toHaveBeenCalledWith(
         '/bin/zsh',
-        ['-i', '-c', "claude\nexec '/bin/zsh'"],
+        ['-i', '-c', "claude\nprintf '\\033]7717;agent-exit\\007'\nexec '/bin/zsh'"],
         expect.objectContaining({ cwd: '/tmp' }),
       );
     });
@@ -421,7 +421,9 @@ describe('TerminalManager', () => {
       });
 
       const args = mockedSpawn.mock.calls[0][1] as string[];
-      expect(args.at(-1)).toBe("cd '/w/it'\\''s' && claude\nexec '/bin/bash'");
+      expect(args.at(-1)).toBe(
+        "cd '/w/it'\\''s' && claude\nprintf '\\033]7717;agent-exit\\007'\nexec '/bin/bash'",
+      );
     });
   });
 
@@ -1072,6 +1074,72 @@ describe('TerminalManager', () => {
       vi.advanceTimersByTime(3000);
       manager.write('abc', 'x');
       expect(acts().map((m) => m.state)).toEqual(['active', 'done', 'idle']);
+    });
+  });
+
+  describe('agent exit', () => {
+    let manager: TerminalManager;
+    let sent: string[];
+    let onData: (data: string) => void;
+
+    beforeEach(() => {
+      vi.clearAllMocks();
+      sent = [];
+      mockPtyProcess.onData.mockImplementation((cb: (data: string) => void) => {
+        onData = cb;
+        return { dispose: vi.fn() };
+      });
+      mockPtyProcess.onExit.mockImplementation(() => ({ dispose: vi.fn() }));
+      manager = new TerminalManager(new SessionManager());
+      manager.setSendCallback((msg) => sent.push(msg));
+      manager.spawn({
+        sessionId: 'abc',
+        workingDir: '/tmp',
+        cols: 80,
+        rows: 24,
+        command: 'claude',
+      });
+    });
+
+    async function endAgent() {
+      onData('bye\x1b]7717;agent-');
+      onData('exit\x07$ ');
+      await vi.waitFor(() => expect(manager.getExitedAgentSessions()).toEqual(['abc']));
+    }
+
+    it('[FR-TERMINAL-2420] should report the marker once, also when it arrives in two chunks', async () => {
+      await endAgent();
+      onData('\x1b]7717;agent-exit\x07');
+
+      await endAgent();
+      expect(sent.filter((msg) => msg.startsWith('{"t":"agentExit"'))).toEqual([
+        '{"t":"agentExit","sessionId":"abc"}',
+      ]);
+    });
+
+    it('[FR-TERMINAL-2440] should drop agent-only input after the agent ended, and keep typed input', async () => {
+      manager.write('abc', 'before', true);
+      await endAgent();
+
+      manager.write('abc', '\x1b[200~text\x1b[201~', true);
+      manager.write('abc', '\r', true);
+      manager.write('abc', 'ls\r');
+
+      expect(mockPtyProcess.write.mock.calls).toEqual([['before'], ['ls\r']]);
+    });
+
+    it('[FR-TERMINAL-2430] should start a fresh spawn of the same id as not exited', async () => {
+      await endAgent();
+
+      manager.spawn({
+        sessionId: 'abc',
+        workingDir: '/tmp',
+        cols: 80,
+        rows: 24,
+        command: 'claude',
+      });
+
+      expect(manager.getExitedAgentSessions()).toEqual([]);
     });
   });
 });

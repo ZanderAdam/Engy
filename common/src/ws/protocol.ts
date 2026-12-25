@@ -468,6 +468,8 @@ export interface DirListRequestMessage {
   payload: {
     requestId: string;
     dirPath: string;
+    /** Set for a mod: the daemon refuses a real path outside this folder. */
+    containerDir?: string;
   };
 }
 
@@ -517,6 +519,8 @@ export interface FileReadRequestMessage {
     coderWorkspace?: string;
     /** Read only the last bytes of the working-tree file. */
     tailBytes?: number;
+    /** Set for a mod: the daemon refuses a real path outside this folder. */
+    containerDir?: string;
   };
 }
 
@@ -541,6 +545,26 @@ export interface FileReadImageResponseMessage {
   payload: { requestId: string; base64: string } | { requestId: string; error: string };
 }
 
+export interface FileReadRangeRequestMessage {
+  type: 'FILE_READ_RANGE_REQUEST';
+  payload: {
+    requestId: string;
+    /** The folder that holds the mod. The daemon refuses a real path outside it. */
+    repoDir: string;
+    filePath: string;
+    offset: number;
+    /** At most 4 MiB. */
+    length: number;
+  };
+}
+
+export interface FileReadRangeResponseMessage {
+  type: 'FILE_READ_RANGE_RESPONSE';
+  payload:
+    | { requestId: string; size: number; mtimeMs: number; base64: string }
+    | { requestId: string; error: string };
+}
+
 export interface GlobFilesRequestMessage {
   type: 'GLOB_FILES_REQUEST';
   payload: {
@@ -555,6 +579,12 @@ export interface GlobFilesResponseMessage {
   payload: { requestId: string; files: string[] } | { requestId: string; error: string };
 }
 
+export interface ModWriteGuard {
+  modDir: string;
+  /** The only folders that a server mod may write. Absent for a static mod. */
+  writeDirs?: string[];
+}
+
 export interface FileWriteRequestMessage {
   type: 'FILE_WRITE_REQUEST';
   payload: {
@@ -564,12 +594,59 @@ export interface FileWriteRequestMessage {
     content: string;
     encoding?: 'utf8' | 'base64';
     coderWorkspace?: string;
+    modGuard?: ModWriteGuard;
   };
 }
 
 export interface FileWriteResponseMessage {
   type: 'FILE_WRITE_RESPONSE';
   payload: { requestId: string; success: boolean } | { requestId: string; error: string };
+}
+
+// ── Mod servers (server ↔ daemon) ────────────────────────────────────────────
+
+export interface ModServerState {
+  modId: string;
+  status: 'stopped' | 'starting' | 'running' | 'failed';
+  port: number | null;
+  exitCode: number | null;
+  error: string | null;
+  log: string[];
+}
+
+export interface ModServerStartRequestMessage {
+  type: 'MOD_SERVER_START_REQUEST';
+  payload: {
+    requestId: string;
+    modId: string;
+    modDir: string;
+    containerDir: string;
+    command: string[];
+    cwd: string;
+    basePath: string;
+    write: string[];
+    read: string[];
+  };
+}
+
+export interface ModServerStopRequestMessage {
+  type: 'MOD_SERVER_STOP_REQUEST';
+  payload: { requestId: string; modId: string };
+}
+
+export interface ModServerStatusRequestMessage {
+  type: 'MOD_SERVER_STATUS_REQUEST';
+  payload: { requestId: string; modId: string };
+}
+
+export interface ModServerResponseMessage {
+  type: 'MOD_SERVER_RESPONSE';
+  payload: { requestId: string; state: ModServerState } | { requestId: string; error: string };
+}
+
+export interface ModServerStateMessage {
+  type: 'MOD_SERVER_STATE';
+  payload: { state: ModServerState };
 }
 
 // ── Remote file operations (server ↔ daemon) ──────────────────────────────────
@@ -946,7 +1023,14 @@ export type WsMessage =
   | FileReadRequestMessage
   | FileReadResponseMessage
   | FileReadImageRequestMessage
+  | FileReadRangeRequestMessage
+  | ModServerStartRequestMessage
+  | ModServerStopRequestMessage
+  | ModServerStatusRequestMessage
   | FileReadImageResponseMessage
+  | FileReadRangeResponseMessage
+  | ModServerResponseMessage
+  | ModServerStateMessage
   | GlobFilesRequestMessage
   | GlobFilesResponseMessage
   | FileWriteRequestMessage
@@ -1007,6 +1091,9 @@ export type ClientToServerMessage =
   | DirListResponseMessage
   | FileReadResponseMessage
   | FileReadImageResponseMessage
+  | FileReadRangeResponseMessage
+  | ModServerResponseMessage
+  | ModServerStateMessage
   | GlobFilesResponseMessage
   | FileWriteResponseMessage
   | FsDeleteResponseMessage
@@ -1051,6 +1138,10 @@ export type ServerToClientMessage =
   | DirListRequestMessage
   | FileReadRequestMessage
   | FileReadImageRequestMessage
+  | FileReadRangeRequestMessage
+  | ModServerStartRequestMessage
+  | ModServerStopRequestMessage
+  | ModServerStatusRequestMessage
   | GlobFilesRequestMessage
   | FileWriteRequestMessage
   | FsDeleteRequestMessage
@@ -1092,6 +1183,8 @@ export interface TerminalInputCmd {
   t: 'i';
   sessionId: string;
   d: string;
+  /** Drop the input when the agent of the session has ended and a shell is left. */
+  agentOnly?: boolean;
 }
 
 export interface TerminalResizeCmd {
@@ -1221,6 +1314,14 @@ export interface TerminalSyncEvent {
   t: 'sync';
   sessionIds: string[];
   activity?: { sessionId: string; state: TerminalActivityState }[];
+  /** Sessions whose agent command has ended. Absent from a daemon that cannot tell. */
+  agentExited?: string[];
+}
+
+/** Daemon → server: the agent command of a session ended and its PTY is a plain shell now. */
+export interface TerminalAgentExitEvent {
+  t: 'agentExit';
+  sessionId: string;
 }
 
 /**
@@ -1244,6 +1345,7 @@ export type TerminalRelayEvent =
   | TerminalReconnectedEvent
   | TerminalErrorEvent
   | TerminalSyncEvent
+  | TerminalAgentExitEvent
   | TerminalActivityEvent;
 
 // ── Voice dictation messages (browser ↔ server only — never touches the daemon) ──

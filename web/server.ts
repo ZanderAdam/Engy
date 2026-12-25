@@ -22,6 +22,8 @@ import {
   persistTerminalSession,
 } from './src/server/ws/terminal-session-store';
 import { attachMCP, isMcpPath } from './src/server/mcp/index';
+import { handleGameFeedbackRequest, isGameFeedbackPath } from './src/server/game-feedback/http';
+import { requeueFeedback } from './src/server/game-feedback/delivery';
 import { isHookPath, handleHookRequest, readBody } from './src/server/hooks/index';
 import {
   rejectDaemonUpgradeWithOrigin,
@@ -42,7 +44,9 @@ import {
   isWildcardBind,
   isDaemonPeerAllowed,
   hasBrowserOrigin,
+  getModsPort,
 } from './src/server/lib/network-config';
+import { startModHost } from './src/server/mods/host';
 import {
   assertLoginPostureCoherent,
   getLoginMode,
@@ -102,6 +106,7 @@ app.prepare().then(async () => {
 
   const state = getAppState();
   state.deliveryRetryFlush = flushIdleSession;
+  state.onTerminalLost = requeueFeedback;
 
   // Restore terminal session meta persisted by the previous server process so
   // sessions surviving on the daemon stay listed and reattachable. The daemon's
@@ -114,6 +119,12 @@ app.prepare().then(async () => {
     // /mcp and /hooks run their own Host check, which also admits devcontainer agents.
     const checksOwnHost = isMcpPath(url.pathname) || isHookPath(url.pathname);
     if (!checksOwnHost && rejectDisallowedHttpHost(req, res)) return;
+
+    // Checks a game token of its own; no other Engy credential applies.
+    if (isGameFeedbackPath(url.pathname)) {
+      handleGameFeedbackRequest(state, req, res);
+      return;
+    }
 
     // MCP clients look for OAuth metadata here after a 401. The catch-all page would answer
     // 200 with HTML, which they report as a parse error instead of an auth error.
@@ -372,6 +383,9 @@ app.prepare().then(async () => {
   });
 
   server.listen(port, netConfig.bindHost, () => {
+    const modHost = startModHost(state, { port: getModsPort(), bindHost: netConfig.bindHost });
+    server.on('close', () => modHost.close());
+
     // A password override at start can rotate the token after netConfig was read.
     const liveConfig = getNetworkConfig();
     console.log(

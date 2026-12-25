@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolveDevEnv, SERVER_CONFIG_VARS } from './dev-env.mjs';
 
-const DEV_FLAGS = ['PORT', 'ENGY_DEBUG', 'ENGY_VOICE_DUMP'];
+const DEV_FLAGS = ['PORT', 'ENGY_MODS_PORT', 'ENGY_DEBUG', 'ENGY_VOICE_DUMP'];
 
 describe('resolveDevEnv', () => {
   describe('server config', () => {

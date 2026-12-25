@@ -15,6 +15,9 @@ import type {
   BranchDiffTarget,
   GitPatchSpec,
   UsageScanFileState,
+  ModServerStartRequestMessage,
+  ModServerState,
+  ModWriteGuard,
 } from '@engy/common';
 import type {
   AppState,
@@ -34,6 +37,7 @@ import type {
   DirListResult,
   FileReadResult,
   FileReadImageResult,
+  FileReadRangeResult,
   GlobFilesResult,
   FileWriteResult,
   RemoteFilePullResult,
@@ -53,7 +57,9 @@ import {
   taskGroups,
   projects,
   fleetingMemories,
+  modTrust,
 } from '../db/schema';
+import { clearModServerStates, setModServerState } from '../mods/server-state';
 import { writePlanFile } from '../plan/service';
 import { planFilePathFromStem, taskPlanSlug } from '../../lib/plan-naming';
 import { getWorkspaceDir } from '../engy-dir/init';
@@ -132,6 +138,7 @@ function attachDaemonControlSocket(ws: WebSocket, state: AppState): void {
       state.daemon = null;
       state.daemonHomeDir = null;
       rejectAllPending(state);
+      clearModServerStates();
     }
   });
 
@@ -164,6 +171,8 @@ function rejectAllPending(state: AppState): void {
     state.pendingDirList,
     state.pendingFileRead,
     state.pendingFileReadImage,
+    state.pendingModServer,
+    state.pendingFileReadRange,
     state.pendingGlobFiles,
     state.pendingFileWrite,
     state.pendingRemoteFilePull,
@@ -323,6 +332,19 @@ function handleMessage(ws: WebSocket, msg: ClientToServerMessage, state: AppStat
         base64: p.base64,
       }));
       break;
+    case 'FILE_READ_RANGE_RESPONSE':
+      resolvePendingResponse(msg.payload, state.pendingFileReadRange, (p) => ({
+        size: p.size,
+        mtimeMs: p.mtimeMs,
+        base64: p.base64,
+      }));
+      break;
+    case 'MOD_SERVER_RESPONSE':
+      resolvePendingResponse(msg.payload, state.pendingModServer, (p) => p.state);
+      break;
+    case 'MOD_SERVER_STATE':
+      setModServerState(msg.payload.state);
+      break;
     case 'GLOB_FILES_RESPONSE':
       resolvePendingResponse(msg.payload, state.pendingGlobFiles, (p) => ({
         files: p.files,
@@ -443,6 +465,21 @@ function handleRegister(ws: WebSocket, msg: RegisterMessage, state: AppState): v
 
   sendWorkspaceRootsSync(ws);
   sendWatchPathsSync(state, { force: true });
+  refreshModServerStates(state);
+}
+
+/** The daemon keeps mod servers while the web process restarts. Only a trusted mod can have one. */
+function refreshModServerStates(state: AppState): void {
+  clearModServerStates();
+  try {
+    for (const { modId } of getDb().select({ modId: modTrust.modId }).from(modTrust).all()) {
+      dispatchModServerStatus(modId, state)
+        .then(setModServerState)
+        .catch((err) => console.error(`[mods] cannot read the state of ${modId}:`, err));
+    }
+  } catch (err) {
+    console.error('[ws-main-server] Failed to read the trusted mods:', err);
+  }
 }
 
 function handleValidatePathsResponse(
@@ -1256,6 +1293,17 @@ export function dispatchDirList(dirPath: string, state: AppState): Promise<DirLi
   return dispatchDaemonOp(state, state.pendingDirList, 'DIR_LIST_REQUEST', { dirPath });
 }
 
+export function dispatchModDirList(
+  containerDir: string,
+  dirPath: string,
+  state: AppState,
+): Promise<DirListResult> {
+  return dispatchDaemonOp(state, state.pendingDirList, 'DIR_LIST_REQUEST', {
+    dirPath,
+    containerDir,
+  });
+}
+
 export function dispatchCreateDir(
   paths: string[],
   state: AppState,
@@ -1287,6 +1335,18 @@ export function dispatchFileRead(
   });
 }
 
+export function dispatchModFileRead(
+  containerDir: string,
+  filePath: string,
+  state: AppState,
+): Promise<FileReadResult> {
+  return dispatchDaemonOp(state, state.pendingFileRead, 'FILE_READ_REQUEST', {
+    repoDir: containerDir,
+    filePath,
+    containerDir,
+  });
+}
+
 export function dispatchFileReadImage(
   repoDir: string,
   filePath: string,
@@ -1304,6 +1364,36 @@ export function dispatchFileReadImage(
     { repoDir, filePath, ref, coderWorkspace },
     timeoutMs,
   );
+}
+
+export function dispatchFileReadRange(
+  repoDir: string,
+  filePath: string,
+  offset: number,
+  length: number,
+  state: AppState,
+): Promise<FileReadRangeResult> {
+  return dispatchDaemonOp(state, state.pendingFileReadRange, 'FILE_READ_RANGE_REQUEST', {
+    repoDir,
+    filePath,
+    offset,
+    length,
+  });
+}
+
+export function dispatchModServerStart(
+  request: Omit<ModServerStartRequestMessage['payload'], 'requestId'>,
+  state: AppState,
+): Promise<ModServerState> {
+  return dispatchDaemonOp(state, state.pendingModServer, 'MOD_SERVER_START_REQUEST', request);
+}
+
+export function dispatchModServerStop(modId: string, state: AppState): Promise<ModServerState> {
+  return dispatchDaemonOp(state, state.pendingModServer, 'MOD_SERVER_STOP_REQUEST', { modId });
+}
+
+export function dispatchModServerStatus(modId: string, state: AppState): Promise<ModServerState> {
+  return dispatchDaemonOp(state, state.pendingModServer, 'MOD_SERVER_STATUS_REQUEST', { modId });
 }
 
 export function dispatchGlobFiles(
@@ -1324,6 +1414,7 @@ export function dispatchFileWrite(
   state: AppState,
   coderWorkspace?: string,
   encoding?: 'utf8' | 'base64',
+  modGuard?: ModWriteGuard,
 ): Promise<FileWriteResult> {
   return dispatchDaemonOp(state, state.pendingFileWrite, 'FILE_WRITE_REQUEST', {
     repoDir,
@@ -1331,6 +1422,7 @@ export function dispatchFileWrite(
     content,
     encoding,
     coderWorkspace,
+    modGuard,
   });
 }
 

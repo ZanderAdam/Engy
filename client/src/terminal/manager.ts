@@ -35,6 +35,10 @@ const ADD_DIR_CLAUDE_MD_ENV = 'CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD';
 const MCP_TOKEN_ENV = 'ENGY_MCP_TOKEN';
 const MCP_URL_ENV = 'ENGY_MCP_URL';
 const HOOK_URL_ENV = 'ENGY_HOOK_URL';
+// A private OSC that runThenShell prints when the agent command ends.
+const AGENT_EXIT_OSC = 7717;
+const AGENT_EXIT_PAYLOAD = 'agent-exit';
+const AGENT_EXIT_PRINTF = `printf '\\033]${AGENT_EXIT_OSC};${AGENT_EXIT_PAYLOAD}\\007'`;
 
 // Activity detection timings — mirror the browser tracker (terminal.tsx).
 const ACTIVITY_DEBOUNCE_MS = 3_000;
@@ -57,7 +61,7 @@ function shellQuote(value: string): string {
 // (e.g. oh-my-zsh's update [Y/n]) consumes the first typed bytes.
 function runThenShell(command: string | undefined, shell: string): string {
   const exec = `exec ${shellQuote(shell)}`;
-  return command ? `${command}\n${exec}` : exec;
+  return command ? `${command}\n${AGENT_EXIT_PRINTF}\n${exec}` : exec;
 }
 
 interface SessionActivity {
@@ -286,6 +290,13 @@ export class TerminalManager {
       lastActivity: Date.now(),
     };
     this.sessions.set(sessionId, session);
+    screen.parser.registerOscHandler(AGENT_EXIT_OSC, (payload) => {
+      if (payload === AGENT_EXIT_PAYLOAD && !session.agentExited) {
+        session.agentExited = true;
+        this.sendToServer?.(JSON.stringify({ t: 'agentExit', sessionId }));
+      }
+      return true;
+    });
     void this.branchWatcher
       ?.watch(sessionId, workingDir)
       .catch((err) =>
@@ -342,10 +353,15 @@ export class TerminalManager {
     });
   }
 
-  write(sessionId: string, data: string): void {
+  // `agentOnly` input is text that must never reach the shell left after the agent.
+  write(sessionId: string, data: string, agentOnly?: boolean): void {
     const session = this.sessions.get(sessionId);
     if (!session) {
       console.warn(`[terminal] write: session ${sessionId} not found, ignoring`);
+      return;
+    }
+    if (agentOnly && session.agentExited) {
+      console.warn(`[terminal] write: agent of session ${sessionId} has ended, dropping input`);
       return;
     }
     try {
@@ -498,6 +514,13 @@ export class TerminalManager {
       sessionId,
       state: a.tracker.getState(),
     }));
+  }
+
+  getExitedAgentSessions(): string[] {
+    return this.sessions
+      .all()
+      .filter((session) => session.agentExited)
+      .map((session) => session.sessionId);
   }
 
   getAllSessions(): PersistentSession[] {

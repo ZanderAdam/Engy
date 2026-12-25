@@ -25,5 +25,7 @@ One doc per major feature area, ordered for top-to-bottom reading. Each doc carr
 - [usage-analytics.md](usage-analytics.md) — Claude transcript scanning on the daemon, residual-cost attribution, sealed days, list-rate pricing, and the usage dashboard.
 - [inbox.md](inbox.md) — Global PR inbox — GitHub notification sync, PR timeline events, priority bucketing, read/done/snooze state, unread badge, and keyboard-driven triage.
 - [pr-review.md](pr-review.md) — In-app PR review — review worktrees, the review page, file classes, review guide, and the split between Engy comments and GitHub drafts.
+- [game-feedback.md](game-feedback.md) — Feedback from a running game — the game token, the `/game-feedback` endpoint, the saved report files, and delivery to an agent terminal or a task.
+- [mods.md](mods.md) — Engy mods — small apps in project tabs, the mod host, the engy.* browser API, the sandbox for mod servers, and the MCP tools.
 
 <!-- INDEX END -->

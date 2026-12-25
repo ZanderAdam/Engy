@@ -11,7 +11,8 @@ import { ProjectStatusBadge } from "@/components/projects/project-status-badge";
 import { WorktreeDropdown } from "@/components/projects/worktree-dropdown";
 import { ManageWorktreesDialog } from "@/components/projects/manage-worktrees-dialog";
 import { ProjectCustomActions } from "@/components/projects/project-custom-actions";
-import { sections as tabs } from "@/components/layout/header/sections";
+import { projectHref, sections as tabs } from "@/components/layout/header/sections";
+import { ModTabs } from "@/components/mods/mod-tabs";
 import { MobileHeader } from "@/components/layout/mobile-header";
 import { SectionBadge } from "@/components/layout/header/section-badge";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -57,11 +58,8 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
   const basePath = `/w/${params.workspace}/projects/${params.project}`;
   const workspaceRepoCount = ((workspace.repos as string[] | null) ?? []).length;
   const combinedWorktrees = workspace.combinedWorktrees ?? false;
-  const searchString = searchParams.toString();
-
   function tabHref(segment: string): string {
-    const base = segment ? `${basePath}/${segment}` : basePath;
-    return searchString ? `${base}?${searchString}` : base;
+    return projectHref({ pathname, basePath, search: searchParams }, segment);
   }
 
   function isActive(segment: string): boolean {
@@ -181,7 +179,7 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
             ),
           )}
         </TooltipProvider>
-        <div className="flex-1" />
+        <ModTabs workspaceId={workspace.id} projectId={project.id} basePath={basePath} />
       </nav>
 
       <div className="flex min-h-0 flex-1 flex-col">{children}</div>

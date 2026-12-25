@@ -69,8 +69,10 @@ export function useVirtualParams<T = VirtualParams>(): T {
     const result: VirtualParams = {};
     const workspace = rawParams?.workspace;
     const project = rawParams?.project;
+    const modId = rawParams?.modId;
     if (typeof workspace === 'string') result.workspace = workspace;
     if (typeof project === 'string') result.project = project;
+    if (typeof modId === 'string') result.modId = modId;
     return result as T;
   }, [ctx, rawParams]);
 }

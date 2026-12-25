@@ -1,4 +1,4 @@
-export type TabCloseScope = 'others' | 'right' | 'all';
+type TabCloseScope = 'others' | 'right' | 'all';
 
 interface ClosablePanel {
   id: string;

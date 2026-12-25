@@ -5,6 +5,13 @@ import { useTerminalActive } from './use-terminal-active';
 import { useTabId } from '@/components/tabs/tab-context';
 import type { TerminalScope } from './types';
 
+export interface ResolvedTarget {
+  sessionId: string;
+  /** False for a plain shell. */
+  agent: boolean;
+  title: string;
+}
+
 export function useSendToTerminal() {
   const terminalActive = useTerminalActive();
   const tabId = useTabId();
@@ -55,15 +62,33 @@ export function useSendToTerminal() {
 
   // Asks the terminal managers which session an inject would land in, without
   // writing anything, so a send can go through the server by session id.
-  const resolveTargetSession = useCallback((): string | null => {
-    const detail: { context: string; resolveOnly: true; tabId?: string; sessionId?: string } = {
-      context: '',
-      resolveOnly: true,
-      ...(tabId ? { tabId } : {}),
-    };
-    window.dispatchEvent(new CustomEvent('terminal:inject', { detail }));
-    return detail.sessionId ?? null;
-  }, [tabId]);
+  const probeTarget = useCallback(
+    (visibleOnly: boolean): ResolvedTarget | null => {
+      const detail: {
+        context: string;
+        resolveOnly: true;
+        visibleOnly: boolean;
+        tabId?: string;
+      } & Partial<ResolvedTarget> = {
+        context: '',
+        resolveOnly: true,
+        visibleOnly,
+        ...(tabId ? { tabId } : {}),
+      };
+      window.dispatchEvent(new CustomEvent('terminal:inject', { detail }));
+      const { sessionId, agent = false, title = '' } = detail;
+      return sessionId ? { sessionId, agent, title } : null;
+    },
+    [tabId],
+  );
+
+  const resolveTargetSession = useCallback(
+    (): string | null => probeTarget(false)?.sessionId ?? null,
+    [probeTarget],
+  );
+
+  // Only a dock on screen answers, so nothing lands where the user cannot see it.
+  const resolveShownTarget = useCallback(() => probeTarget(true), [probeTarget]);
 
   const openNewTerminal = useCallback(
     (scope: TerminalScope) => {
@@ -87,6 +112,7 @@ export function useSendToTerminal() {
     sendToTerminal,
     insertToTerminal,
     submitTerminal,
+    resolveShownTarget,
     resolveTargetSession,
     openNewTerminal,
     focusTerminal,

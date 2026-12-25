@@ -1,3 +1,4 @@
+import { modTitle } from '@/components/mods/mod-titles';
 import { randomId } from '@/lib/random-id';
 
 export interface Tab {
@@ -41,6 +42,7 @@ export interface VirtualParams {
   workspace?: string;
   project?: string;
   section?: string;
+  modId?: string;
 }
 
 export function parseVirtualPath(virtualPath: string): VirtualParams {
@@ -60,6 +62,9 @@ export function parseVirtualPath(virtualPath: string): VirtualParams {
 
   const project = segments[3];
   const section = segments[4];
+  if (section === 'mods' && segments[5]) {
+    return { workspace, project, section, modId: segments[5] };
+  }
   return { workspace, project, section };
 }
 
@@ -71,7 +76,7 @@ function basenameFromPath(rawPath: string | null): string | null {
 }
 
 function deriveTitleSegments(virtualPath: string): string[] {
-  const { workspace, project, section } = parseVirtualPath(virtualPath);
+  const { workspace, project, section, modId } = parseVirtualPath(virtualPath);
   if (!workspace) {
     if (section === 'open') {
       const idx = virtualPath.indexOf('?');
@@ -85,7 +90,8 @@ function deriveTitleSegments(virtualPath: string): string[] {
   }
   const parts: string[] = [workspace];
   if (project) parts.push(project);
-  if (section) parts.push(section);
+  if (modId) parts.push(modTitle(modId));
+  else if (section) parts.push(section);
   return parts;
 }
 
@@ -112,7 +118,7 @@ export function deriveDefaultTitle(virtualPath: string): string {
 }
 
 export function deriveDocumentTitle(virtualPath: string): string {
-  const { workspace, project, section } = parseVirtualPath(virtualPath);
+  const { workspace, project, section, modId } = parseVirtualPath(virtualPath);
   if (!workspace) {
     if (section === 'open') {
       const [dirName] = deriveTitleSegments(virtualPath).slice(1);
@@ -123,7 +129,8 @@ export function deriveDocumentTitle(virtualPath: string): string {
     return 'Engy';
   }
   const parts: string[] = [];
-  if (section) parts.push(section.charAt(0).toUpperCase() + section.slice(1));
+  if (modId) parts.push(modTitle(modId));
+  else if (section) parts.push(section.charAt(0).toUpperCase() + section.slice(1));
   if (project) {
     const wt = searchParam(virtualPath, 'wt');
     parts.push(wt ? `${project} (${wt})` : project);

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getOperatorSession } from '@/auth';
 import { isLoginRequired } from '@/server/lib/login-config';
+import { resolveModsOrigin } from '@/server/lib/network-config';
 import { buildCsp, generateNonce } from '@/lib/csp';
 
 const LOGIN_PATH = '/login';
@@ -21,7 +22,12 @@ const LOGIN_PATH = '/login';
  */
 export default async function proxy(req: Request): Promise<Response> {
   const nonce = generateNonce();
-  const csp = buildCsp(nonce, process.env.NODE_ENV === 'development');
+  const { host, protocol } = new URL(req.url);
+  const modsOrigin = resolveModsOrigin(
+    req.headers.get('host') ?? host,
+    req.headers.get('x-forwarded-proto')?.split(',')[0].trim() || protocol,
+  );
+  const csp = buildCsp(nonce, process.env.NODE_ENV === 'development', modsOrigin);
   const withCsp = (response: NextResponse): NextResponse => {
     response.headers.set('Content-Security-Policy', csp);
     return response;

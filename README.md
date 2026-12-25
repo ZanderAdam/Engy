@@ -133,6 +133,7 @@ Install the `engy` plugin, then run skills like:
 | `/engy:write-sysdocs` | Author and maintain system docs |
 | `/engy:feature-docs` | Author feature-area requirement docs (EARS baseline) |
 | `/engy:complete-project` | Wrap up and archive a finished project |
+| `/engy:mods` | Make a custom page or tool that shows as a tab in Engy |
 
 ## Getting Started
 
@@ -180,6 +181,8 @@ The `web/` server runs on the configured port. The `client/` daemon connects to 
 |---|---|---|
 | `PORT` | `3000` | Web server port |
 | `ENGY_DIR` | `~/.engy/` | Data directory (SQLite DB + workspace dirs). Dev default: `.dev-engy/` |
+| `ENGY_MODS_PORT` | `PORT` + 1 | Port of the mod host, which serves Engy mod pages. `pnpm dev` picks a free port |
+| `ENGY_MODS_URL` | — | Public origin of the mod host. Needed when you open Engy through a proxy or a DNS name, such as `tailscale serve` |
 | `ENGY_SERVER_URL` | `http://localhost:3000` | Server URL for the client daemon |
 | `ENGY_BIND_HOST` | `127.0.0.1` | Interface to bind. Any non-loopback value (LAN IP, Tailscale IP, `0.0.0.0`) **requires** auth |
 | `ENGY_AUTH_MODE` | `token` | `token` (shared secret required) or `none` (no auth; loopback bind only, explicit opt-in) |
@@ -246,6 +249,19 @@ tailscale serve --bg 3000   # serves https://<machine>.<tailnet>.ts.net
 # .env
 ENGY_ALLOWED_ORIGINS=https://<machine>.<tailnet>.ts.net
 ```
+
+**Engy mods** come from a second port, so a mod page cannot read the Engy login. Add a second Serve entry for it:
+
+```bash
+tailscale serve --bg --https=8443 3001
+```
+
+```bash
+# .env
+ENGY_MODS_URL=https://<machine>.<tailnet>.ts.net:8443
+```
+
+After you change `.env`, run `pnpm stop && pnpm start`. `pnpm cycle-web` keeps the old environment. Turn the entry off with `tailscale serve --https=8443 off`.
 
 - **First run.** If Serve is off for your tailnet, the command prints a link to turn it on. Accept HTTPS certificates when it asks.
 - **Enroll each device** with `https://<machine>.<tailnet>.ts.net/?token=<token>`.

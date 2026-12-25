@@ -1,6 +1,7 @@
 /**
- * Runs inside the preview frame, so it must stay self-contained. `frame-src 'none'` blanks
- * the frame on any navigation, and a srcdoc frame resolves `#x` against the Engy page URL,
+ * Runs inside the preview frame, so it must stay self-contained. `frame-src` blanks the frame
+ * on a navigation to any site but the mod host (which refuses this sandboxed frame), and a
+ * srcdoc frame resolves `#x` against the Engy page URL,
  * so anchors scroll by hash and absolute links open a new tab. Listens on `window` so the
  * page's own element and document handlers run first and can still take the click.
  */

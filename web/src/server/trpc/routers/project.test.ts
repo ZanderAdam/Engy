@@ -805,4 +805,28 @@ describe('project router', () => {
       expect(fs.readFileSync(created, 'utf-8')).toBe('## Review\n\nOnly check auth.\n');
     });
   });
+
+  describe('game tokens', () => {
+    it('[FR-FEEDBACK-230][FR-FEEDBACK-250] should create, list and revoke tokens without showing them again', async () => {
+      const project = await caller.project.create({ workspaceSlug: 'test-ws', name: 'Game' });
+
+      const created = await caller.project.createGameToken({ projectId: project.id, name: 'deck' });
+      const listed = await caller.project.listGameTokens({ projectId: project.id });
+
+      expect(listed).toEqual([
+        { id: created.id, name: 'deck', createdAt: expect.any(String), lastUsedAt: null },
+      ]);
+      await caller.project.revokeGameToken({ id: created.id });
+      expect(await caller.project.listGameTokens({ projectId: project.id })).toEqual([]);
+    });
+
+    it('[FR-FEEDBACK-230][FR-FEEDBACK-250] should refuse an unknown project or token', async () => {
+      await expect(
+        caller.project.createGameToken({ projectId: 999, name: 'deck' }),
+      ).rejects.toThrow('Project not found');
+      await expect(caller.project.revokeGameToken({ id: 999 })).rejects.toThrow(
+        'Game token not found',
+      );
+    });
+  });
 });

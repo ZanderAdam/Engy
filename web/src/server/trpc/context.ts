@@ -3,6 +3,7 @@ import type {
   DirListEntry,
   GitFileStatus,
   GitWorktreeEntry,
+  ModServerState,
   TerminalActivityState,
   WorktreeAddErrorCode,
   WorktreeRemoveErrorCode,
@@ -59,6 +60,10 @@ export interface TerminalSessionMeta {
   // Epoch ms of the last browser keystroke relayed here. Persisted with the
   // session meta, but only compared against a 5 second window.
   lastHumanInputAt?: number;
+  // Epoch ms of the last focus or keystroke in a browser. Picks the terminal for game feedback.
+  lastUsedAt?: number;
+  // The agent command ended and the PTY is a plain shell. `agentType` stays for the tab.
+  agentExited?: boolean;
   // Epoch ms of the last server paste (dispatch, notice or comment). Holds
   // further pastes until the delayed Enter has gone out.
   lastPasteAt?: number;
@@ -205,6 +210,12 @@ export interface FileReadResult {
 }
 
 export interface FileReadImageResult {
+  base64: string;
+}
+
+export interface FileReadRangeResult {
+  size: number;
+  mtimeMs: number;
   base64: string;
 }
 
@@ -458,6 +469,20 @@ export interface AppState {
       reject: (reason: Error) => void;
     }
   >;
+  pendingModServer: Map<
+    string,
+    {
+      resolve: (result: ModServerState) => void;
+      reject: (reason: Error) => void;
+    }
+  >;
+  pendingFileReadRange: Map<
+    string,
+    {
+      resolve: (result: FileReadRangeResult) => void;
+      reject: (reason: Error) => void;
+    }
+  >;
   pendingGlobFiles: Map<
     string,
     {
@@ -575,6 +600,8 @@ export interface AppState {
     synced: boolean;
     ids: Set<string>;
     syncWaiters: Set<() => void>;
+    // Sessions whose agent command ended. Undefined before a sync from a daemon that reports it.
+    agentExited?: Set<string>;
   };
   /**
    * Sessions whose meta was restored from the DB at boot and not yet validated
@@ -612,6 +639,7 @@ export interface AppState {
   deliveryRetries: Map<string, { timer: NodeJS.Timeout; fireAt: number }>;
   /** Runs when a hold ends (installed at startup; the dispatch inbox flush when unset) */
   deliveryRetryFlush: ((state: AppState, sessionId: string) => unknown) | null;
+  onTerminalLost: ((state: AppState, sessionId: string) => void) | null;
   /** Comment scopes in live mode, keyed by commentScopeKey (in-memory; lost on restart) */
   liveCommentTargets: Map<string, LiveCommentTarget>;
 }
@@ -643,6 +671,8 @@ export function createAppState(): AppState {
     pendingDirList: new Map(),
     pendingFileRead: new Map(),
     pendingFileReadImage: new Map(),
+    pendingModServer: new Map(),
+    pendingFileReadRange: new Map(),
     pendingGlobFiles: new Map(),
     pendingFileWrite: new Map(),
     pendingRemoteFilePull: new Map(),
@@ -682,6 +712,7 @@ export function createAppState(): AppState {
     spawnAttempts: new Map(),
     deliveryRetries: new Map(),
     deliveryRetryFlush: null,
+    onTerminalLost: null,
   };
 }
 

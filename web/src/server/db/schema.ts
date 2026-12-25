@@ -654,6 +654,66 @@ export const dispatchNotices = sqliteTable(
   (table) => [index('idx_dispatch_notices_origin').on(table.originSessionId)],
 );
 
+// ── Game feedback ───────────────────────────────────────────────────
+
+export const gameTokens = sqliteTable(
+  'game_tokens',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    projectId: integer('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    tokenHash: text('token_hash').notNull().unique(),
+    createdAt: text('created_at')
+      .notNull()
+      .$defaultFn(() => new Date().toISOString()),
+    lastUsedAt: text('last_used_at'),
+    revokedAt: text('revoked_at'),
+  },
+  (table) => [index('idx_game_tokens_project').on(table.projectId)],
+);
+
+export const GAME_FEEDBACK_STATES = ['queued', 'sent', 'task'] as const;
+
+export const gameFeedback = sqliteTable(
+  'game_feedback',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    projectId: integer('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    reportId: text('report_id').notNull(),
+    text: text('text').notNull(),
+    gameInfo: text('game_info').notNull(),
+    folderPath: text('folder_path').notNull(),
+    state: text('state', { enum: GAME_FEEDBACK_STATES }).notNull().default('queued'),
+    // The answer the game got, which a repeated report_id gets again.
+    firstDelivery: text('first_delivery', { enum: GAME_FEEDBACK_STATES })
+      .notNull()
+      .default('queued'),
+    sessionId: text('session_id'),
+    taskId: integer('task_id').references(() => tasks.id, { onDelete: 'set null' }),
+    createdAt: text('created_at')
+      .notNull()
+      .$defaultFn(() => new Date().toISOString()),
+  },
+  (table) => [
+    uniqueIndex('game_feedback_project_report_unique').on(table.projectId, table.reportId),
+    index('idx_game_feedback_state_session').on(table.state, table.sessionId),
+  ],
+);
+
+// ── Mods ────────────────────────────────────────────────────────────
+
+export const modTrust = sqliteTable('mod_trust', {
+  modId: text('mod_id').primaryKey(),
+  commandHash: text('command_hash').notNull(),
+  trustedAt: text('trusted_at')
+    .notNull()
+    .$defaultFn(() => new Date().toISOString()),
+});
+
 // ── Task Sessions (join table) ──────────────────────────────────────
 
 // `sessionKey` is the agent conversation id for terminals (same key as

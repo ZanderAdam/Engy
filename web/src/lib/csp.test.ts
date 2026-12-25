@@ -32,6 +32,16 @@ describe('csp', () => {
       expect(csp).not.toContain('jsdelivr');
     });
 
+    it('[FR-MODS-140] should allow frames from the mod host origin only', () => {
+      const csp = buildCsp('n', false, 'http://localhost:3001');
+
+      expect(directive(csp, 'frame-src')).toEqual(['http://localhost:3001']);
+    });
+
+    it('[FR-MODS-140] should block every frame without a mod host address', () => {
+      expect(directive(buildCsp('n', false), 'frame-src')).toEqual(["'none'"]);
+    });
+
     it('should keep the framing, object, base and form restrictions', () => {
       const csp = buildCsp('n', false);
 

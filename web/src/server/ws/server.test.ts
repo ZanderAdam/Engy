@@ -19,6 +19,10 @@ import {
   dispatchWorktreeRemove,
   dispatchCreateDir,
   dispatchFsDelete,
+  dispatchFileReadRange,
+  dispatchModServerStart,
+  dispatchModServerStop,
+  dispatchModServerStatus,
   dispatchFsRename,
 } from './server';
 import fs from 'node:fs';
@@ -2851,5 +2855,158 @@ describe('WORKTREE_BRANCH_CHANGED_EVENT', () => {
 
     await new Promise((r) => setTimeout(r, 100));
     expect(events.filter((e) => e.includes('TERMINAL_BRANCH_CHANGE'))).toHaveLength(0);
+  });
+});
+
+describe('FILE_READ_RANGE_RESPONSE', () => {
+  let ctx: TestContext;
+  let state: AppState;
+  let server: Server;
+  let port: number;
+
+  beforeEach(async () => {
+    openClients = [];
+    ctx = setupTestDb();
+    state = ctx.state;
+    const result = await startServer(state);
+    server = result.server;
+    port = result.port;
+  });
+
+  afterEach(async () => {
+    for (const ws of openClients) ws.terminate();
+    openClients = [];
+    await closeServer(server);
+    ctx.cleanup();
+  });
+
+  async function request() {
+    const ws = await connectClient(port);
+    const rootsSync = waitForMessage(ws);
+    ws.send(JSON.stringify({ type: 'REGISTER', payload: {} }));
+    await rootsSync;
+    const messagePromise = waitForMessage(ws);
+    const result = dispatchFileReadRange('/tmp/repo', 'a.bin', 4, 8, state);
+    const message = (await messagePromise) as {
+      type: string;
+      payload: { requestId: string; offset: number; length: number };
+    };
+    const reply = (payload: object) =>
+      ws.send(
+        JSON.stringify({
+          type: 'FILE_READ_RANGE_RESPONSE',
+          payload: { requestId: message.payload.requestId, ...payload },
+        }),
+      );
+    return { result, message, reply };
+  }
+
+  it('should resolve with size, mtime and bytes', async () => {
+    const { result, message, reply } = await request();
+    expect(message.type).toBe('FILE_READ_RANGE_REQUEST');
+    expect(message.payload).toMatchObject({ offset: 4, length: 8 });
+
+    reply({ size: 12, mtimeMs: 5, base64: 'YWJj' });
+
+    await expect(result).resolves.toEqual({ size: 12, mtimeMs: 5, base64: 'YWJj' });
+  });
+
+  it('should reject on an error payload', async () => {
+    const { result, reply } = await request();
+    reply({ error: 'Not a file' });
+    await expect(result).rejects.toThrow('Not a file');
+  });
+
+  it('should reject if no daemon is connected', async () => {
+    await expect(dispatchFileReadRange('/tmp/repo', 'a.bin', 0, 1, state)).rejects.toThrow(
+      'No daemon connected',
+    );
+  });
+});
+
+describe('MOD_SERVER_RESPONSE', () => {
+  let ctx: TestContext;
+  let state: AppState;
+  let server: Server;
+  let port: number;
+
+  beforeEach(async () => {
+    openClients = [];
+    ctx = setupTestDb();
+    state = ctx.state;
+    const result = await startServer(state);
+    server = result.server;
+    port = result.port;
+  });
+
+  afterEach(async () => {
+    for (const ws of openClients) ws.terminate();
+    openClients = [];
+    await closeServer(server);
+    ctx.cleanup();
+  });
+
+  const stopped = {
+    modId: 'm1',
+    status: 'stopped',
+    port: null,
+    exitCode: null,
+    error: null,
+    log: [],
+  };
+  const start = {
+    modId: 'm1',
+    modDir: '/r/mod',
+    containerDir: '/r',
+    command: ['node'],
+    cwd: '/r',
+    basePath: '/m/m1',
+    write: [],
+    read: ['/opt/data'],
+  };
+
+  async function connect() {
+    const ws = await connectClient(port);
+    const rootsSync = waitForMessage(ws);
+    ws.send(JSON.stringify({ type: 'REGISTER', payload: {} }));
+    await rootsSync;
+    return ws;
+  }
+
+  it.each([
+    ['MOD_SERVER_START_REQUEST', () => dispatchModServerStart(start, state), start],
+    ['MOD_SERVER_STOP_REQUEST', () => dispatchModServerStop('m1', state), { modId: 'm1' }],
+    ['MOD_SERVER_STATUS_REQUEST', () => dispatchModServerStatus('m1', state), { modId: 'm1' }],
+  ])('should send %s and resolve with the state', async (type, dispatch, payload) => {
+    const ws = await connect();
+    const messagePromise = waitForMessage(ws);
+    const result = dispatch();
+    const message = (await messagePromise) as { type: string; payload: { requestId: string } };
+    expect(message).toMatchObject({ type, payload });
+
+    ws.send(
+      JSON.stringify({
+        type: 'MOD_SERVER_RESPONSE',
+        payload: { requestId: message.payload.requestId, state: stopped },
+      }),
+    );
+
+    await expect(result).resolves.toEqual(stopped);
+  });
+
+  it('should reject on an error payload', async () => {
+    const ws = await connect();
+    const messagePromise = waitForMessage(ws);
+    const result = dispatchModServerStatus('m1', state);
+    const message = (await messagePromise) as { payload: { requestId: string } };
+
+    ws.send(
+      JSON.stringify({
+        type: 'MOD_SERVER_RESPONSE',
+        payload: { requestId: message.payload.requestId, error: 'spawn failed' },
+      }),
+    );
+
+    await expect(result).rejects.toThrow('spawn failed');
   });
 });

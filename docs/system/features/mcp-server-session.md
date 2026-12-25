@@ -19,6 +19,8 @@ Subsequent `POST /mcp` requests carrying a known `mcp-session-id` header are rou
 
 `getMcpServer()` creates and returns a new `McpServer` instance on every call. This gives each MCP session its own isolated server with no shared mutable state. To avoid per-session closure leaks, all Zod input schemas are hoisted to module-scope constants (`*Input` consts) and shared across every `McpServer` instance — they are passed into `mcp.tool(...)` calls rather than being reconstructed inline.
 
+The mod tools `listMods`, `startMod` and `stopMod` are registered here too. [mods.md](mods.md) owns their requirements.
+
 ## Response envelope
 
 Every tool handler returns a uniform `McpToolResult` via one of two helpers:

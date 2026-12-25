@@ -14,6 +14,7 @@ import {
 } from './index';
 import { setupTestDb, type TestContext } from '../trpc/test-helpers';
 import { getDb } from '../db/client';
+import { getAppState } from '../trpc/context';
 import { appRouter } from '../trpc/root';
 import { _resetStoreCache } from '../search/qmd-store';
 import {
@@ -81,6 +82,55 @@ describe('MCP Server', () => {
     // so a leftover run could otherwise resolve against the next test's DB.
     await _flushMemoryIndexOnWrite();
     ctx.cleanup();
+  });
+
+  describe('game tools', () => {
+    it('[FR-FEEDBACK-230] createGameToken should return the token once with its project', async () => {
+      const db = getDb();
+      const ws = db.insert(workspaces).values({ name: 'W1', slug: 'w1' }).returning().get();
+      const project = db
+        .insert(projects)
+        .values({ workspaceId: ws.id, name: 'Shanty', slug: 'shanty' })
+        .returning()
+        .get();
+
+      const call = callTool(getMcpServer(), 'createGameToken');
+      const { data } = await call({ projectId: project.id, name: 'deck' });
+
+      expect(data).toEqual({ id: 1, project: 'Shanty', token: expect.stringMatching(/^engy_game_/) });
+    });
+
+    it('[FR-FEEDBACK-240] createGameToken should refuse a caller in a sandbox', async () => {
+      const db = getDb();
+      const ws = db.insert(workspaces).values({ name: 'W1', slug: 'w1' }).returning().get();
+      const project = db
+        .insert(projects)
+        .values({ workspaceId: ws.id, name: 'Shanty', slug: 'shanty' })
+        .returning()
+        .get();
+      getAppState().terminalSessionMeta.set('boxed', {
+        scopeType: 'project',
+        scopeLabel: 'boxed',
+        workingDir: '/tmp',
+        sandboxed: true,
+        cols: 80,
+        rows: 24,
+      });
+
+      const call = callTool(getMcpServer('boxed'), 'createGameToken');
+      const { isError, data } = await call({ projectId: project.id, name: 'deck' });
+
+      expect(isError).toBe(true);
+      expect(data.error).toContain('sandbox');
+    });
+
+    it('[FR-FEEDBACK-230] createGameToken should refuse an unknown project', async () => {
+      const call = callTool(getMcpServer(), 'createGameToken');
+
+      const { isError } = await call({ projectId: 999, name: 'deck' });
+
+      expect(isError).toBe(true);
+    });
   });
 
   describe('[FR-MCP-060] getMcpServer', () => {

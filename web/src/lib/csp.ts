@@ -2,7 +2,7 @@ export function generateNonce(): string {
   return Buffer.from(crypto.randomUUID()).toString('base64');
 }
 
-export function buildCsp(nonce: string, isDev: boolean): string {
+export function buildCsp(nonce: string, isDev: boolean, modsOrigin: string | null = null): string {
   const scriptSrc = ["'self'", `'nonce-${nonce}'`, "'strict-dynamic'"];
   if (isDev) scriptSrc.push("'unsafe-eval'");
 
@@ -16,7 +16,7 @@ export function buildCsp(nonce: string, isDev: boolean): string {
     "connect-src 'self'",
     "worker-src 'self' blob:",
     "frame-ancestors 'none'",
-    "frame-src 'none'",
+    `frame-src ${modsOrigin ?? "'none'"}`,
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",

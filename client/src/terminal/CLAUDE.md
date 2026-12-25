@@ -24,6 +24,11 @@ Server expects these literal short keys — **don't expand to verbose keys** (ba
 | `{ t: 'exit', sessionId, exitCode }` | PTY exited / expired / blocked |
 | `{ t: 'reconnected', sessionId, snapshot }` | Resume with a serialized terminal snapshot |
 | `{ t: 'act', sessionId, state }` | Activity transition (`idle`/`active`/`waiting`/`done`) — for per-project badges; emitted even while suspended |
+| `{ t: 'agentExit', sessionId }` | The agent command ended and the PTY is a plain shell now |
+
+On connect the daemon also sends `{ t: 'sync', sessionIds, activity, agentExited }`.
+
+**Agent-only input**: a shell runs after the agent ends (`runThenShell`), so text the server writes for an agent must never reach it. `runThenShell` prints a private OSC when the command ends, the screen parser sets `agentExited`, and input with `agentOnly: true` (`{ t: 'i' }`) is then dropped. Send server text that did not come from a keyboard with `agentOnly`. An agent the user starts by hand in that shell stays marked.
 
 Use `this.sendToServer?.(JSON.stringify({...}))` — no helper today, but if you add one, keep the wire shape identical.
 
@@ -53,6 +58,6 @@ The `spawn` frame also carries `mcpUrl` and `hookUrl` (the session's own `/mcp/<
 
 ## Tests
 
-- `node-pty` is **mocked** in tests. Don't require a real PTY for unit tests — assert on the mock's spawn args and the sequence of `sendToServer` calls.
+- `agent-exit.test.ts` uses a real PTY and bash. Elsewhere `node-pty` is **mocked** in tests. Don't require a real PTY for unit tests — assert on the mock's spawn args and the sequence of `sendToServer` calls.
 - Session-state transitions (`active` ↔ `suspended`, expiry) and buffer replay are the core invariants to cover.
 - Coverage threshold is 90/85/90/90 across `client/src/**` except `src/index.ts`.

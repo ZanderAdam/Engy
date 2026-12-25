@@ -70,4 +70,16 @@ describe('terminal-inject-priority', () => {
       }
     });
   });
+
+  describe('visible docks only', () => {
+    it('[FR-MODS-280] is not ready when the only primary is hidden', () => {
+      const unregister = registerPrimaryInjectTarget(null, (visibleOnly) => !visibleOnly);
+      try {
+        expect(isPrimaryReadyFor(undefined, true)).toBe(false);
+        expect(isPrimaryReadyFor(undefined)).toBe(true);
+      } finally {
+        unregister();
+      }
+    });
+  });
 });

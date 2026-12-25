@@ -126,7 +126,16 @@ export function MobileIdentityBar({ workspace, project }: MobileIdentityBarProps
       </nav>
 
       <div className="flex shrink-0 items-center pl-1">
-        <MobileHeaderMenu />
+        <MobileHeaderMenu
+          project={
+            workspace &&
+            project && {
+              workspaceId: workspace.id,
+              projectId: project.id,
+              basePath: `/w/${workspace.slug}/projects/${project.slug}`,
+            }
+          }
+        />
       </div>
     </div>
   );

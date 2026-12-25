@@ -183,6 +183,45 @@ export async function readBytesGuarded(
   }
 }
 
+/** Runs `use` on a path that stays on the checked folder, also when a symlink is swapped. */
+export async function withGuardedDir<T>(
+  target: string,
+  check: PathCheck,
+  use: (dir: string) => Promise<T>,
+): Promise<T> {
+  const real = await realpathNearest(target);
+  await check(real);
+  if (!IS_LINUX) return use(real);
+  const handle = await openPinnedDir(real, check);
+  try {
+    return await use(`/proc/self/fd/${handle.fd}`);
+  } finally {
+    await handle.close();
+  }
+}
+
+export async function readRangeGuarded(
+  target: string,
+  check: PathCheck,
+  offset: number,
+  length: number,
+): Promise<{ size: number; mtimeMs: number; bytes: Buffer }> {
+  // O_NONBLOCK: opening a FIFO would otherwise block until a writer appears.
+  const handle = await open(target, constants.O_RDONLY | constants.O_NONBLOCK);
+  try {
+    if (process.platform === 'linux') {
+      await check(await realpath(`/proc/self/fd/${handle.fd}`));
+    }
+    const info = await handle.stat();
+    if (!info.isFile()) throw new Error(`Not a file: ${target}`);
+    const buffer = Buffer.alloc(Math.max(0, Math.min(length, info.size - offset)));
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, offset);
+    return { size: info.size, mtimeMs: info.mtimeMs, bytes: buffer.subarray(0, bytesRead) };
+  } finally {
+    await handle.close();
+  }
+}
+
 export function isInsideOrEqual(candidate: string, root: string): boolean {
   return (
     candidate === root || candidate.startsWith(root.endsWith(path.sep) ? root : root + path.sep)

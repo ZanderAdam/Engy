@@ -34,6 +34,7 @@ import {
 } from '../../project/service';
 import { REVIEW_GUIDE_FILE, readDefaultReviewGuide } from '../../project/review-guide';
 import { loadCustomActions } from '../../project/custom-actions';
+import { createGameToken, listGameTokens, revokeGameToken } from '../../game-feedback/tokens';
 import { isTextPath } from '@/lib/file-types';
 
 function getWorkspace(workspaceSlug: string) {
@@ -763,6 +764,27 @@ export const projectRouter = router({
         throw new TRPCError({ code: 'BAD_REQUEST', message: msg });
       }
     }),
+
+  // ── Game feedback tokens ─────────────────────────────────────────
+
+  createGameToken: publicProcedure
+    .input(z.object({ projectId: z.number(), name: z.string().min(1) }))
+    .mutation(({ input }) => {
+      const created = createGameToken(input.projectId, input.name);
+      if (!created) throw new TRPCError({ code: 'NOT_FOUND', message: 'Project not found' });
+      return created;
+    }),
+
+  listGameTokens: publicProcedure
+    .input(z.object({ projectId: z.number() }))
+    .query(({ input }) => listGameTokens(input.projectId)),
+
+  revokeGameToken: publicProcedure.input(z.object({ id: z.number() })).mutation(({ input }) => {
+    if (!revokeGameToken(input.id)) {
+      throw new TRPCError({ code: 'NOT_FOUND', message: 'Game token not found' });
+    }
+    return { success: true };
+  }),
 
   // ── Completion flow ──────────────────────────────────────────────
 

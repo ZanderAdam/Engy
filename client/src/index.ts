@@ -7,6 +7,7 @@ import { SpecWatcher } from './watcher.js';
 import { BranchWatcher } from './git/branch-watch.js';
 import { TerminalManager } from './terminal/manager.js';
 import { SessionManager } from './terminal/session-manager.js';
+import { stopAllModServers } from './mods/manager.js';
 
 const SERVER_URL = process.env.ENGY_SERVER_URL ?? 'http://localhost:3000';
 const ENGY_DIR = resolveEngyDir();
@@ -106,14 +107,18 @@ function main(): void {
     releasePidFile();
     sessions.stop();
     terminalManager.killAll();
-    Promise.all([specWatcher.closeAll(), branchWatcher.closeAll()]).then(() => {
-      wsClient.close();
-      process.exit(0);
-    });
+    Promise.all([specWatcher.closeAll(), branchWatcher.closeAll(), stopAllModServers()]).then(
+      () => {
+        wsClient.close();
+        process.exit(0);
+      },
+    );
   };
 
   process.on('SIGINT', () => shutdown('SIGINT'));
   process.on('SIGTERM', () => shutdown('SIGTERM'));
+  // Mod servers have their own process groups, so a closed terminal does not reach them.
+  process.on('SIGHUP', () => shutdown('SIGHUP'));
 
   // Crash handlers — log and exit so a process supervisor can restart cleanly
   process.on('uncaughtException', (err) => {

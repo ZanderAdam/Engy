@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
+import { setModTitles } from '@/components/mods/mod-titles';
 import {
   closeOtherTabs,
   closeTabsToRight,
@@ -17,6 +18,8 @@ import {
   TERMINALS_TAB_ID,
   withTerminalsTab,
   type Tab,
+  parseVirtualPath,
+  deriveTabTitle,
 } from './tab-state';
 
 function tab(partial: Partial<Tab> & { virtualPath: string }): Tab {
@@ -520,5 +523,25 @@ describe('auth token in tab paths', () => {
     vi.stubGlobal('window', { localStorage: { getItem: () => JSON.stringify(saved) } });
 
     expect(loadPersisted()?.tabs[0].virtualPath).toBe('/w/ws');
+  });
+});
+
+describe('mod routes', () => {
+  const path = '/w/ws/projects/game/mods/1a2b3c4d-shanties?path=a';
+
+  it('[FR-MODS-120] should read the mod id', () => {
+    expect(parseVirtualPath(path)).toMatchObject({
+      section: 'mods',
+      modId: '1a2b3c4d-shanties',
+    });
+  });
+
+  it('[FR-MODS-120] should title the tab with the mod label once it is known', () => {
+    expect(deriveDocumentTitle(path)).toBe('shanties · game · ws · Engy');
+
+    setModTitles([{ id: '1a2b3c4d-shanties', label: 'Shanty packs' }]);
+
+    expect(deriveDocumentTitle(path)).toBe('Shanty packs · game · ws · Engy');
+    expect(deriveTabTitle(path).segments).toEqual(['ws', 'game', 'Shanty packs']);
   });
 });
