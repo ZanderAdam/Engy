@@ -13,6 +13,7 @@ import { DocDockWatermark } from './doc-dock-watermark';
 import type { DocOutlineState } from './doc-outline';
 import type { DocPanelParams, DocScope, DocTab } from './types';
 import { activateOrAddPanel } from './doc-dock-open';
+import { tabLabel } from './doc-view';
 import { clearLayout, loadLayout, saveLayout } from './doc-dock-storage';
 
 const ENGY_THEME = {
@@ -21,11 +22,6 @@ const ENGY_THEME = {
 };
 
 const TAB_COMPONENTS = { 'doc-tab': DocDockTab };
-
-function basename(filePath: string): string {
-  const parts = filePath.split('/').filter(Boolean);
-  return parts[parts.length - 1] ?? filePath;
-}
 
 export interface DocDockHandle {
   openDoc: (filePath: string) => void;
@@ -89,7 +85,7 @@ export const DocDockManager = forwardRef<DocDockHandle, DocDockManagerProps>(fun
         id: filePath,
         component: 'doc',
         tabComponent: 'doc-tab',
-        title: basename(filePath),
+        title: tabLabel(filePath),
         params: { tab } satisfies DocPanelParams,
         renderer: 'always',
         ...(position && { position }),

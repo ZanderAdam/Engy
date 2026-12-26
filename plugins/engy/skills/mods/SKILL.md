@@ -157,6 +157,6 @@ To let the user look at images or video and comment on them, use the built-in ga
 1. Put the files in one folder inside a repo of the workspace or in the Engy project dir. Subfolders become groups.
 2. Give the user the folder path and this link, on the address where they open Engy: `/w/<workspace slug>/projects/<project slug>/media?dir=<URL-encoded absolute folder>`. Add `&file=<URL-encoded path in the folder>` to open one file.
 
-The user can also pick "View as gallery" in the menu of the folder in Docs or Code. They zoom, pin comments, draw, select files and press Send. You get the paths, the comments and a picture with the marks in your terminal. Reply to a comment with `replyToComment`.
+The user can also pick "View as gallery" in the menu of the folder in Docs or Code. It opens as a document tab there. They zoom, pin comments, draw, select files and press Send. You get the paths, the comments and a picture with the marks in your terminal. Reply to a comment with `replyToComment`.
 
 For audio, or for a page with more than images and video, make a static mod and load the files with `engy.files.read(path, { as: 'blob' })`.

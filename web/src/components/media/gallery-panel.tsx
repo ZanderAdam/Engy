@@ -9,6 +9,7 @@ import type { MediaThread } from '@/lib/media-feedback';
 import { cn } from '@/lib/utils';
 import { fileNameOf } from './gallery-layout';
 import { MediaComments } from './media-comments';
+import { useBottomBarMark } from './media-pane-active';
 import type { MediaCommentActions } from './use-media-comments';
 import { useSendMedia } from './use-send-media';
 
@@ -39,6 +40,7 @@ export function GalleryPanel({
   onClear,
 }: GalleryPanelProps) {
   const { send, sending, target } = useSendMedia();
+  const bottomBarMark = useBottomBarMark();
   const keyboardInset = useKeyboardInset();
   const [expanded, setExpanded] = useState(false);
   const single = items.length === 1 ? items[0] : null;
@@ -47,7 +49,7 @@ export function GalleryPanel({
   return (
     <aside
       aria-label="Selection"
-      data-bottom-bar
+      {...bottomBarMark}
       className={cn(
         'absolute flex flex-col border-border bg-background',
         compact

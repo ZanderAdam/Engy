@@ -5,7 +5,7 @@ order: 22
 
 # Media View
 
-Images and videos open in one viewer in Docs and Code. The viewer can zoom, pan, pin comments and draw. **View as gallery** in a folder menu shows all images and videos of a folder on one canvas. **Send** puts the file paths, the comments and a picture with the marks in an agent terminal, without Enter. It works in every project with no setup. The phone is the main use case.
+Images and videos open in one viewer in Docs and Code. The viewer can zoom, pan, pin comments and draw. **View as gallery** in a folder menu shows all images and videos of a folder on one canvas, in a document tab. The path of that tab ends with a slash. **Send** puts the file paths, the comments and a picture with the marks in an agent terminal, without Enter. It works in every project with no setup. The phone is the main use case.
 
 ## Parts
 
@@ -16,9 +16,9 @@ Images and videos open in one viewer in Docs and Code. The viewer can zoom, pan,
 | tRPC `media.list`, `media.marks`, `media.editMarks`; table `mediaMarks` | `web/src/server/trpc/routers/media.ts`, `web/src/server/db/schema.ts` |
 | Mark types, `media://` paths, URL builders, terminal text | `web/src/lib/{media,media-feedback}.ts` |
 | Viewer, phone bars, marks, comments | `web/src/components/media/{media-viewer,file-media-viewer,media-stage,media-toolbar,phone-bars,media-comments}.tsx`, `use-viewport.ts`, `use-mark-tools.ts` |
-| Gallery and its page | `web/src/components/media/{media-page,media-gallery,gallery-canvas,gallery-item,gallery-panel,gallery-toolbar}.tsx`, `gallery-{layout,selection}.ts` |
+| Gallery, its document tab and its page | `web/src/components/media/{gallery-tab,media-page,folder-media,media-gallery,gallery-canvas,gallery-item,gallery-panel,gallery-toolbar}.tsx`, `gallery-{layout,selection}.ts` |
 | Send | `web/src/components/media/{use-send-media,use-media-target}.ts`, `render-picture.ts` |
-| Folder menu | `web/src/components/file-tree-item-actions.tsx`, `web/src/components/media/use-open-gallery.ts` |
+| Folder menu | `web/src/components/file-tree-item-actions.tsx`; tab paths in `web/src/components/docs/doc-view.ts` |
 
 ## Files and security
 
@@ -58,13 +58,15 @@ The viewer and the gallery use the phone layout on a phone and in a pane narrowe
 | FR-MEDIA-180 | WHEN the user swipes sideways with the pan tool on a touch screen while the media is at fit scale, the viewer SHALL go to the previous or next file. |
 | FR-MEDIA-185 | WHEN the user double taps with the pan tool, the viewer SHALL zoom in at that point from the fit view, and SHALL go back to fit from a closer view. |
 | FR-MEDIA-190 | WHILE a page shows a bar marked `data-bottom-bar` (the phone tool bar of the viewer, or the selection panel of the gallery), the system SHALL hide the floating shell terminal button. |
-| FR-MEDIA-200 | WHEN the user picks "View as gallery" on a folder in a project or workspace, or "Open folder as gallery" in the viewer, the system SHALL open a page with its own URL that shows the media of the folder in groups by subfolder. |
+| FR-MEDIA-200 | WHEN the user picks "View as gallery" on a folder in a project or workspace, or "Open folder as gallery" in the viewer, the system SHALL open a document tab next to the other tabs of Docs or Code that shows the media of the folder in groups by subfolder. Closing that tab SHALL bring the other documents back. |
 | FR-MEDIA-210 | WHEN one item is selected, the gallery SHALL show its comments and let the user add one; on a phone, after the user presses "Comment". |
 | FR-MEDIA-220 | The gallery SHALL mark items that have open comments or drawings. |
-| FR-MEDIA-230 | WHEN the user opens an item, the system SHALL show it in the viewer and keep the selection for the way back. |
+| FR-MEDIA-230 | WHEN the user opens an item, the system SHALL show it in the viewer and keep the selection for the way back; the back button of the viewer and the Back of the browser SHALL both return to the gallery. |
 | FR-MEDIA-240 | WHILE the gallery is on a phone or in a pane narrower than 560 px, it SHALL show 2 columns that fill the width, start at the top and scroll like a page. |
 | FR-MEDIA-250 | WHEN the user taps an item on a touch screen, the gallery SHALL select it, and a second tap on the only selected item SHALL open it. |
 | FR-MEDIA-260 | WHEN the user long presses an item, or presses "Select" in the phone layout, the gallery SHALL let each tap add or remove an item. |
+| FR-MEDIA-270 | WHEN the user zooms the gallery so far that a preview has fewer pixels than the screen shows, the gallery SHALL load the original image, for at most 24 images, on a phone or touch screen only for the 4 images nearest to the middle and not at the start zoom; an image at 200% of its own pixels or more SHALL show hard pixels, like the viewer. |
+| FR-MEDIA-280 | The system SHALL also have a gallery page at `/w/<workspace>[/projects/<project>]/media?dir=<folder>[&file=<path>]`, so an agent can give a link to a folder. |
 | FR-MEDIA-300 | WHEN the user sends media, the system SHALL paste the file paths and the new comments of open threads without Enter; for a file with marks or pins it SHALL also make a PNG with the marks and pin numbers, store it with the terminal image upload and paste its path. |
 | FR-MEDIA-310 | The numbers on the PNG SHALL match the numbers in the text. |
 | FR-MEDIA-320 | WHEN the PNG is over the upload limit, the system SHALL make it smaller until it fits. |

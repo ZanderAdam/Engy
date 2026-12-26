@@ -14,3 +14,15 @@ export function usePanelActive(api: DockviewPanelApi): boolean {
 
   return isActive;
 }
+
+/** True for each panel on screen. A panel stays mounted when another tab covers it. */
+export function usePanelVisible(api: DockviewPanelApi): boolean {
+  const [isVisible, setVisible] = useState(api.isVisible);
+
+  useEffect(() => {
+    const subscription = api.onDidVisibilityChange((event) => setVisible(event.isVisible));
+    return () => subscription.dispose();
+  }, [api]);
+
+  return isVisible;
+}

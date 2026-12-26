@@ -35,5 +35,5 @@ export function usePhoneCanvas(canvas: PhoneCanvas) {
     setView((current) => clampView(current, { width, height }, container, bottomSpace));
   }, [enabled, view, width, height, containerWidth, containerHeight, bottomSpace, setView]);
 
-  return { reset };
+  return { reset, startScale: start.scale };
 }

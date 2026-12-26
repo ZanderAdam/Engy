@@ -32,6 +32,7 @@ describe('DocDockActions', () => {
       ),
     );
     for (const file of ['a.md', 'b.md', 'c.md', 'b.md']) act(() => dock.current?.openDoc(file));
+    return dock;
   }
 
   function openTabs() {
@@ -88,5 +89,24 @@ describe('DocDockActions', () => {
     mountDock(false);
     expect(openTabs()).toEqual(['a.md', 'b.md', 'c.md']);
     expect(container.querySelector(MENU_BUTTON)).toBeNull();
+  });
+
+  it('[FR-MEDIA-200] should open a gallery next to the documents and close it with its x', () => {
+    const dock = mountDock(false);
+    act(() => dock.current?.openDoc('shots/'));
+    expect(openTabs()).toEqual(['a.md', 'b.md', 'c.md', 'shots']);
+
+    const buttons = container.querySelectorAll<HTMLButtonElement>('[aria-label="Close document"]');
+    act(() => buttons[buttons.length - 1].click());
+
+    expect(openTabs()).toEqual(['a.md', 'b.md', 'c.md']);
+  });
+
+  it('[FR-MEDIA-200] should close the gallery of a deleted folder', () => {
+    const dock = mountDock(false);
+    act(() => dock.current?.openDoc('art/shots/'));
+    act(() => dock.current?.closeDocsUnder('art'));
+
+    expect(openTabs()).toEqual(['a.md', 'b.md', 'c.md']);
   });
 });

@@ -1,17 +1,13 @@
 'use client';
 
 import { useEffect, useReducer, useState } from 'react';
-import { RiFileTextLine, RiCloseLine } from '@remixicon/react';
+import { RiFileTextLine, RiCloseLine, RiGalleryLine } from '@remixicon/react';
 import type { IDockviewPanelHeaderProps } from 'dockview';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { TabCloseMenu } from '@/components/tabs/tab-close-menu';
 import { closeGroupPanels } from './doc-tab-close';
+import { fileView, tabLabel } from './doc-view';
 import type { DocPanelParams, DocTab } from './types';
-
-function basename(filePath: string): string {
-  const parts = filePath.split('/').filter(Boolean);
-  return parts[parts.length - 1] ?? filePath;
-}
 
 export function DocDockTab({
   api,
@@ -48,6 +44,7 @@ export function DocDockTab({
 
   const groupPanels = api.group.panels;
   const index = groupPanels.findIndex((p) => p.id === api.id);
+  const Icon = fileView(tab.filePath) === 'gallery' ? RiGalleryLine : RiFileTextLine;
 
   return (
     <TabCloseMenu
@@ -62,11 +59,11 @@ export function DocDockTab({
         className="group flex h-full max-w-[180px] items-center gap-1.5 px-2.5 text-xs"
         onMouseDown={handleMouseDown}
       >
-        <RiFileTextLine className="size-[11px] shrink-0" />
+        <Icon className="size-[11px] shrink-0" />
         <TooltipProvider>
           <Tooltip>
             <TooltipTrigger asChild>
-              <span className="min-w-0 truncate">{basename(tab.filePath)}</span>
+              <span className="min-w-0 truncate">{tabLabel(tab.filePath)}</span>
             </TooltipTrigger>
             <TooltipContent side="bottom">
               <p className="font-mono">{tab.filePath}</p>

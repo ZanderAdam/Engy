@@ -1,7 +1,7 @@
+import { MEDIA_PREVIEW_EDGE } from '@/lib/media';
 import { readAll, type ServedFile } from '../lib/serve-range';
 
 const MAX_SOURCE_BYTES = 50 * 1024 * 1024;
-const MAX_EDGE = 512;
 const MAX_RESIZES = 3;
 
 let running = 0;
@@ -24,7 +24,7 @@ async function resize(source: Buffer): Promise<Buffer> {
   const { default: sharp } = await import('sharp');
   return sharp(source)
     .rotate()
-    .resize(MAX_EDGE, MAX_EDGE, { fit: 'inside', withoutEnlargement: true })
+    .resize(MEDIA_PREVIEW_EDGE, MEDIA_PREVIEW_EDGE, { fit: 'inside', withoutEnlargement: true })
     .webp()
     .toBuffer();
 }

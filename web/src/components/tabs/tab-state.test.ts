@@ -549,7 +549,7 @@ describe('mod routes', () => {
 describe('tab-state media route', () => {
   const project = '/w/eng/projects/initial/media?dir=%2Frepo%2Fshots';
 
-  it('[FR-MEDIA-200] should parse the gallery route of a project and of a workspace', () => {
+  it('[FR-MEDIA-280] should parse the gallery route of a project and of a workspace', () => {
     expect(parseVirtualPath(project)).toEqual({
       workspace: 'eng',
       project: 'initial',

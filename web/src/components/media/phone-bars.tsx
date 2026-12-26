@@ -24,6 +24,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
 import { MARK_COLORS } from './mark-drawing';
+import { useBottomBarMark } from './media-pane-active';
 import { COLOR_NAMES, TOOLS, type MediaToolbarProps } from './media-toolbar';
 
 function TouchButton({ className, ...props }: ComponentProps<typeof Button>) {
@@ -124,11 +125,12 @@ export function PhoneTopBar(props: MediaToolbarProps) {
 /** Within thumb reach: the tools, undo and Send. Colours show only while drawing. */
 export function PhoneToolBar(props: MediaToolbarProps) {
   const { tool, color, marksReady } = props;
+  const bottomBarMark = useBottomBarMark();
   const drawing = tool !== 'pan' && tool !== 'pin';
 
   return (
     <div
-      data-bottom-bar
+      {...bottomBarMark}
       className="shrink-0 touch-manipulation border-t border-border pb-[env(safe-area-inset-bottom)]"
     >
       {drawing && !props.commentsOpen && (

@@ -3,6 +3,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { trpc } from '@/lib/trpc';
+import { joinFolder } from '@/lib/media';
 import { useCloseFilesDrawer } from '@/components/layout/files-drawer-context';
 import { TreeView, type TreeDataItem } from '@/components/tree-view';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -26,7 +27,7 @@ import {
 } from '@remixicon/react';
 import { fileIcon } from '@/components/file-icon';
 import { ItemActions } from '@/components/file-tree-item-actions';
-import { useOpenGallery } from '@/components/media/use-open-gallery';
+import { galleryTabPath } from '@/components/docs/doc-view';
 import { useOnFileChange, useWatchPaths } from '@/contexts/events-context';
 import { isPathInside, withMarkdownExtension } from '@/components/docs/new-doc-name';
 
@@ -212,7 +213,13 @@ function DocsSectionPanel({
     section,
   );
 
-  const openGallery = useOpenGallery();
+  const openGallery = useCallback(
+    (folder: string) => {
+      onSelectFile(galleryTabPath(joinFolder(section, folder)));
+      closeFilesDrawer();
+    },
+    [onSelectFile, closeFilesDrawer, section],
+  );
   const galleryMenu = useCallback(
     (dirPath: string) => (
       <ItemActions
@@ -220,7 +227,7 @@ function DocsSectionPanel({
         itemPath={dirPath}
         itemName={dirPath.split('/').pop() || label}
         rootAbsPath={sectionDir}
-        onOpenGallery={(rel) => openGallery(rel ? `${sectionDir}/${rel}` : sectionDir)}
+        onOpenGallery={openGallery}
         size="xs"
       />
     ),

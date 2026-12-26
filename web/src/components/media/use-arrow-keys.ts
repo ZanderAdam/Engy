@@ -1,15 +1,13 @@
 'use client';
 
-import { createContext, useContext, useEffect } from 'react';
+import { useContext, useEffect } from 'react';
 import { useOptionalTab } from '@/components/tabs/tab-context';
 import { isEditableTarget } from './editable-target';
-
-/** Off for a viewer that shares the screen with another one and does not have the focus. */
-export const ArrowKeysEnabled = createContext(true);
+import { MediaPaneActive } from './media-pane-active';
 
 export function useArrowKeys(onStep: (step: number) => void) {
   const isTabActive = useOptionalTab()?.isActive ?? true;
-  const enabled = useContext(ArrowKeysEnabled);
+  const enabled = useContext(MediaPaneActive);
 
   useEffect(() => {
     if (!isTabActive || !enabled) return;

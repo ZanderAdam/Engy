@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CELL_SIZE,
   clampView,
+  itemsWithOriginal,
   layoutGallery,
   nearestToCenter,
   viewShowing,
@@ -132,6 +133,29 @@ describe('gallery layout', () => {
 
       expect(first.y * start.scale).toBeLessThan(phone.height);
       expect(first.y).toBeGreaterThan(layout.items[0].y);
+    });
+  });
+
+  describe('itemsWithOriginal', () => {
+    const size = { width: 390, height: 700 };
+    const images = layoutGallery(many, size, 2).items;
+    const originals = (scale: number, pixelRatio: number, limit = 4) =>
+      itemsWithOriginal(images, { view: { x: 0, y: 0, scale }, size, pixelRatio, limit });
+
+    it.each([
+      ['a phone at the start view', 0.75, 3, 0],
+      ['a phone after a small zoom', 1, 3, 4],
+      ['a desktop at 100%', 1, 1, 0],
+      ['a dense desktop screen at 150%', 1.5, 2, 4],
+      ['a desktop at 300%', 3, 1, 4],
+    ])('[FR-MEDIA-270] should count the pixels of the screen: %s', (_, scale, ratio, count) => {
+      expect(originals(scale, ratio)).toHaveLength(count);
+    });
+
+    it('[FR-MEDIA-270] should pick the images nearest to the middle', () => {
+      const [first] = originals(1, 3, 1);
+
+      expect(Math.abs(first.y + first.height / 2 - size.height / 2)).toBeLessThan(first.height);
     });
   });
 });

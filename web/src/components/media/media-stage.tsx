@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils';
 import type { Pin } from './mark-drawing';
 import { MarkLayer } from './mark-layer';
 import { MediaElement } from './media-element';
-import type { Size, Viewport } from './viewport';
+import { PIXELATED_FROM_SCALE, type Size, type Viewport } from './viewport';
 
 const STAGE_STYLE = {
   WebkitTouchCallout: 'none',
@@ -74,7 +74,7 @@ export function MediaStage({
             width: content?.width,
             height: content?.height,
             transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
-            imageRendering: view.scale >= 2 ? 'pixelated' : 'auto',
+            imageRendering: view.scale >= PIXELATED_FROM_SCALE ? 'pixelated' : 'auto',
             visibility: content ? 'visible' : 'hidden',
           }}
           onSize={onSize}

@@ -15,6 +15,9 @@ export interface Viewport {
   scale: number;
 }
 
+/** From this zoom on, an image shows its pixels instead of a blur. */
+export const PIXELATED_FROM_SCALE = 2;
+
 interface ScaleLimits {
   min: number;
   max: number;

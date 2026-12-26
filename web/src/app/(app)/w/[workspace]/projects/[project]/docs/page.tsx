@@ -8,11 +8,12 @@ import {
 } from '@/components/tabs/tab-context';
 import { trpc } from '@/lib/trpc';
 import { DirFileTree } from '@/components/dir-browser';
-import { joinFolder, useOpenGallery } from '@/components/media/use-open-gallery';
+import { OPEN_ITEM_PARAM } from '@/components/media/gallery-tab';
 import { ThreePanelLayout } from '@/components/layout/three-panel-layout';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { DocDockManager, type DocDockHandle } from '@/components/docs/doc-dock-manager';
 import { ProjectDocDockPanel } from '@/components/docs/doc-dock-project-panel';
+import { galleryTabPath } from '@/components/docs/doc-view';
 import { DocsSidebar } from '@/components/docs/docs-sidebar';
 import { useDocDockHandlers } from '@/components/docs/use-doc-dock-handlers';
 import type { DocOutlineState } from '@/components/docs/doc-outline';
@@ -38,7 +39,6 @@ export default function ProjectDocsPage() {
     setSidebarCollapsed(isMobile);
   }
 
-  const openGallery = useOpenGallery();
   const dockRef = useRef<DocDockHandle>(null);
   const [activeFile, setActiveFile] = useState<string | null>(initialFile);
   const [outline, setOutline] = useState<DocOutlineState | null>(null);
@@ -59,6 +59,7 @@ export default function ProjectDocsPage() {
       const p = new URLSearchParams(searchParams.toString());
       if (file) p.set('file', file);
       else p.delete('file');
+      p.delete(OPEN_ITEM_PARAM);
       const qs = p.toString();
       nav.push(
         `/w/${params.workspace}/projects/${params.project}/docs${qs ? `?${qs}` : ''}`,
@@ -111,7 +112,7 @@ export default function ProjectDocsPage() {
                 onDeleteFile={onDeleteFile}
                 onRenameDir={onRenameDir}
                 onDeleteDir={onDeleteDir}
-                onOpenGallery={(subDir) => openGallery(joinFolder(projectDir, subDir))}
+                onOpenGallery={(subDir) => onSelectFile(galleryTabPath(subDir))}
                 label="Files"
                 headerExtra={headerExtra}
               />

@@ -15,7 +15,8 @@ import { useIsMobile } from '@/hooks/use-mobile';
 import { useProjectWorktreeMap } from '@/hooks/use-project-worktree-map';
 import { Button } from '@/components/ui/button';
 import { getLanguageFromPath } from '@/components/editor/language-map';
-import { fileView } from '@/components/docs/doc-view';
+import { fileView, galleryFolder, galleryTabPath } from '@/components/docs/doc-view';
+import { GalleryTab } from '@/components/media/gallery-tab';
 import { FileMediaViewer } from '@/components/media/file-media-viewer';
 import { UnsupportedFilePreview } from '@/components/editor/unsupported-file-preview';
 import type { CursorPosition } from '@/components/editor/monaco-code-editor';
@@ -76,6 +77,8 @@ export function CodePage({ workspaceSlug, projectSlug }: CodePageProps) {
 
   const selectedFile = tabs.active;
   const kind = selectedFile ? fileView(selectedFile) : null;
+  const galleryTabs = tabs.state.tabs.filter((tab) => fileView(tab) === 'gallery');
+  const isTextFile = kind === 'markdown' || kind === 'text';
 
   // Persist repo, open tabs and view prefs together whenever any change.
   useEffect(() => {
@@ -174,7 +177,7 @@ export function CodePage({ workspaceSlug, projectSlug }: CodePageProps) {
       filePath: selectedFile!,
       worktreePath: overrideWorktreePath,
     },
-    { enabled: !!selectedRepo && !!selectedFile && kind !== 'media' && kind !== 'binary', retry: false },
+    { enabled: !!selectedRepo && isTextFile, retry: false },
   );
 
   const { status: saveStatus, save } = useAutoSave(selectedRepo, selectedFile, overrideWorktreePath);
@@ -272,15 +275,28 @@ export function CodePage({ workspaceSlug, projectSlug }: CodePageProps) {
             <EditorTabsBar tabs={tabs} />
 
             <div className="flex-1 min-h-0">
+              {/* Hidden, not removed: the zoom, the selection and a typed comment stay. */}
+              {effectiveRoot &&
+                galleryTabs.map((tab) => (
+                  <div key={tab} className="h-full" hidden={tab !== selectedFile}>
+                    <GalleryTab
+                      rootDir={effectiveRoot}
+                      folder={galleryFolder(tab)}
+                      active={tab === selectedFile}
+                      visible={tab === selectedFile}
+                    />
+                  </div>
+                ))}
               {!selectedFile || !effectiveRoot ? (
                 <div className="flex h-full items-center justify-center">
                   <p className="text-sm text-muted-foreground">Select a file to edit</p>
                 </div>
-              ) : kind === 'media' ? (
+              ) : kind === 'gallery' ? null : kind === 'media' ? (
                 <FileMediaViewer
                   rootDir={effectiveRoot}
                   filePath={selectedFile}
                   onOpenFile={tabs.replace}
+                  onOpenGallery={(folder) => tabs.open(galleryTabPath(folder))}
                 />
               ) : kind === 'binary' ? (
                 <UnsupportedFilePreview fileName={selectedFile.split('/').pop() ?? selectedFile} />
@@ -297,7 +313,7 @@ export function CodePage({ workspaceSlug, projectSlug }: CodePageProps) {
               )}
             </div>
 
-            {selectedFile && (
+            {selectedFile && kind !== 'gallery' && (
               <EditorStatusBar
                 language={language}
                 cursor={cursor}

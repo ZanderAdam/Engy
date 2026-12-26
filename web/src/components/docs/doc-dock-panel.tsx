@@ -6,9 +6,10 @@ import { trpc } from '@/lib/trpc';
 import { DynamicDocumentEditor } from '@/components/editor/dynamic-document-editor';
 import { EngyThreadStore } from '@/components/editor/document-editor';
 import { FileContentPreview } from '@/components/editor/file-content-preview';
+import { GalleryTab } from '@/components/media/gallery-tab';
 import { FileMediaViewer } from '@/components/media/file-media-viewer';
-import { usePanelActive } from './use-panel-active';
-import { fileView } from './doc-view';
+import { usePanelActive, usePanelVisible } from './use-panel-active';
+import { fileView, galleryFolder, galleryTabPath } from './doc-view';
 import { useOnFileChange, useWatchPaths } from '@/contexts/events-context';
 import { useDocDock } from './doc-dock-context';
 import { usePanelOutline } from './use-panel-outline';
@@ -18,6 +19,7 @@ import type { DocPanelParams } from './types';
 export function WorkspaceDocDockPanel({ params, api }: IDockviewPanelProps<DocPanelParams>) {
   const { scope, repos, openDoc, renameDoc } = useDocDock();
   const isActive = usePanelActive(api);
+  const isVisible = usePanelVisible(api);
   const { editorRef, onOutlineChange } = usePanelOutline(api);
   const { workspaceSlug, rootDir } = scope;
   const filePath = params.tab.filePath;
@@ -31,7 +33,7 @@ export function WorkspaceDocDockPanel({ params, api }: IDockviewPanelProps<DocPa
 
   const utils = trpc.useUtils();
 
-  useWatchPaths(workspaceSlug, [`${rootDir}/${filePath}`]);
+  useWatchPaths(workspaceSlug, kind === 'gallery' ? [] : [`${rootDir}/${filePath}`]);
 
   useOnFileChange(
     useCallback(
@@ -92,13 +94,26 @@ export function WorkspaceDocDockPanel({ params, api }: IDockviewPanelProps<DocPa
 
   const fileName = filePath.split('/').pop() ?? filePath;
 
+  if (kind === 'gallery') {
+    return (
+      <GalleryTab
+        rootDir={rootDir}
+        folder={galleryFolder(filePath)}
+        active={isActive}
+        visible={isVisible}
+      />
+    );
+  }
+
   if (kind === 'media') {
     return (
       <FileMediaViewer
         rootDir={rootDir}
         filePath={filePath}
         onOpenFile={(next) => renameDoc(filePath, next)}
-        keyboard={isActive}
+        onOpenGallery={(folder) => openDoc(galleryTabPath(folder))}
+        active={isActive}
+        visible={isVisible}
       />
     );
   }

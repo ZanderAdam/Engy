@@ -8,6 +8,7 @@ import { ProjectFrontmatter } from '@/components/projects/project-frontmatter';
 import { SpecTasks } from '@/components/specs/spec-tasks';
 import { DynamicDocumentEditor } from '@/components/editor/dynamic-document-editor';
 import { EngyThreadStore } from '@/components/editor/document-editor';
+import { GalleryTab } from '@/components/media/gallery-tab';
 import { FileMediaViewer } from '@/components/media/file-media-viewer';
 import { TextFileEditor } from '@/components/editor/text-file-editor';
 import { LivePageView } from '@/components/editor/live-page-view';
@@ -17,13 +18,14 @@ import { useOnFileChange, useWatchPaths } from '@/contexts/events-context';
 import { useVirtualSearchParams } from '@/components/tabs/tab-context';
 import { useDocDock } from './doc-dock-context';
 import { usePanelOutline } from './use-panel-outline';
-import { usePanelActive } from './use-panel-active';
-import { fileView } from './doc-view';
+import { usePanelActive, usePanelVisible } from './use-panel-active';
+import { fileView, galleryFolder, galleryTabPath } from './doc-view';
 import type { DocPanelParams } from './types';
 
 export function ProjectDocDockPanel({ params, api }: IDockviewPanelProps<DocPanelParams>) {
-  const { scope, repos, renameDoc } = useDocDock();
+  const { scope, repos, openDoc, renameDoc } = useDocDock();
   const isActive = usePanelActive(api);
+  const isVisible = usePanelVisible(api);
   const { editorRef, onOutlineChange } = usePanelOutline(api);
   const { workspaceSlug, projectSlug } = scope;
   if (!projectSlug) throw new Error('ProjectDocDockPanel requires project scope');
@@ -54,7 +56,7 @@ export function ProjectDocDockPanel({ params, api }: IDockviewPanelProps<DocPane
   // projectDir is absolute (and worktree-resolved when `?wt` is active).
   useWatchPaths(
     workspaceSlug,
-    projectData?.projectDir ? [`${projectData.projectDir}/${filePath}`] : [],
+    projectData?.projectDir && kind !== 'gallery' ? [`${projectData.projectDir}/${filePath}`] : [],
   );
 
   useOnFileChange(
@@ -156,7 +158,7 @@ export function ProjectDocDockPanel({ params, api }: IDockviewPanelProps<DocPane
   let isContentReady: boolean;
   if (isSpecMd) {
     isContentReady = !isSpecLoading;
-  } else if (kind === 'media' || kind === 'binary') {
+  } else if (kind === 'gallery' || kind === 'media' || kind === 'binary') {
     isContentReady = true;
   } else {
     isContentReady = !isFileLoading;
@@ -169,13 +171,18 @@ export function ProjectDocDockPanel({ params, api }: IDockviewPanelProps<DocPane
         <p className="text-sm text-muted-foreground">Loading...</p>
       </div>
     );
+  } else if (kind === 'gallery') {
+    editor = (
+      <GalleryTab rootDir={scope.rootDir} folder={galleryFolder(filePath)} active={isActive} visible={isVisible} />
+    );
   } else if (kind === 'media') {
     editor = (
       <FileMediaViewer
         rootDir={scope.rootDir}
         filePath={filePath}
         onOpenFile={(next) => renameDoc(filePath, next)}
-        keyboard={isActive}
+        onOpenGallery={(folder) => openDoc(galleryTabPath(folder))}
+        active={isActive} visible={isVisible}
       />
     );
   } else if (kind === 'binary') {

@@ -38,6 +38,10 @@ export interface MediaRef {
   path: string;
 }
 
+export function joinFolder(rootDir: string, relPath: string): string {
+  return relPath ? `${rootDir}/${relPath}` : rootDir;
+}
+
 export function mediaAbsolutePath({ dir, path }: MediaRef): string {
   return `${dir.replace(/\/+$/, '')}/${path}`;
 }
@@ -58,21 +62,14 @@ interface MediaUrlOptions {
 
 export const MEDIA_API_PATH = '/api/media';
 
+/** Longest side of a preview, in pixels. */
+export const MEDIA_PREVIEW_EDGE = 512;
+
 export function mediaFileUrl({ dir, path }: MediaRef, options: MediaUrlOptions = {}): string {
   const params = new URLSearchParams({ dir, path });
   if (options.version !== undefined) params.set('v', String(options.version));
   if (options.preview) params.set('preview', '1');
   return `${MEDIA_API_PATH}/file?${params}`;
-}
-
-export function mediaPageHref(
-  { workspaceSlug, projectSlug }: { workspaceSlug: string; projectSlug?: string },
-  { dir, path }: { dir: string; path?: string },
-): string {
-  const params = new URLSearchParams({ dir });
-  if (path) params.set('file', path);
-  const base = projectSlug ? `/w/${workspaceSlug}/projects/${projectSlug}` : `/w/${workspaceSlug}`;
-  return `${base}/media?${params}`;
 }
 
 export interface MarkEdit {

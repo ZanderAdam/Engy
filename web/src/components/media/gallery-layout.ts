@@ -1,9 +1,11 @@
+import { MEDIA_PREVIEW_EDGE } from '@/lib/media';
 import type { Size, Viewport } from './viewport';
 
 export const CELL_SIZE = 240;
 const CAPTION_HEIGHT = 28;
 export const GROUP_HEADER_HEIGHT = 40;
 const GAP = 16;
+const PREVIEW_STRETCH = 1.25;
 const ITEM_HEIGHT = CELL_SIZE + CAPTION_HEIGHT;
 
 interface GalleryFile {
@@ -170,6 +172,27 @@ export function clampView(
   const y = clampAxis(view.y, height, containerSize.height, GAP / 2);
   if (x === view.x && y === view.y) return view;
   return { ...view, x, y };
+}
+
+/** True when the preview would look blurred at this zoom. */
+function needsOriginal(scale: number, pixelRatio: number): boolean {
+  return CELL_SIZE * scale * pixelRatio > MEDIA_PREVIEW_EDGE * PREVIEW_STRETCH;
+}
+
+interface OriginalsView {
+  view: Viewport;
+  size: Size;
+  pixelRatio: number;
+  limit: number;
+}
+
+/** The visible items that load the file itself, because a preview would look blurred. */
+export function itemsWithOriginal(
+  images: GalleryItemBox[],
+  { view, size, pixelRatio, limit }: OriginalsView,
+): GalleryItemBox[] {
+  if (!needsOriginal(view.scale, pixelRatio)) return [];
+  return nearestToCenter(images, view, size, limit);
 }
 
 /** The items closest to the middle of the container. */

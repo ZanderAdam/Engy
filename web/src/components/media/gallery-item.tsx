@@ -10,7 +10,7 @@ import {
   RiVideoLine,
 } from '@remixicon/react';
 import { mediaKind } from '@/lib/file-types';
-import { mediaFileUrl, type MediaRef } from '@/lib/media';
+import { MEDIA_PREVIEW_EDGE, mediaFileUrl, type MediaRef } from '@/lib/media';
 import { cn } from '@/lib/utils';
 import { CELL_SIZE, fileNameOf, type GalleryItemBox } from './gallery-layout';
 import { useLongPress } from './use-long-press';
@@ -28,7 +28,10 @@ interface GalleryItemProps {
   item: GalleryItemBox;
   /** The media cookie is set, so a media URL may load. */
   ready: boolean;
-  large: boolean;
+  /** Loads the file itself, not the small preview. */
+  original: boolean;
+  /** An image of this size or smaller, in its own pixels, shows hard pixels like the viewer. */
+  pixelatedUpTo: number;
   /** A new value loads the thumbnail again, also after a failure. */
   reload: number;
   /** A video past the budget shows an icon, to keep memory low. */
@@ -57,19 +60,21 @@ function stopOnLeave(event: ReactPointerEvent<HTMLVideoElement>) {
 function Thumbnail({
   media,
   mtime,
-  large,
+  original,
+  pixelatedUpTo,
   loadVideo,
   onRenew,
 }: {
   media: MediaRef;
   mtime: number;
-  large: boolean;
+  original: boolean;
+  pixelatedUpTo: number;
   loadVideo: boolean;
   onRenew: () => Promise<boolean>;
 }) {
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
-  const [pixelArt, setPixelArt] = useState(false);
+  const [loaded, setLoaded] = useState<{ edge: number; original: boolean }>();
   const isVideo = mediaKind(media.path) === 'video';
 
   const onError = () => {
@@ -111,20 +116,24 @@ function Thumbnail({
     );
   }
 
+  // An image that fills the preview is larger than it, so its own size is not known yet.
+  const sizeKnown = !!loaded && (loaded.original || loaded.edge < MEDIA_PREVIEW_EDGE);
+  const pixelated = sizeKnown && loaded.edge <= Math.max(pixelatedUpTo, CELL_SIZE / 2);
+
   return (
     // eslint-disable-next-line @next/next/no-img-element -- the media route sizes its own preview
     <img
       key={attempt}
-      src={mediaFileUrl(media, { preview: !large, version: mtime })}
+      src={mediaFileUrl(media, { preview: !original, version: mtime })}
       alt=""
       draggable={false}
       loading="lazy"
       className={cn(
         'pointer-events-none size-full object-contain',
-        pixelArt && '[image-rendering:pixelated]',
+        pixelated && '[image-rendering:pixelated]',
       )}
       onLoad={({ currentTarget: { naturalWidth, naturalHeight } }) =>
-        setPixelArt(Math.max(naturalWidth, naturalHeight) <= CELL_SIZE / 2)
+        setLoaded({ edge: Math.max(naturalWidth, naturalHeight), original })
       }
       onError={onError}
     />
@@ -135,7 +144,8 @@ export const GalleryItem = memo(function GalleryItem({
   dir,
   item,
   ready,
-  large,
+  original,
+  pixelatedUpTo,
   reload,
   loadVideo,
   multi,
@@ -187,7 +197,8 @@ export const GalleryItem = memo(function GalleryItem({
             key={`${item.mtime}:${reload}`}
             media={{ dir, path: item.path }}
             mtime={item.mtime}
-            large={large}
+            original={original}
+            pixelatedUpTo={pixelatedUpTo}
             loadVideo={loadVideo}
             onRenew={onRenew}
           />

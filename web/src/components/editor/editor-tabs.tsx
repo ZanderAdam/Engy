@@ -1,6 +1,7 @@
 'use client';
 
 import { RiArrowLeftSLine, RiArrowRightSLine, RiCloseLine } from '@remixicon/react';
+import { tabLabel } from '@/components/docs/doc-view';
 import { cn } from '@/lib/utils';
 import { TabCloseMenu } from '@/components/tabs/tab-close-menu';
 import type { EditorTabsController } from './use-editor-tabs';
@@ -17,10 +18,6 @@ interface EditorTabsProps {
   onCloseAll: () => void;
   onBack: () => void;
   onForward: () => void;
-}
-
-function basename(path: string): string {
-  return path.split('/').pop() || path;
 }
 
 function EditorTabs({
@@ -76,21 +73,21 @@ function EditorTabs({
                 onClick={() => onSelect(path)}
                 title={path}
                 className={cn(
-                  'group flex shrink-0 cursor-pointer items-center gap-1.5 border-r border-border px-3 text-xs',
+                  'group flex shrink-0 cursor-pointer items-center gap-1.5 border-r border-border px-3 text-xs max-md:min-w-30 max-md:pr-1',
                   isActive
                     ? 'bg-muted text-foreground'
                     : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground',
                 )}
               >
-                <span className="font-mono">{basename(path)}</span>
+                <span className="font-mono">{tabLabel(path)}</span>
                 <button
                   type="button"
-                  aria-label={`Close ${basename(path)}`}
+                  aria-label={`Close ${tabLabel(path)}`}
                   onClick={(e) => {
                     e.stopPropagation();
                     onClose(path);
                   }}
-                  className="flex size-4 items-center justify-center rounded-sm text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground group-hover:opacity-100"
+                  className="flex size-4 items-center justify-center rounded-sm text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground group-hover:opacity-100 max-md:ml-auto max-md:size-8 max-md:opacity-100"
                 >
                   <RiCloseLine className="size-3.5" />
                 </button>

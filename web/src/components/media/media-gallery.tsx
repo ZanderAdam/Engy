@@ -9,12 +9,13 @@ import { GalleryItem, type ItemTap } from './gallery-item';
 import {
   CELL_SIZE,
   fileNameOf,
+  itemsWithOriginal,
   layoutGallery,
   nearestToCenter,
   viewShowing,
   visibleItems,
 } from './gallery-layout';
-import type { Size } from './viewport';
+import { PIXELATED_FROM_SCALE, type Size } from './viewport';
 import { GalleryPanel } from './gallery-panel';
 import {
   clickSelection,
@@ -40,8 +41,10 @@ const PANEL_WIDTH_PX = 288;
 const PHONE_BAR_PX = 100;
 const MAX_SCALE = 8;
 const TOUCH_VIDEO_LIMIT = 4;
-/** On screen size past which the preview looks blurred. */
-const ORIGINAL_FROM_PX = 600;
+const TOUCH_ORIGINAL_LIMIT = 4;
+const ORIGINAL_LIMIT = 24;
+/** A step, so that a zoom does not render each item at each frame. */
+const PIXEL_STEP = 32;
 
 /** The part of the canvas that the selection panel does not cover. */
 function uncovered(size: Size, compact: boolean): Size {
@@ -69,12 +72,14 @@ function Notice({
 
 interface MediaGalleryProps {
   dir: string;
-  /** False while the viewer covers the gallery. */
+  /** Takes the keys. False while the viewer covers the gallery. */
   active: boolean;
+  /** False in a hidden tab and under the viewer: then it holds no large files. */
+  visible: boolean;
   onOpen: (path: string) => void;
 }
 
-export function MediaGallery({ dir, active, onOpen }: MediaGalleryProps) {
+export function MediaGallery({ dir, active, visible: visibleOnScreen, onOpen }: MediaGalleryProps) {
   const list = useMediaList(dir);
   const session = useMediaSession();
   const [filter, setFilter] = useState('');
@@ -177,12 +182,29 @@ export function MediaGallery({ dir, active, onOpen }: MediaGalleryProps) {
     void list.refetch();
   };
 
-  const large = !lowMemory && CELL_SIZE * viewport.view.scale > ORIGINAL_FROM_PX;
   const visible = size ? visibleItems(layout, viewport.view, size, MARGIN_PX) : [];
   let videos = visible.filter((item) => mediaKind(item.path) === 'video');
   if (lowMemory && size) {
-    videos = nearestToCenter(videos, viewport.view, size, active ? TOUCH_VIDEO_LIMIT : 0);
+    videos = nearestToCenter(videos, viewport.view, size, visibleOnScreen ? TOUCH_VIDEO_LIMIT : 0);
   }
+  const originalLimit = lowMemory ? TOUCH_ORIGINAL_LIMIT : ORIGINAL_LIMIT;
+  // The start view of a phone with a dense screen would else load originals on each scroll.
+  const zoomedIn = !compact || viewport.view.scale > phone.startScale * 1.05;
+  const sharp =
+    size && visibleOnScreen && zoomedIn
+      ? itemsWithOriginal(
+          visible.filter((item) => mediaKind(item.path) === 'image'),
+          {
+            view: viewport.view,
+            size,
+            pixelRatio: window.devicePixelRatio,
+            limit: originalLimit,
+          },
+        )
+      : [];
+  const originals = new Set(sharp.map((item) => item.path));
+  const cellPixels = CELL_SIZE * viewport.view.scale;
+  const pixelatedUpTo = Math.floor(cellPixels / PIXELATED_FROM_SCALE / PIXEL_STEP) * PIXEL_STEP;
   const loadedVideos = new Set(videos.map((item) => item.path));
   const openCount = (path: string) =>
     feedback.openCounts.get(mediaDocumentPath({ dir, path })) ?? 0;
@@ -237,7 +259,8 @@ export function MediaGallery({ dir, active, onOpen }: MediaGalleryProps) {
               dir={dir}
               item={item}
               ready={session.ready}
-              large={large}
+              original={originals.has(item.path)}
+              pixelatedUpTo={pixelatedUpTo}
               reload={reload}
               loadVideo={loadedVideos.has(item.path)}
               multi={multi}
