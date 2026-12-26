@@ -23,6 +23,7 @@ import {
 } from './src/server/ws/terminal-session-store';
 import { attachMCP, isMcpPath } from './src/server/mcp/index';
 import { handleGameFeedbackRequest, isGameFeedbackPath } from './src/server/game-feedback/http';
+import { handleMediaRequest, isMediaPath } from './src/server/media/http';
 import { requeueFeedback } from './src/server/game-feedback/delivery';
 import { isHookPath, handleHookRequest, readBody } from './src/server/hooks/index';
 import {
@@ -123,6 +124,12 @@ app.prepare().then(async () => {
     // Checks a game token of its own; no other Engy credential applies.
     if (isGameFeedbackPath(url.pathname)) {
       handleGameFeedbackRequest(state, req, res);
+      return;
+    }
+
+    // Does its own auth; no other gate applies.
+    if (isMediaPath(url.pathname)) {
+      void handleMediaRequest(state, req, res);
       return;
     }
 

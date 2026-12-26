@@ -8,6 +8,7 @@ import {
 } from '@/components/tabs/tab-context';
 import { trpc } from '@/lib/trpc';
 import { DirFileTree } from '@/components/dir-browser';
+import { joinFolder, useOpenGallery } from '@/components/media/use-open-gallery';
 import { ThreePanelLayout } from '@/components/layout/three-panel-layout';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { DocDockManager, type DocDockHandle } from '@/components/docs/doc-dock-manager';
@@ -37,6 +38,7 @@ export default function ProjectDocsPage() {
     setSidebarCollapsed(isMobile);
   }
 
+  const openGallery = useOpenGallery();
   const dockRef = useRef<DocDockHandle>(null);
   const [activeFile, setActiveFile] = useState<string | null>(initialFile);
   const [outline, setOutline] = useState<DocOutlineState | null>(null);
@@ -109,6 +111,7 @@ export default function ProjectDocsPage() {
                 onDeleteFile={onDeleteFile}
                 onRenameDir={onRenameDir}
                 onDeleteDir={onDeleteDir}
+                onOpenGallery={(subDir) => openGallery(joinFolder(projectDir, subDir))}
                 label="Files"
                 headerExtra={headerExtra}
               />

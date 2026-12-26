@@ -27,5 +27,6 @@ One doc per major feature area, ordered for top-to-bottom reading. Each doc carr
 - [pr-review.md](pr-review.md) — In-app PR review — review worktrees, the review page, file classes, review guide, and the split between Engy comments and GitHub drafts.
 - [game-feedback.md](game-feedback.md) — Feedback from a running game — the game token, the `/game-feedback` endpoint, the saved report files, and delivery to an agent terminal or a task.
 - [mods.md](mods.md) — Engy mods — small apps in project tabs, the mod host, the engy.* browser API, the sandbox for mod servers, and the MCP tools.
+- [media-view.md](media-view.md) — The built-in viewer for images and videos, the folder gallery, comment pins and drawing, the media file route, and Send to terminal.
 
 <!-- INDEX END -->

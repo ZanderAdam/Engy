@@ -8,6 +8,14 @@ const IMAGE_MIME: Record<string, string> = {
   avif: 'image/avif',
 };
 
+const VIDEO_MIME: Record<string, string> = {
+  mp4: 'video/mp4',
+  m4v: 'video/mp4',
+  webm: 'video/webm',
+  ogv: 'video/ogg',
+  mov: 'video/quicktime',
+};
+
 /**
  * Extensions rendered as plain text in the document editor. Markdown is handled
  * separately (rich editor); everything here gets the read/write text viewer.
@@ -56,7 +64,8 @@ export function isImagePath(filePath: string): boolean {
 
 /** MIME type for a previewable image path, or null if the extension is not a supported image. */
 export function imageMimeType(filePath: string): string | null {
-  return IMAGE_MIME[extensionOf(filePath)] ?? null;
+  const ext = extensionOf(filePath);
+  return Object.hasOwn(IMAGE_MIME, ext) ? IMAGE_MIME[ext] : null;
 }
 
 /**
@@ -78,4 +87,20 @@ export function fileKind(filePath: string): FileKind {
   if (isImagePath(filePath)) return 'image';
   if (isTextPath(filePath)) return 'text';
   return 'binary';
+}
+
+export type MediaKind = 'image' | 'video';
+
+function videoMimeType(filePath: string): string | null {
+  const ext = extensionOf(filePath);
+  return Object.hasOwn(VIDEO_MIME, ext) ? VIDEO_MIME[ext] : null;
+}
+
+export function mediaMimeType(filePath: string): string | null {
+  return imageMimeType(filePath) ?? videoMimeType(filePath);
+}
+
+export function mediaKind(filePath: string): MediaKind | null {
+  if (isImagePath(filePath)) return 'image';
+  return videoMimeType(filePath) ? 'video' : null;
 }

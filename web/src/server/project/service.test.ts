@@ -6,7 +6,6 @@ import { getDb } from '../db/client';
 import { workspaces, projects, tasks } from '../db/schema';
 import {
   listProjectFiles,
-  readProjectImage,
   initProjectDir,
   removeProjectDir,
   getProjectSpec,
@@ -171,35 +170,6 @@ describe('project service', () => {
       fs.writeFileSync(path.join(projDir, 'b.txt'), 'b');
       expect(() => renameProjectFile(workspace, 'auth-feature', 'a.txt', 'b.txt')).toThrow(
         'already exists',
-      );
-    });
-  });
-
-  describe('readProjectImage', () => {
-    beforeEach(() => {
-      initProjectDir(workspace, 'auth-feature');
-      const projDir = path.join(ctx.tmpDir, 'test', 'projects', 'auth-feature');
-      fs.writeFileSync(path.join(projDir, 'diagram.png'), Buffer.from(PNG_1X1_BASE64, 'base64'));
-    });
-
-    it('should return a base64 data URI for an image', () => {
-      const dataUri = readProjectImage(workspace, 'auth-feature', 'diagram.png');
-      expect(dataUri).toBe(`data:image/png;base64,${PNG_1X1_BASE64}`);
-    });
-
-    it('should reject non-image files', () => {
-      expect(() => readProjectImage(workspace, 'auth-feature', 'spec.md')).toThrow(
-        'Not a supported image',
-      );
-    });
-
-    it('should throw for a missing image', () => {
-      expect(() => readProjectImage(workspace, 'auth-feature', 'missing.png')).toThrow('not found');
-    });
-
-    it('should reject path traversal', () => {
-      expect(() => readProjectImage(workspace, 'auth-feature', '../../secret.png')).toThrow(
-        'Path traversal',
       );
     });
   });

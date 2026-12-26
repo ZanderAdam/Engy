@@ -62,13 +62,15 @@ function isOnScreen(el: HTMLElement | null): boolean {
   );
 }
 
-interface InjectEvent {
+export interface InjectEvent {
   context: string;
   terminalId?: string;
   tabId?: string;
   /** Set by whichever manager writes the text. Read back synchronously after
    * dispatch to tell "delivered" from "silently dropped". */
   handled?: boolean;
+  /** False when the socket was closed and the text is lost. */
+  written?: boolean;
   /** Only report the target: the manager sets `sessionId` and writes nothing. */
   resolveOnly?: boolean;
   visibleOnly?: boolean;
@@ -77,6 +79,24 @@ interface InjectEvent {
   title?: string;
   /** The terminal is connected, so a write reaches its process. */
   ready?: boolean;
+}
+
+/** Writes the text into the chosen terminal, or only reports what it is. */
+export function answerInject(
+  detail: InjectEvent,
+  sessionId: string,
+  tab: TerminalTab | undefined,
+  actions: Pick<TerminalActions, 'write'>,
+): void {
+  if (detail.resolveOnly) {
+    detail.sessionId = sessionId;
+    detail.agent = !!tab?.scope.agentType;
+    detail.title = tab && resolveTerminalName(tab);
+    detail.ready = tab?.status === 'active';
+  } else {
+    detail.written = actions.write(detail.context);
+  }
+  detail.handled = true;
 }
 
 interface OpenEvent {
@@ -572,14 +592,7 @@ export function TerminalManager({ onCollapse, onReveal, defaultScope, extraDropd
       });
       if (!targetId) return;
 
-      if (detail.resolveOnly) {
-        const tab = tabsRef.current.get(targetId);
-        detail.sessionId = targetId;
-        detail.agent = !!tab?.scope.agentType;
-        detail.title = tab && resolveTerminalName(tab);
-        detail.ready = tab?.status === 'active';
-      } else tabWsRefs.current.get(targetId)!.write(detail.context);
-      detail.handled = true;
+      answerInject(detail, targetId, tabsRef.current.get(targetId), tabWsRefs.current.get(targetId)!);
     }
 
     window.addEventListener('terminal:inject', onInject);

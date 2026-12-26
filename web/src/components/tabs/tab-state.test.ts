@@ -545,3 +545,24 @@ describe('mod routes', () => {
     expect(deriveTabTitle(path).segments).toEqual(['ws', 'game', 'Shanty packs']);
   });
 });
+
+describe('tab-state media route', () => {
+  const project = '/w/eng/projects/initial/media?dir=%2Frepo%2Fshots';
+
+  it('[FR-MEDIA-200] should parse the gallery route of a project and of a workspace', () => {
+    expect(parseVirtualPath(project)).toEqual({
+      workspace: 'eng',
+      project: 'initial',
+      section: 'media',
+    });
+    expect(parseVirtualPath('/w/eng/media?dir=%2Fdocs')).toEqual({
+      workspace: 'eng',
+      section: 'media',
+    });
+  });
+
+  it('should name the tab and the document after the folder', () => {
+    expect(deriveTabTitle(project).segments).toEqual(['eng', 'initial', 'Media: shots']);
+    expect(deriveDocumentTitle(project)).toBe('Media: shots · initial · eng · Engy');
+  });
+});

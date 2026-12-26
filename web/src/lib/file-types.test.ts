@@ -6,6 +6,8 @@ import {
   isMarkdownPath,
   isTextPath,
   fileKind,
+  mediaKind,
+  mediaMimeType,
 } from './file-types';
 
 describe('file-types', () => {
@@ -118,6 +120,23 @@ describe('file-types', () => {
       expect(fileKind('LICENSE')).toBe('text');
       expect(fileKind('archive.zip')).toBe('binary');
       expect(fileKind('movie.mp4')).toBe('binary');
+    });
+  });
+
+  describe('mediaKind', () => {
+    it('should name images and videos and nothing else', () => {
+      expect(mediaKind('shots/a.PNG')).toBe('image');
+      expect(mediaKind('runs/b.webm')).toBe('video');
+      expect(mediaKind('c.wav')).toBeNull();
+      expect(mediaKind('c.constructor')).toBeNull();
+    });
+  });
+
+  describe('mediaMimeType', () => {
+    it('should give the type of images and videos', () => {
+      expect(mediaMimeType('a.svg')).toBe('image/svg+xml');
+      expect(mediaMimeType('a.mp4')).toBe('video/mp4');
+      expect(mediaMimeType('a.html')).toBeNull();
     });
   });
 });

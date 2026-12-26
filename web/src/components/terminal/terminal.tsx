@@ -27,7 +27,8 @@ import { useOptionalVoice } from "@/components/voice/voice-context";
 import { tokenSubprotocols } from "@/lib/client-auth";
 
 export interface TerminalActions {
-  write: (data: string) => void;
+  /** False when the data did not reach an open socket. */
+  write: (data: string) => boolean;
   kill: () => void;
   focus: () => boolean;
 }
@@ -263,7 +264,8 @@ export function TerminalInstance({ tab, xtermTheme, onStatusChange, onReady, onO
     document.addEventListener('visibilitychange', handleDocumentVisible);
 
     const actions: TerminalActions = {
-      write: (data) => socketRef.current?.send(JSON.stringify({ t: 'i', sessionId, d: data })),
+      write: (data) =>
+        socketRef.current?.send(JSON.stringify({ t: 'i', sessionId, d: data })) ?? false,
       kill: () => socketRef.current?.send(JSON.stringify({ t: 'kill', sessionId })),
       focus: () => {
         term.focus();

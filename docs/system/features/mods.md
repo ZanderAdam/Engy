@@ -16,6 +16,7 @@ A mod is a folder with a `mod.json` and a page. Engy shows it in a project, next
 | Find mods, read `mod.json` | `web/src/server/mods/loader.ts` |
 | Mod host: tickets, cookies, page policy, static files, bundling, proxy | `web/src/server/mods/{host,session,page-policy,static-files,bundle,server-proxy}.ts` |
 | Browser API `/engy.js` and its Engy side | `web/src/server/mods/engy-js.ts`, `web/src/components/mods/{bridge,use-mod-bridge,target}.ts` |
+| Byte ranges and cache validators, shared with the media view | `web/src/server/lib/serve-range.ts` |
 | Tabs, menus, mod page | `web/src/components/mods/`, `web/src/components/layout/` |
 | Trust and server state | `web/src/server/mods/{servers,server-state}.ts`, table `modTrust` |
 | Run and sandbox mod servers | `client/src/mods/{manager,sandbox,sandbox-bridge}` |

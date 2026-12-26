@@ -91,8 +91,14 @@ function deriveTitleSegments(virtualPath: string): string[] {
   const parts: string[] = [workspace];
   if (project) parts.push(project);
   if (modId) parts.push(modTitle(modId));
+  else if (section === 'media') parts.push(mediaTitle(virtualPath));
   else if (section) parts.push(section);
   return parts;
+}
+
+function mediaTitle(virtualPath: string): string {
+  const folder = basenameFromPath(searchParam(virtualPath, 'dir'));
+  return folder ? `Media: ${folder}` : 'Media';
 }
 
 interface TabTitle {
@@ -130,6 +136,7 @@ export function deriveDocumentTitle(virtualPath: string): string {
   }
   const parts: string[] = [];
   if (modId) parts.push(modTitle(modId));
+  else if (section === 'media') parts.push(mediaTitle(virtualPath));
   else if (section) parts.push(section.charAt(0).toUpperCase() + section.slice(1));
   if (project) {
     const wt = searchParam(virtualPath, 'wt');

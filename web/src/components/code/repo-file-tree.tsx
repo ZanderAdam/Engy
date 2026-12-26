@@ -5,6 +5,7 @@ import { trpc } from '@/lib/trpc';
 import { toast } from 'sonner';
 import { useCloseFilesDrawer } from '@/components/layout/files-drawer-context';
 import { FileTree } from '@/components/file-tree';
+import { joinFolder, useOpenGallery } from '@/components/media/use-open-gallery';
 import {
   flattenLoadedDirs,
   hideGitDir,
@@ -42,6 +43,7 @@ export function RepoFileTree({
 }: RepoFileTreeProps) {
   const trpcUtils = trpc.useUtils();
   const closeFilesDrawer = useCloseFilesDrawer();
+  const openGallery = useOpenGallery();
   const [loaded, setLoaded] = useState<Map<string, LoadedDir>>(new Map());
   const [isRefreshing, setIsRefreshing] = useState(false);
 
@@ -208,6 +210,7 @@ export function RepoFileTree({
       onSelectFile={onSelectFile}
       rootAbsPath={rootDir}
       onDirClick={handleDirClick}
+      onOpenGallery={(relDir) => openGallery(joinFolder(rootDir, relDir))}
       searchFiles={searchFiles}
       canManageFile={allFilesManageable}
       onCreateFile={handleCreateFile}

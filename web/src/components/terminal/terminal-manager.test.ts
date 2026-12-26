@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { resolveInjectTarget, reduceServerActivity } from './terminal-manager';
+import { answerInject, resolveInjectTarget, reduceServerActivity, type InjectEvent } from './terminal-manager';
 import type { TerminalTab } from './types';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -362,5 +362,15 @@ describe('inject target of a dock that is not on screen', () => {
     });
 
     expect(target).toBeNull();
+  });
+});
+
+describe('answerInject', () => {
+  it('[FR-MEDIA-340] should report a write that did not reach an open socket', () => {
+    const detail: InjectEvent = { context: 'text', terminalId: 's' };
+
+    answerInject(detail, 's', undefined, { write: () => false });
+
+    expect(detail).toMatchObject({ handled: true, written: false });
   });
 });

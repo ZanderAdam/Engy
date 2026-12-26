@@ -2,14 +2,9 @@
 
 import { signOut } from 'next-auth/react';
 import { RiLogoutBoxRLine } from '@remixicon/react';
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from '@/components/ui/tooltip';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { useLoginEnabled } from '@/contexts/login-context';
-import { clearClientToken } from '@/lib/client-auth';
+import { clearClientToken, closeMediaSession } from '@/lib/client-auth';
 
 /** Rendered only when the login screen is enabled — there is nothing to sign out of otherwise. */
 export function SignOutButton() {
@@ -27,6 +22,7 @@ export function SignOutButton() {
               // Drop this browser's copy of the bearer token too. Note the token
               // itself is not rotated, so anyone who obtained it another way
               // keeps access — see the README follow-up.
+              await closeMediaSession();
               clearClientToken();
               await signOut({ redirect: false });
               window.location.assign('/login');

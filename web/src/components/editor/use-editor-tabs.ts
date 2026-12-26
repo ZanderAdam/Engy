@@ -11,6 +11,7 @@ import {
   navigateBack,
   navigateForward,
   openTab,
+  replaceActiveTab,
   type TabsState,
 } from './open-tabs';
 
@@ -27,6 +28,8 @@ export interface EditorTabsController {
   canBack: boolean;
   canForward: boolean;
   open: (path: string) => void;
+  /** Opens `path` in place of the active tab. */
+  replace: (path: string) => void;
   close: (path: string) => void;
   closeOthers: (path: string) => void;
   closeToRight: (path: string) => void;
@@ -41,6 +44,7 @@ export function useEditorTabs(initial: TabsState = emptyTabsState): EditorTabsCo
   const open = useCallback((path: string) => {
     if (path) setState((s) => openTab(s, path));
   }, []);
+  const replace = useCallback((path: string) => setState((s) => replaceActiveTab(s, path)), []);
   const close = useCallback((path: string) => setState((s) => closeTab(s, path)), []);
   const closeOthers = useCallback((path: string) => setState((s) => closeOtherTabs(s, path)), []);
   const closeToRight = useCallback(
@@ -57,6 +61,7 @@ export function useEditorTabs(initial: TabsState = emptyTabsState): EditorTabsCo
     canBack: canGoBack(state),
     canForward: canGoForward(state),
     open,
+    replace,
     close,
     closeOthers,
     closeToRight,

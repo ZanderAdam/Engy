@@ -144,16 +144,21 @@ describe('mod terminal target', () => {
   describe('paste', () => {
     const writes: string[] = [];
     let ready = true;
+    let open = true;
     const manager = (e: Event) => {
       const detail = (e as CustomEvent).detail;
       if (detail.resolveOnly) detail.ready = ready;
-      else writes.push(detail.context);
+      else {
+        detail.written = open;
+        if (open) writes.push(detail.context);
+      }
     };
     window.addEventListener('terminal:inject', manager);
 
     afterEach(() => {
       writes.length = 0;
       ready = true;
+      open = true;
       vi.useRealTimers();
     });
 
@@ -177,6 +182,30 @@ describe('mod terminal target', () => {
 
       expect(reveal).toHaveBeenCalledWith('a');
       expect(writes).toHaveLength(1);
+    });
+
+    it('[FR-MEDIA-340] should wait for an open socket before it reports a paste', async () => {
+      vi.useFakeTimers();
+      open = false;
+
+      let done = false;
+      const paste = pasteIntoTerminal('a', 'hi', vi.fn()).then(() => (done = true));
+      await vi.advanceTimersByTimeAsync(300);
+      expect(done).toBe(false);
+      open = true;
+      await vi.advanceTimersByTimeAsync(100);
+      await paste;
+
+      expect(writes).toHaveLength(1);
+    });
+
+    it('[FR-MEDIA-340] should fail when the socket stays closed', async () => {
+      vi.useFakeTimers();
+      open = false;
+
+      const done = expect(pasteIntoTerminal('a', 'hi', vi.fn())).rejects.toThrow('did not connect');
+      await vi.advanceTimersByTimeAsync(11_000);
+      await done;
     });
 
     it('[FR-MODS-290] should fail when the terminal does not connect', async () => {

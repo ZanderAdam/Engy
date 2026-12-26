@@ -2,7 +2,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { eq, and } from 'drizzle-orm';
 import { isClosedTaskStatus } from '@/lib/task-status';
-import { readImageAsDataUri } from '../files/image';
 import { getWorkspaceDir } from '../engy-dir/init';
 import { getDb } from '../db/client';
 import { tasks, projects, workspaces } from '../db/schema';
@@ -300,22 +299,6 @@ export function readProjectFile(
   }
 
   return fs.readFileSync(resolved, 'utf-8');
-}
-
-export function readProjectImage(
-  workspace: Workspace,
-  projectSlug: string,
-  filePath: string,
-): string {
-  const dir = projectsDir(workspace);
-  const projDir = validatePath(dir, projectSlug);
-  const resolved = validatePath(projDir, filePath);
-
-  if (!fs.existsSync(resolved)) {
-    throw new Error(`File "${filePath}" not found in project "${projectSlug}"`);
-  }
-
-  return readImageAsDataUri(resolved, filePath);
 }
 
 export function writeProjectFile(

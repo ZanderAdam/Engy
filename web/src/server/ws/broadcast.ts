@@ -146,6 +146,11 @@ interface CommentChangeEvent {
   };
 }
 
+interface MediaMarksChangeEvent {
+  type: 'MEDIA_MARKS_CHANGE';
+  payload: { documentPath: string };
+}
+
 interface CommentLiveChangeEvent {
   type: 'COMMENT_LIVE_CHANGE';
   payload: {
@@ -202,6 +207,7 @@ type ServerEvent =
   | TerminalWorkersChangeEvent
   | VoiceSpeakEvent
   | CommentChangeEvent
+  | MediaMarksChangeEvent
   | CommentLiveChangeEvent
   | UsageChangeEvent;
 
@@ -364,6 +370,10 @@ export function broadcastVoiceSpeak(payload: VoiceSpeakEvent['payload']): void {
 
 export function broadcastCommentChange(documentPath: string, threadId: string): void {
   broadcastEvent({ type: 'COMMENT_CHANGE', payload: { documentPath, threadId } });
+}
+
+export function broadcastMediaMarksChange(documentPath: string): void {
+  broadcastEvent({ type: 'MEDIA_MARKS_CHANGE', payload: { documentPath } });
 }
 
 export function broadcastCommentLiveChange(

@@ -1,6 +1,6 @@
 ---
 name: mods
-description: "This skill should be used when the user wants a custom page or tool inside Engy, such as 'make a mod', 'add a tab that shows my balance runs', 'make a dashboard for this project', 'show these images so I can pick', 'make a review page', 'put this small web app in Engy', or 'fix/remove a mod'. It writes a mod folder with mod.json in a repo, in the Engy project dir or in the global mods folder, static or with a server, and checks it with listMods. Also use it before you start any http.server to show files to the user. Not for header buttons that run one command (use engy:actions)."
+description: "This skill should be used when the user wants a custom page or tool inside Engy, such as 'make a mod', 'add a tab that shows my balance runs', 'make a dashboard for this project', 'make a review page', 'put this small web app in Engy', or 'fix/remove a mod'. It writes a mod folder with mod.json in a repo, in the Engy project dir or in the global mods folder, static or with a server, and checks it with listMods. Also use it before you start any http.server to show files to the user. Not for header buttons that run one command (use engy:actions)."
 ---
 
 # Engy Mods
@@ -152,10 +152,11 @@ File paths are relative to the container, not to the mod folder. `send` only pas
 
 ## Review pages
 
-To let the user look at images, video or audio and pick some, use the gallery mod. **Never start an `http.server`** or another one-off web server for a review page.
+To let the user look at images or video and comment on them, use the built-in gallery. Do not make a mod for it. **Never start an `http.server`** or another one-off web server for a review page.
 
-1. Find the gallery mod in `listMods` and `startMod` it. Take its local server URL (`localUrl`) and page URL (`pageUrl`).
-2. `POST <localUrl>/api/galleries` with JSON `{ "title": "...", "dir": "...", "notes": "..." }` (`notes` is optional). The answer is `{ "id", "page_path" }`.
-3. Give the user `pageUrl` plus `?path=<URL-encoded page_path>`.
+1. Put the files in one folder inside a repo of the workspace or in the Engy project dir. Subfolders become groups.
+2. Give the user the folder path and this link, on the address where they open Engy: `/w/<workspace slug>/projects/<project slug>/media?dir=<URL-encoded absolute folder>`. Add `&file=<URL-encoded path in the folder>` to open one file.
 
-The gallery can read only folders under `~/dev`. If `listMods` shows no gallery mod, make a static mod and load the files with `engy.files.read(path, { as: 'blob' })`.
+The user can also pick "View as gallery" in the menu of the folder in Docs or Code. They zoom, pin comments, draw, select files and press Send. You get the paths, the comments and a picture with the marks in your terminal. Reply to a comment with `replyToComment`.
+
+For audio, or for a page with more than images and video, make a static mod and load the files with `engy.files.read(path, { as: 'blob' })`.

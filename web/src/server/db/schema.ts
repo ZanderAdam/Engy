@@ -11,6 +11,7 @@ import { relations } from 'drizzle-orm';
 import type { GhPrCheck } from '@engy/common';
 // Type-only, relative (not `@/`) so drizzle-kit can load this file standalone.
 import type { WorkspaceAgentSettings } from '../../lib/agent-types';
+import type { MediaMark } from '../../lib/media';
 
 // ── Workspaces ──────────────────────────────────────────────────────
 
@@ -1145,6 +1146,16 @@ export const inboxEvents = sqliteTable(
     index('idx_inbox_events_item_at').on(table.itemId, table.at),
   ],
 );
+
+// ── Media marks ─────────────────────────────────────────────────────
+
+export const mediaMarks = sqliteTable('media_marks', {
+  documentPath: text('document_path').primaryKey(),
+  marks: text('marks', { mode: 'json' }).$type<MediaMark[]>().notNull(),
+  updatedAt: text('updated_at')
+    .notNull()
+    .$defaultFn(() => new Date().toISOString()),
+});
 
 // ── Users ───────────────────────────────────────────────────────────
 

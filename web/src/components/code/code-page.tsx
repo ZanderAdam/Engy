@@ -15,8 +15,9 @@ import { useIsMobile } from '@/hooks/use-mobile';
 import { useProjectWorktreeMap } from '@/hooks/use-project-worktree-map';
 import { Button } from '@/components/ui/button';
 import { getLanguageFromPath } from '@/components/editor/language-map';
-import { fileKind } from '@/lib/file-types';
-import { NonTextFileView } from '@/components/editor/non-text-file-view';
+import { fileView } from '@/components/docs/doc-view';
+import { FileMediaViewer } from '@/components/media/file-media-viewer';
+import { UnsupportedFilePreview } from '@/components/editor/unsupported-file-preview';
 import type { CursorPosition } from '@/components/editor/monaco-code-editor';
 import { EditorTabsBar } from '@/components/editor/editor-tabs';
 import { useEditorTabs } from '@/components/editor/use-editor-tabs';
@@ -74,7 +75,7 @@ export function CodePage({ workspaceSlug, projectSlug }: CodePageProps) {
   const [cursor, setCursor] = useState<CursorPosition | null>(null);
 
   const selectedFile = tabs.active;
-  const kind = selectedFile ? fileKind(selectedFile) : null;
+  const kind = selectedFile ? fileView(selectedFile) : null;
 
   // Persist repo, open tabs and view prefs together whenever any change.
   useEffect(() => {
@@ -173,20 +174,7 @@ export function CodePage({ workspaceSlug, projectSlug }: CodePageProps) {
       filePath: selectedFile!,
       worktreePath: overrideWorktreePath,
     },
-    { enabled: !!selectedRepo && !!selectedFile && kind !== 'image' && kind !== 'binary', retry: false },
-  );
-
-  const {
-    data: imageData,
-    isLoading: imageLoading,
-    error: imageError,
-  } = trpc.file.readImage.useQuery(
-    {
-      repoDir: selectedRepo!,
-      filePath: selectedFile!,
-      worktreePath: overrideWorktreePath,
-    },
-    { enabled: !!selectedRepo && !!selectedFile && kind === 'image', retry: false },
+    { enabled: !!selectedRepo && !!selectedFile && kind !== 'media' && kind !== 'binary', retry: false },
   );
 
   const { status: saveStatus, save } = useAutoSave(selectedRepo, selectedFile, overrideWorktreePath);
@@ -288,12 +276,14 @@ export function CodePage({ workspaceSlug, projectSlug }: CodePageProps) {
                 <div className="flex h-full items-center justify-center">
                   <p className="text-sm text-muted-foreground">Select a file to edit</p>
                 </div>
-              ) : kind === 'image' || kind === 'binary' ? (
-                <NonTextFileView
-                  kind={kind}
-                  fileName={selectedFile.split('/').pop() ?? selectedFile}
-                  image={{ isLoading: imageLoading, error: imageError, dataUri: imageData?.dataUri }}
+              ) : kind === 'media' ? (
+                <FileMediaViewer
+                  rootDir={effectiveRoot}
+                  filePath={selectedFile}
+                  onOpenFile={tabs.replace}
                 />
+              ) : kind === 'binary' ? (
+                <UnsupportedFilePreview fileName={selectedFile.split('/').pop() ?? selectedFile} />
               ) : (
                 <DynamicMonacoCodeEditor
                   content={fileData?.content ?? ''}

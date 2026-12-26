@@ -61,7 +61,7 @@ export function MobileHeader({ workspace, project, onOpenManageWorktrees }: Mobi
   const modId = activeModId(pathname, basePath);
   const currentMod = mods.find((m) => m.id === modId);
   const enabledSections = sections.filter((s) => !s.disabled);
-  const sectionPosition = `${enabledSections.findIndex((s) => s.segment === current.segment) + 1}/${enabledSections.length}`;
+  const sectionIndex = enabledSections.findIndex((s) => s.segment === current.segment);
 
   function sectionHref(segment: string): string {
     return projectHref({ pathname, basePath, search: searchParams }, segment);
@@ -92,7 +92,11 @@ export function MobileHeader({ workspace, project, onOpenManageWorktrees }: Mobi
                 </span>
                 <RiArrowDownSLine className="size-3.5" />
               </span>
-              {!modId && <span className="text-xs text-muted-foreground">{sectionPosition}</span>}
+              {!modId && sectionIndex >= 0 && (
+                <span className="text-xs text-muted-foreground">
+                  {sectionIndex + 1}/{enabledSections.length}
+                </span>
+              )}
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent

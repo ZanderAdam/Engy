@@ -81,10 +81,11 @@ export class ReconnectingSocket {
     this.connect();
   }
 
-  send(data: string): void {
-    if (this.ws?.readyState === this.WebSocketImpl.OPEN) {
-      this.ws.send(data);
-    }
+  /** False when the socket is not open: the data is dropped, not queued. */
+  send(data: string): boolean {
+    if (this.ws?.readyState !== this.WebSocketImpl.OPEN) return false;
+    this.ws.send(data);
+    return true;
   }
 
   get readyState(): number {

@@ -39,6 +39,14 @@ export function openTab(state: TabsState, path: string): TabsState {
   return { tabs, active: path, ...pushHistory(state, path) };
 }
 
+export function replaceActiveTab(state: TabsState, path: string): TabsState {
+  const { active } = state;
+  if (!active || active === path) return openTab(state, path);
+  if (state.tabs.includes(path)) return openTab(closeTab(state, active), path);
+  const swap = (entry: string) => (entry === active ? path : entry);
+  return { ...state, tabs: state.tabs.map(swap), active: path, history: state.history.map(swap) };
+}
+
 /**
  * Closes `path`. When the active tab is closed, focus moves to its right
  * neighbour, falling back to the left. History entries for the closed file are

@@ -28,3 +28,18 @@ describe('project links', () => {
     expect(activeModId(`${basePath}/docs`, basePath)).toBeUndefined();
   });
 });
+
+describe('links from the gallery', () => {
+  it('should not carry the gallery folder and file to a section', () => {
+    const href = projectHref(
+      {
+        pathname: `${basePath}/media`,
+        basePath,
+        search: new URLSearchParams('wt=feat&dir=%2Frepo&file=a.png'),
+      },
+      'docs',
+    );
+
+    expect(href).toBe(`${basePath}/docs?wt=feat`);
+  });
+});

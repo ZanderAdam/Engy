@@ -372,6 +372,13 @@
       "when": 1798152720787,
       "tag": "0052_crazy_albert_cleary",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "6",
+      "when": 1798251186278,
+      "tag": "0053_aspiring_the_captain",
+      "breakpoints": true
     }
   ]
 }

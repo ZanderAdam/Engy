@@ -123,6 +123,8 @@ export default function WorkspaceLayout({ children }: { children: React.ReactNod
   const isProjectRoute = pathname.startsWith(`${basePath}/projects/`);
   const isDocsRoute = pathname.startsWith(`${basePath}/docs`);
   const isMemoryRoute = pathname.startsWith(`${basePath}/memory`);
+  const isMediaRoute =
+    pathname === `${basePath}${params.project ? `/projects/${params.project}` : ''}/media`;
 
   const { data: project } = trpc.project.getBySlug.useQuery(
     { workspaceId: workspace?.id ?? 0, slug: params.project ?? '' },
@@ -518,11 +520,10 @@ export default function WorkspaceLayout({ children }: { children: React.ReactNod
     data: sessionHistory,
     dataUpdatedAt: sessionHistoryFetchedAt,
     isFetched: sessionHistoryFetched,
-  } =
-    trpc.terminal.listSessionHistory.useQuery({
-      workspaceSlug: params.workspace,
-      projectSlug: isProjectRoute ? params.project : undefined,
-    });
+  } = trpc.terminal.listSessionHistory.useQuery({
+    workspaceSlug: params.workspace,
+    projectSlug: isProjectRoute ? params.project : undefined,
+  });
 
   const resumeGroup = useMemo<TerminalDropdownGroup | undefined>(() => {
     if (!workspace || !sessionHistory) return undefined;
@@ -655,7 +656,7 @@ export default function WorkspaceLayout({ children }: { children: React.ReactNod
               <div
                 className={cn(
                   'flex min-h-0 flex-1 flex-col overflow-hidden',
-                  !isDocsRoute && !isMemoryRoute && (isMobile ? 'px-2' : 'px-6'),
+                  !isDocsRoute && !isMemoryRoute && !isMediaRoute && (isMobile ? 'px-2' : 'px-6'),
                 )}
               >
                 {children}

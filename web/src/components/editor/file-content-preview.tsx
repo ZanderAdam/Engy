@@ -15,7 +15,7 @@ interface QueryError {
 interface FileContentPreviewProps {
   kind: FileKind;
   fileName: string;
-  image: { isLoading: boolean; error: QueryError | null; dataUri?: string };
+  image?: { isLoading: boolean; error: QueryError | null; dataUri?: string };
   fileLoading: boolean;
   fileError: QueryError | null;
   textContent: string;

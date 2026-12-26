@@ -9,6 +9,7 @@ import { EngyThreadStore } from '@/components/editor/document-editor';
 import { FileContentPreview } from '@/components/editor/file-content-preview';
 import { useCloseFilesDrawer } from '@/components/layout/files-drawer-context';
 import { FileTree } from '@/components/file-tree';
+import { MediaViewer } from '@/components/media/media-viewer';
 import { fileKind } from '@/lib/file-types';
 import { RiFolderOpenLine } from '@remixicon/react';
 
@@ -20,6 +21,7 @@ export function DirFileTree({
   onDeleteFile,
   onRenameDir,
   onDeleteDir,
+  onOpenGallery,
   label,
   headerExtra,
 }: {
@@ -30,6 +32,7 @@ export function DirFileTree({
   onDeleteFile?: (filePath: string) => void;
   onRenameDir?: (oldSubDir: string, newSubDir: string) => void;
   onDeleteDir?: (subDir: string) => void;
+  onOpenGallery?: (subDir: string) => void;
   label?: string;
   headerExtra?: React.ReactNode;
 }) {
@@ -168,6 +171,13 @@ export function DirFileTree({
       onDeleteDir={handleDeleteDir}
       onRenameFile={handleRenameFile}
       onRenameDir={handleRenameDir}
+      onOpenGallery={
+        onOpenGallery &&
+        ((subDir) => {
+          closeFilesDrawer();
+          onOpenGallery(subDir);
+        })
+      }
       onRefresh={() => refetch()}
       isRefreshing={isFetching}
       label={label || path.basename(dirPath) || dirPath}
@@ -218,6 +228,10 @@ export function DirFileEditor({
   );
 
   const fileName = path.basename(relPath);
+
+  if (kind === 'image' && imageQuery.data) {
+    return <MediaViewer media={{ dir: dirPath, path: relPath }} src={imageQuery.data.dataUri} />;
+  }
 
   return (
     <FileContentPreview

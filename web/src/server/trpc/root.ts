@@ -20,6 +20,7 @@ import { githubRouter } from './routers/github';
 import { inboxRouter } from './routers/inbox';
 import { reviewRouter } from './routers/review';
 import { modRouter } from './routers/mod';
+import { mediaRouter } from './routers/media';
 
 export const appRouter = router({
   workspace: workspaceRouter,
@@ -43,6 +44,7 @@ export const appRouter = router({
   inbox: inboxRouter,
   review: reviewRouter,
   mod: modRouter,
+  media: mediaRouter,
 });
 
 /** @public Used by tRPC client setup */

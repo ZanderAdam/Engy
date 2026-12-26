@@ -6,7 +6,9 @@ import { trpc } from '@/lib/trpc';
 import { DynamicDocumentEditor } from '@/components/editor/dynamic-document-editor';
 import { EngyThreadStore } from '@/components/editor/document-editor';
 import { FileContentPreview } from '@/components/editor/file-content-preview';
-import { fileKind } from '@/lib/file-types';
+import { FileMediaViewer } from '@/components/media/file-media-viewer';
+import { usePanelActive } from './use-panel-active';
+import { fileView } from './doc-view';
 import { useOnFileChange, useWatchPaths } from '@/contexts/events-context';
 import { useDocDock } from './doc-dock-context';
 import { usePanelOutline } from './use-panel-outline';
@@ -14,11 +16,12 @@ import { resolveDocLink } from './resolve-doc-link';
 import type { DocPanelParams } from './types';
 
 export function WorkspaceDocDockPanel({ params, api }: IDockviewPanelProps<DocPanelParams>) {
-  const { scope, repos, openDoc } = useDocDock();
+  const { scope, repos, openDoc, renameDoc } = useDocDock();
+  const isActive = usePanelActive(api);
   const { editorRef, onOutlineChange } = usePanelOutline(api);
   const { workspaceSlug, rootDir } = scope;
   const filePath = params.tab.filePath;
-  const kind = fileKind(filePath);
+  const kind = fileView(filePath);
 
   // Non-markdown tabs render no editor, so clear the outline rather than leave
   // a previously-active document's headings showing.
@@ -34,9 +37,7 @@ export function WorkspaceDocDockPanel({ params, api }: IDockviewPanelProps<DocPa
     useCallback(
       (changedPath: string) => {
         if (!changedPath.endsWith('/' + filePath)) return;
-        if (kind === 'image') {
-          utils.dir.readImage.invalidate({ dirPath: rootDir, filePath });
-        } else if (kind === 'markdown' || kind === 'text') {
+        if (kind === 'markdown' || kind === 'text') {
           utils.dir.read.invalidate({ dirPath: rootDir, filePath });
         }
       },
@@ -56,11 +57,6 @@ export function WorkspaceDocDockPanel({ params, api }: IDockviewPanelProps<DocPa
   } = trpc.dir.read.useQuery(
     { dirPath: rootDir, filePath },
     { enabled: kind === 'markdown' || kind === 'text' },
-  );
-
-  const imageQuery = trpc.dir.readImage.useQuery(
-    { dirPath: rootDir, filePath },
-    { enabled: kind === 'image' },
   );
 
   const writeMutation = trpc.dir.write.useMutation({
@@ -96,11 +92,21 @@ export function WorkspaceDocDockPanel({ params, api }: IDockviewPanelProps<DocPa
 
   const fileName = filePath.split('/').pop() ?? filePath;
 
+  if (kind === 'media') {
+    return (
+      <FileMediaViewer
+        rootDir={rootDir}
+        filePath={filePath}
+        onOpenFile={(next) => renameDoc(filePath, next)}
+        keyboard={isActive}
+      />
+    );
+  }
+
   return (
     <FileContentPreview
       kind={kind}
       fileName={fileName}
-      image={{ isLoading: imageQuery.isLoading, error: imageQuery.error, dataUri: imageQuery.data?.dataUri }}
       fileLoading={isLoading}
       fileError={error}
       textContent={fileData?.content ?? ''}

@@ -146,7 +146,7 @@ function sha256(value: string): Buffer {
 }
 
 // Equal-length digests keep the comparison time independent of the secret's length.
-function safeEqual(provided: string, expected: string): boolean {
+export function safeEqual(provided: string, expected: string): boolean {
   return timingSafeEqual(sha256(provided), sha256(expected));
 }
 

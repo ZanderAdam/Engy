@@ -153,13 +153,13 @@ describe('ReconnectingSocket', () => {
     it('send() forwards data when the socket is OPEN', () => {
       const { socket } = createSubject();
       FakeWebSocket.instances[0].simulateOpen();
-      socket.send('hello');
+      expect(socket.send('hello')).toBe(true);
       expect(FakeWebSocket.instances[0].sent).toEqual(['hello']);
     });
 
     it('send() is a no-op when the socket is not OPEN', () => {
       const { socket } = createSubject();
-      expect(() => socket.send('hello')).not.toThrow();
+      expect(socket.send('hello')).toBe(false);
       expect(FakeWebSocket.instances[0].sent).toEqual([]);
     });
 

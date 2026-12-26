@@ -8,25 +8,28 @@ import { ProjectFrontmatter } from '@/components/projects/project-frontmatter';
 import { SpecTasks } from '@/components/specs/spec-tasks';
 import { DynamicDocumentEditor } from '@/components/editor/dynamic-document-editor';
 import { EngyThreadStore } from '@/components/editor/document-editor';
-import { ImagePreview } from '@/components/editor/image-preview';
+import { FileMediaViewer } from '@/components/media/file-media-viewer';
 import { TextFileEditor } from '@/components/editor/text-file-editor';
 import { LivePageView } from '@/components/editor/live-page-view';
 import { UnsupportedFilePreview } from '@/components/editor/unsupported-file-preview';
-import { fileKind, livePageFormat } from '@/lib/file-types';
+import { livePageFormat } from '@/lib/file-types';
 import { useOnFileChange, useWatchPaths } from '@/contexts/events-context';
 import { useVirtualSearchParams } from '@/components/tabs/tab-context';
 import { useDocDock } from './doc-dock-context';
 import { usePanelOutline } from './use-panel-outline';
+import { usePanelActive } from './use-panel-active';
+import { fileView } from './doc-view';
 import type { DocPanelParams } from './types';
 
 export function ProjectDocDockPanel({ params, api }: IDockviewPanelProps<DocPanelParams>) {
-  const { scope, repos } = useDocDock();
+  const { scope, repos, renameDoc } = useDocDock();
+  const isActive = usePanelActive(api);
   const { editorRef, onOutlineChange } = usePanelOutline(api);
   const { workspaceSlug, projectSlug } = scope;
   if (!projectSlug) throw new Error('ProjectDocDockPanel requires project scope');
   const filePath = params.tab.filePath;
   const isSpecMd = filePath === 'spec.md';
-  const kind = isSpecMd ? 'markdown' : fileKind(filePath);
+  const kind = isSpecMd ? 'markdown' : fileView(filePath);
 
   // Non-markdown tabs render no editor, so clear the outline rather than leave
   // a previously-active document's headings showing.
@@ -60,13 +63,6 @@ export function ProjectDocDockPanel({ params, api }: IDockviewPanelProps<DocPane
         if (!changedPath.endsWith('/' + filePath)) return;
         if (isSpecMd) {
           utils.project.getSpec.invalidate({ workspaceSlug, projectSlug, worktreeBranch });
-        } else if (kind === 'image') {
-          utils.project.readImage.invalidate({
-            workspaceSlug,
-            projectSlug,
-            filePath,
-            worktreeBranch,
-          });
         } else if (kind === 'markdown' || kind === 'text') {
           utils.project.readFile.invalidate({
             workspaceSlug,
@@ -105,11 +101,6 @@ export function ProjectDocDockPanel({ params, api }: IDockviewPanelProps<DocPane
   const { data: fileData, isLoading: isFileLoading } = trpc.project.readFile.useQuery(
     { workspaceSlug, projectSlug, filePath, worktreeBranch },
     { enabled: !isSpecMd && (kind === 'markdown' || kind === 'text') },
-  );
-
-  const imageQuery = trpc.project.readImage.useQuery(
-    { workspaceSlug, projectSlug, filePath, worktreeBranch },
-    { enabled: kind === 'image' },
   );
 
   const specUpdateMutation = trpc.project.updateSpec.useMutation({
@@ -163,11 +154,9 @@ export function ProjectDocDockPanel({ params, api }: IDockviewPanelProps<DocPane
   const fileName = filePath.split('/').pop() ?? filePath;
 
   let isContentReady: boolean;
-  if (kind === 'image') {
-    isContentReady = !imageQuery.isLoading;
-  } else if (isSpecMd) {
+  if (isSpecMd) {
     isContentReady = !isSpecLoading;
-  } else if (kind === 'binary') {
+  } else if (kind === 'media' || kind === 'binary') {
     isContentReady = true;
   } else {
     isContentReady = !isFileLoading;
@@ -180,14 +169,14 @@ export function ProjectDocDockPanel({ params, api }: IDockviewPanelProps<DocPane
         <p className="text-sm text-muted-foreground">Loading...</p>
       </div>
     );
-  } else if (kind === 'image') {
-    editor = imageQuery.error ? (
-      <div className="flex flex-col items-center justify-center gap-2 flex-1">
-        <p className="text-sm font-medium">Failed to load image</p>
-        <p className="text-xs text-muted-foreground">{imageQuery.error.message}</p>
-      </div>
-    ) : (
-      <ImagePreview dataUri={imageQuery.data!.dataUri} fileName={fileName} />
+  } else if (kind === 'media') {
+    editor = (
+      <FileMediaViewer
+        rootDir={scope.rootDir}
+        filePath={filePath}
+        onOpenFile={(next) => renameDoc(filePath, next)}
+        keyboard={isActive}
+      />
     );
   } else if (kind === 'binary') {
     editor = <UnsupportedFilePreview fileName={fileName} />;

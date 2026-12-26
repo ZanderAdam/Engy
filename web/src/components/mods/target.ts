@@ -73,6 +73,7 @@ interface InjectDetail {
   resolveOnly?: true;
   handled?: boolean;
   ready?: boolean;
+  written?: boolean;
 }
 
 // No tabId: the terminal can be mounted by the manager of any in-app tab.
@@ -86,19 +87,20 @@ export async function pasteIntoTerminal(
   text: string,
   reveal: (sessionId: string) => void,
 ): Promise<void> {
-  const isReady = () =>
-    inject({ context: '', terminalId: sessionId, resolveOnly: true }).ready === true;
-  if (!isReady()) {
-    reveal(sessionId);
-    const deadline = Date.now() + REACH_TIMEOUT_MS;
-    while (!isReady()) {
-      if (Date.now() >= deadline) {
-        throw new Error('The terminal did not connect. Open it in Engy and send again.');
-      }
-      await new Promise((resolve) => setTimeout(resolve, REACH_POLL_MS));
+  const paste = toBracketedPaste(text);
+  // A terminal can report ready while its socket is closed, so only the write itself counts.
+  const tryPaste = () =>
+    inject({ context: '', terminalId: sessionId, resolveOnly: true }).ready === true &&
+    inject({ context: paste, terminalId: sessionId }).written === true;
+  if (tryPaste()) return;
+  reveal(sessionId);
+  const deadline = Date.now() + REACH_TIMEOUT_MS;
+  do {
+    if (Date.now() >= deadline) {
+      throw new Error('The terminal did not connect. Open it in Engy and send again.');
     }
-  }
-  inject({ context: toBracketedPaste(text), terminalId: sessionId });
+    await new Promise((resolve) => setTimeout(resolve, REACH_POLL_MS));
+  } while (!tryPaste());
 }
 
 interface SendInput {

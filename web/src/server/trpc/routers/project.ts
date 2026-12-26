@@ -22,7 +22,6 @@ import {
   writeProjectContextFile,
   deleteProjectContextFile,
   readProjectFile,
-  readProjectImage,
   writeProjectFile,
   mkdirProject,
   deleteProjectFile,
@@ -464,33 +463,6 @@ export const projectRouter = router({
       );
       try {
         return { content: readProjectFile(effective, project.projectDir!, input.filePath) };
-      } catch (e) {
-        const msg = errorMessage(e);
-        if (msg.includes('not found')) throw new TRPCError({ code: 'NOT_FOUND', message: msg });
-        throw new TRPCError({ code: 'BAD_REQUEST', message: msg });
-      }
-    }),
-
-  // Mirrors `readFile`'s error mapping (not found → NOT_FOUND, else BAD_REQUEST),
-  // but returns image bytes as a base64 data URI for previewing rather than text.
-  readImage: publicProcedure
-    .input(
-      z.object({
-        workspaceSlug: z.string(),
-        projectSlug: z.string(),
-        filePath: z.string(),
-        worktreeBranch: worktreeBranchSchema,
-      }),
-    )
-    .query(async ({ input, ctx }) => {
-      const { project, effective } = await loadProjectForFile(
-        input.workspaceSlug,
-        input.projectSlug,
-        input.worktreeBranch,
-        ctx.state,
-      );
-      try {
-        return { dataUri: readProjectImage(effective, project.projectDir!, input.filePath) };
       } catch (e) {
         const msg = errorMessage(e);
         if (msg.includes('not found')) throw new TRPCError({ code: 'NOT_FOUND', message: msg });

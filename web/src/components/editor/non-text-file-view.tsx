@@ -23,11 +23,6 @@ function centered(message: string): ReactNode {
   );
 }
 
-/**
- * Renders the non-text file states (image preview / binary placeholder) shared
- * by the code viewer, the diff viewer, and the docs dock. Text and markdown are
- * each surface's own concern; this only covers what they render identically.
- */
 export function NonTextFileView({ kind, fileName, image }: NonTextFileViewProps): ReactNode {
   if (kind === 'binary') return <UnsupportedFilePreview fileName={fileName} />;
 

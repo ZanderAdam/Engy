@@ -15,6 +15,8 @@
  * function here no-ops and the server requires nothing.
  */
 
+import { MEDIA_API_PATH } from './media';
+
 const STORAGE_KEY = 'engy-auth-token';
 
 // Subprotocol prefix carrying the token in the WS handshake. Must match the copy
@@ -179,4 +181,26 @@ export function tokenSubprotocols(): string[] | undefined {
 export function authHeaders(): Record<string, string> {
   const token = getClientToken();
   return token ? { 'x-engy-token': token } : {};
+}
+
+const MEDIA_SESSION_PATH = `${MEDIA_API_PATH}/session`;
+let openingMediaSession: Promise<boolean> | null = null;
+
+/** Sets the cookie that lets `<img>` and `<video>` read media. */
+export function openMediaSession(): Promise<boolean> {
+  openingMediaSession ??= authFetch(MEDIA_SESSION_PATH, { method: 'POST' })
+    .then((res) => res.ok)
+    .catch(() => false)
+    .finally(() => {
+      openingMediaSession = null;
+    });
+  return openingMediaSession;
+}
+
+export async function closeMediaSession(): Promise<void> {
+  try {
+    await authFetch(MEDIA_SESSION_PATH, { method: 'DELETE' });
+  } catch {
+    // Non-fatal: the cookie ends with the browser session.
+  }
 }

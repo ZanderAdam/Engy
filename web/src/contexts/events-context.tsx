@@ -149,6 +149,7 @@ interface ServerEventMap {
   VOICE_SPEAK: VoiceSpeakPayload;
   TERMINAL_BRANCH_CHANGE: TerminalBranchChangePayload;
   COMMENT_CHANGE: CommentChangePayload;
+  MEDIA_MARKS_CHANGE: { documentPath: string };
   COMMENT_LIVE_CHANGE: CommentLiveChangePayload;
   USAGE_CHANGE: UsageChangePayload;
 }

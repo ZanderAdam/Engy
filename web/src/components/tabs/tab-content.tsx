@@ -26,6 +26,8 @@ import ProjectClaudePlansPage from '@/app/(app)/w/[workspace]/projects/[project]
 import ProjectMemoryPage from '@/app/(app)/w/[workspace]/projects/[project]/memory/page';
 import ProjectPrsPage from '@/app/(app)/w/[workspace]/projects/[project]/prs/page';
 import ProjectUsagePage from '@/app/(app)/w/[workspace]/projects/[project]/usage/page';
+import ProjectMediaPage from '@/app/(app)/w/[workspace]/projects/[project]/media/page';
+import WorkspaceMediaPage from '@/app/(app)/w/[workspace]/media/page';
 import ProjectModPage from '@/app/(app)/w/[workspace]/projects/[project]/mods/[modId]/page';
 
 function NotFound({ path }: { path: string }) {
@@ -59,6 +61,8 @@ function dispatchProject(section: string | undefined, modId: string | undefined)
       return <ProjectPrsPage />;
     case 'usage':
       return <ProjectUsagePage />;
+    case 'media':
+      return <ProjectMediaPage />;
     case 'mods':
       return modId ? <ProjectModPage /> : <NotFound path="project/mods" />;
     default:
@@ -80,6 +84,8 @@ function dispatchWorkspace(section: string | undefined): React.ReactNode {
       return <WorkspaceSpecsPage />;
     case 'usage':
       return <WorkspaceUsagePage />;
+    case 'media':
+      return <WorkspaceMediaPage />;
     default:
       return <NotFound path={`workspace/${section}`} />;
   }

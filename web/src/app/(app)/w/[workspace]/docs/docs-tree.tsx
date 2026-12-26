@@ -20,13 +20,13 @@ import {
   RiAddLine,
   RiArrowDownSLine,
   RiArrowRightSLine,
-  RiFile2Line,
   RiFileTextLine,
   RiFolderLine,
   RiFolderOpenLine,
-  RiImageLine,
 } from '@remixicon/react';
-import { fileKind } from '@/lib/file-types';
+import { fileIcon } from '@/components/file-icon';
+import { ItemActions } from '@/components/file-tree-item-actions';
+import { useOpenGallery } from '@/components/media/use-open-gallery';
 import { useOnFileChange, useWatchPaths } from '@/contexts/events-context';
 import { isPathInside, withMarkdownExtension } from '@/components/docs/new-doc-name';
 
@@ -58,18 +58,15 @@ function trieToTreeItems(
   node: DirNode,
   parentPath: string,
   sectionPrefix: string,
+  dirActions: (dirPath: string) => React.ReactNode,
 ): TreeDataItem[] {
   const fileItems: TreeDataItem[] = [...node.files]
     .sort((a, b) => a.name.localeCompare(b.name))
-    .map((f) => {
-      const kind = fileKind(f.name);
-      const icon = kind === 'image' ? RiImageLine : kind === 'binary' ? RiFile2Line : RiFileTextLine;
-      return {
-        id: `${sectionPrefix}/${f.path}`,
-        name: f.name,
-        icon,
-      };
-    });
+    .map((f) => ({
+      id: `${sectionPrefix}/${f.path}`,
+      name: f.name,
+      icon: fileIcon(f.name),
+    }));
 
   const dirItems: TreeDataItem[] = [...node.children.entries()]
     .sort((a, b) => a[0].localeCompare(b[0]))
@@ -80,7 +77,8 @@ function trieToTreeItems(
         name: dirName,
         icon: RiFolderLine,
         openIcon: RiFolderOpenLine,
-        children: trieToTreeItems(dirNode, dirPath, sectionPrefix),
+        children: trieToTreeItems(dirNode, dirPath, sectionPrefix, dirActions),
+        actions: dirActions(dirPath),
       };
     });
 
@@ -214,11 +212,26 @@ function DocsSectionPanel({
     section,
   );
 
+  const openGallery = useOpenGallery();
+  const galleryMenu = useCallback(
+    (dirPath: string) => (
+      <ItemActions
+        type="dir"
+        itemPath={dirPath}
+        itemName={dirPath.split('/').pop() || label}
+        rootAbsPath={sectionDir}
+        onOpenGallery={(rel) => openGallery(rel ? `${sectionDir}/${rel}` : sectionDir)}
+        size="xs"
+      />
+    ),
+    [openGallery, sectionDir, label],
+  );
+
   const treeData: TreeDataItem[] = useMemo(() => {
     if (!data) return [];
     const root = buildTrie(data.files);
-    return trieToTreeItems(root, '', section);
-  }, [data, section]);
+    return trieToTreeItems(root, '', section, galleryMenu);
+  }, [data, section, galleryMenu]);
 
   const selectedId = useMemo(() => {
     if (!selectedFile?.startsWith(`${section}/`)) return undefined;
@@ -249,6 +262,7 @@ function DocsSectionPanel({
           </span>
         </CollapsibleTrigger>
         <NewDocButton sectionLabel={label} onCreateFile={handleCreate} />
+        {galleryMenu('')}
       </div>
 
       <CollapsibleContent>

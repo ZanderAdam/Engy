@@ -10,6 +10,7 @@ import {
   navigateForward,
   openTab,
   type TabsState,
+  replaceActiveTab,
 } from './open-tabs';
 
 function open(paths: string[]): TabsState {
@@ -162,5 +163,24 @@ describe('open-tabs', () => {
       const state = open(['a.ts', 'b.ts']);
       expect(closeTabsToRight(state, 'b.ts')).toBe(state);
     });
+  });
+});
+
+describe('replaceActiveTab', () => {
+  const two = openTab(openTab(emptyTabsState, 'a.png'), 'b.png');
+
+  it('should put the file in the place of the active tab', () => {
+    const next = replaceActiveTab(two, 'c.png');
+
+    expect(next.tabs).toEqual(['a.png', 'c.png']);
+    expect(next.active).toBe('c.png');
+    expect(next.history).toEqual(['a.png', 'c.png']);
+  });
+
+  it('should move to the tab of an open file and close the active one', () => {
+    const next = replaceActiveTab(two, 'a.png');
+
+    expect(next.tabs).toEqual(['a.png']);
+    expect(next.active).toBe('a.png');
   });
 });

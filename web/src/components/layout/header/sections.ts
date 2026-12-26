@@ -1,5 +1,6 @@
 import {
   RiDashboardLine,
+  RiGalleryLine,
   RiFileTextLine,
   RiTaskLine,
   RiBrainLine,
@@ -32,13 +33,17 @@ export const sections: readonly SectionDef[] = [
   { label: 'Usage', segment: 'usage', icon: RiBarChartBoxLine },
 ] as const;
 
+/** Not in the menu: a gallery opens from a folder. */
+const MEDIA_SECTION: SectionDef = { label: 'Gallery', segment: 'media', icon: RiGalleryLine };
+
 export function activeSection(pathname: string, basePath: string): SectionDef | undefined {
   if (pathname === basePath) return sections[0];
+  if (pathname === `${basePath}/media`) return MEDIA_SECTION;
   return sections.find((s) => s.segment && pathname.startsWith(`${basePath}/${s.segment}`));
 }
 
-/** `path` belongs to the mod that is open, and other sections read the same
- * name, so it does not travel. */
+/** `path` belongs to the open mod, and `dir` and `file` to the open gallery.
+ * Other sections read the same names, so they do not travel. */
 export function projectHref(
   { pathname, basePath, search }: { pathname: string; basePath: string; search: URLSearchParams },
   segment: string,
@@ -46,6 +51,10 @@ export function projectHref(
   const params = new URLSearchParams(search);
   if (segment.startsWith('mods/') || pathname.startsWith(`${basePath}/mods/`)) {
     params.delete('path');
+  }
+  if (pathname === `${basePath}/media`) {
+    params.delete('dir');
+    params.delete('file');
   }
   const base = segment ? `${basePath}/${segment}` : basePath;
   const query = params.toString();
