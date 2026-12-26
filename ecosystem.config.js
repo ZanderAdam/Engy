@@ -5,13 +5,7 @@
 // daemon keeps its terminal/agent sessions alive and auto-reconnects over WS when
 // web comes back up.
 //
-// Env contract mirrors `.env.example`:
-//   PORT             web listen port (default 3000)
-//   ENGY_MODS_PORT   mod host listen port, engy-web only (default PORT + 1)
-//   ENGY_MODS_URL    public origin of the mod host, engy-web only
-//   ENGY_SERVER_URL  client → web URL (default derived from ENGY_BIND_HOST + PORT)
-//   ENGY_DIR         data directory (default ~/.engy, resolved by each process)
-//   ENGY_GITHUB_TOKEN  GitHub token, engy-web only
+// `.env.example` lists the environment variables.
 const path = require('node:path');
 const { daemonHost } = require('./scripts/daemon-host.cjs');
 
@@ -23,12 +17,23 @@ const ENGY_SERVER_URL =
 // "undefined" (which would defeat each process's own default resolution).
 const dataDir = process.env.ENGY_DIR ? { ENGY_DIR: process.env.ENGY_DIR } : {};
 
-const githubToken = process.env.ENGY_GITHUB_TOKEN
-  ? { ENGY_GITHUB_TOKEN: process.env.ENGY_GITHUB_TOKEN }
-  : {};
-
-const mods = Object.fromEntries(
-  ['ENGY_MODS_PORT', 'ENGY_MODS_URL']
+// A PM2 restart refreshes only the variables declared in `env`, so a web setting
+// missing here keeps its old value after `pnpm cycle-web`. ENGY_DAEMON_SECRET
+// and ENGY_BIND_HOST are left out because the daemon must get a new value too.
+const webSettings = Object.fromEntries(
+  [
+    'ENGY_MODS_PORT',
+    'ENGY_MODS_URL',
+    'ENGY_GITHUB_TOKEN',
+    'ENGY_AUTH_MODE',
+    'ENGY_AUTH_TOKEN',
+    'ENGY_ALLOWED_ORIGINS',
+    'ENGY_DAEMON_REMOTE',
+    'ENGY_LOGIN_MODE',
+    'ENGY_LOGIN_USER',
+    'ENGY_LOGIN_PASSWORD',
+    'AUTH_SECRET',
+  ]
     .filter((name) => process.env[name])
     .map((name) => [name, process.env[name]]),
 );
@@ -39,7 +44,7 @@ module.exports = {
       name: 'engy-web',
       cwd: path.join(__dirname, 'web'),
       script: 'dist-server/server.mjs',
-      env: { ...dataDir, ...githubToken, ...mods, NODE_ENV: 'production', PORT },
+      env: { ...dataDir, ...webSettings, NODE_ENV: 'production', PORT },
     },
     {
       name: 'engy-client',

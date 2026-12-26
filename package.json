@@ -6,7 +6,7 @@
     "dev": "node scripts/dev.mjs",
     "start": "dotenv -e .env -- pm2 start ecosystem.config.js",
     "stop": "pm2 delete ecosystem.config.js",
-    "cycle-web": "pnpm --filter web build && pm2 restart engy-web",
+    "cycle-web": "pnpm --filter web build && dotenv -e .env -- pm2 restart ecosystem.config.js --only engy-web",
     "build": "turbo run build",
     "lint": "turbo run lint:eslint && knip && pnpm jscpd",
     "test": "turbo run test",

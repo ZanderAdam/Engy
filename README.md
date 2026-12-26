@@ -165,7 +165,7 @@ pnpm build
 cp .env.example .env
 
 pnpm start        # start web + client under PM2
-pnpm cycle-web    # rebuild + restart only web (the daemon keeps running and reconnects)
+pnpm cycle-web    # rebuild web, reload its .env settings, restart only web (the daemon reconnects)
 pnpm stop         # stop + remove both processes
 ```
 
@@ -229,7 +229,7 @@ ENGY_LOGIN_MODE=password
 
 - **Create the account on first visit — with the token.** Open `http://<host>:<port>/login?token=<token>`; until an account exists Engy shows "create account" instead of sign-in. Pick any username and password (min 8 chars). Setup is refused without the token, so turning login on for an instance others can already reach can't let a stranger claim the account before you do.
 - **Where the credential lives.** In the database, as a hash — not in your `.env`. Change it any time; delete the row (or the whole database) to return to first-run setup.
-- **Forgot it?** Set `ENGY_LOGIN_PASSWORD` (min 8 chars) and restart — it resets the account, logs a warning, and you can unset it again once you're back in. The reset also invalidates any existing session, so a stale browser can't stay signed in, and it rotates the auth token (unless `ENGY_AUTH_TOKEN` pins it, then it logs a warning). Running agent terminals lose MCP and hooks until you restart them, because their tokens derive from the master token.
+- **Forgot it?** Set `ENGY_LOGIN_PASSWORD` (min 8 chars) and restart — it resets the account, logs a warning, and you can unset it again once you're back in (then run `pnpm stop && pnpm start`, because `pnpm cycle-web` keeps a removed setting). The reset also invalidates any existing session, so a stale browser can't stay signed in, and it rotates the auth token (unless `ENGY_AUTH_TOKEN` pins it, then it logs a warning). Running agent terminals lose MCP and hooks until you restart them, because their tokens derive from the master token.
 - **Repeated failures lock sign-in.** Ten consecutive wrong passwords lock it for a minute, and the lockout doubles each time it repeats (capped at an hour) until a successful sign-in resets it. Only sign-in is affected — an established session and the token-gated surfaces keep working. If you find yourself locked out, wait it out or use the recovery hatch above.
 - **Sessions are signed with `AUTH_SECRET`**, auto-generated into `{ENGY_DIR}/session-secret`. Wiping the data directory (or setting a new value) signs every device out; pin `AUTH_SECRET` explicitly if you want sessions to survive that.
 
@@ -261,7 +261,7 @@ tailscale serve --bg --https=8443 3001
 ENGY_MODS_URL=https://<machine>.<tailnet>.ts.net:8443
 ```
 
-After you change `.env`, run `pnpm stop && pnpm start`. `pnpm cycle-web` keeps the old environment. Turn the entry off with `tailscale serve --https=8443 off`.
+After you change `.env`, run `pnpm cycle-web`. It loads new and changed web settings and keeps your terminals open. Run `pnpm stop && pnpm start` when you remove or blank a setting, or change `PORT`, `ENGY_DIR`, `ENGY_BIND_HOST` or a daemon setting (`ENGY_SERVER_URL`, `ENGY_DAEMON_SECRET`). That closes your terminals. After a change of `ENGY_AUTH_TOKEN` or `ENGY_AUTH_MODE`, open agents lose Engy MCP access until you start them again. Turn the entry off with `tailscale serve --https=8443 off`.
 
 - **First run.** If Serve is off for your tailnet, the command prints a link to turn it on. Accept HTTPS certificates when it asks.
 - **Enroll each device** with `https://<machine>.<tailnet>.ts.net/?token=<token>`.

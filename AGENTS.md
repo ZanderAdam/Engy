@@ -40,7 +40,7 @@ pnpm jscpd:report # Full clone inventory at 10-line granularity.
 
 # Production (PM2-managed, see ecosystem.config.js). Requires a prior `pnpm build`.
 pnpm start        # Start web + client as two PM2 processes (engy-web, engy-client)
-pnpm cycle-web    # Rebuild + restart ONLY engy-web; the daemon keeps running and
+pnpm cycle-web    # Rebuild + restart ONLY engy-web with the web settings from .env; the daemon keeps running and
                   #   reconnects over WS (preserves live terminal/agent sessions)
 pnpm stop         # Stop + remove both PM2 processes
 
