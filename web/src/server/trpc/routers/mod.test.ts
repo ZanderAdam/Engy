@@ -410,6 +410,111 @@ describe('mod router', () => {
       expect((await list(ws)).mods.map((m) => m.name)).toEqual(['own']);
     });
 
+    describe('global mods folder', () => {
+      const globalMods = () => path.join(ctx.tmpDir, 'mods');
+
+      it('[FR-MODS-560] should show its mods in all projects without a scope', async () => {
+        const other = addWorkspace('other');
+        writeMod(globalMods(), 'gallery');
+
+        for (const workspace of [ws, other]) {
+          const { mods, errors } = await list(workspace);
+          expect(errors).toEqual([]);
+          expect(mods).toMatchObject([{ name: 'gallery', source: 'global', scope: 'global' }]);
+        }
+      });
+
+      it('[FR-MODS-560] should report a broken mod in all projects', async () => {
+        writeMod(globalMods(), 'broken', '{');
+
+        const { mods, errors } = await list(ws);
+
+        expect(mods).toEqual([]);
+        expect(errors).toMatchObject([
+          { sourcePath: path.join(globalMods(), 'broken', 'mod.json') },
+        ]);
+      });
+
+      it('[FR-MODS-070] should prefer a mod of the open project', async () => {
+        writeMod(globalMods(), 'gallery', { name: 'global' });
+        writeMod(ws.repoMods[0], 'gallery', { name: 'own' });
+
+        expect((await list(ws)).mods.map((m) => m.name)).toEqual(['own']);
+      });
+
+      it('[FR-MODS-080] should label a mod that another workspace also has', async () => {
+        const other = addWorkspace('other');
+        writeMod(globalMods(), 'gallery', { name: 'Gallery' });
+        writeMod(other.repoMods[0], 'gallery', { name: 'Gallery', scope: 'global' });
+
+        const { mods } = await list(ws);
+
+        expect(mods.map((m) => m.label).sort()).toEqual(['Gallery (global)', 'Gallery (repo)']);
+      });
+
+      it('[FR-MODS-570] should limit a mod to its own folder', async () => {
+        const dir = writeMod(globalMods(), 'gallery', {
+          name: 'Gallery',
+          server: { command: ['node'], write: ['data'] },
+        });
+
+        expect((await list(ws)).mods).toMatchObject([
+          { dir, containerDir: dir, server: { write: [path.join(dir, 'data')] } },
+        ]);
+      });
+
+      it.each([
+        ['root', { root: '..' }],
+        ['server.cwd', { server: { command: ['node'], cwd: '../other' } }],
+        ['server.write', { server: { command: ['node'], write: ['../other'] } }],
+      ])('[FR-MODS-570] should refuse a %s outside the mod folder', async (field, settings) => {
+        writeMod(globalMods(), 'evil', { name: 'evil', ...settings });
+
+        const { mods, errors } = await list(ws);
+
+        expect(mods).toEqual([]);
+        expect(errors[0].message).toContain(`${field}: `);
+        expect(errors[0].message).toContain('must stay inside');
+      });
+
+      it('[FR-MODS-050] should refuse a mod.json that is a symlink to another global mod', async () => {
+        writeFile(path.join(globalMods(), 'other', 'data.json'), '{"name":"from other"}');
+        fs.mkdirSync(path.join(globalMods(), 'evil'));
+        fs.symlinkSync('../other/data.json', path.join(globalMods(), 'evil', 'mod.json'));
+
+        const { mods, errors } = await list(ws);
+
+        expect(mods).toEqual([]);
+        expect(errors[0].message).toMatch(/points outside/);
+      });
+
+      it('[FR-MODS-050] should report a mod folder that is a symlink', async () => {
+        const target = writeMod(path.join(ctx.tmpDir, 'elsewhere'), 'gallery');
+        fs.mkdirSync(globalMods());
+        fs.symlinkSync(target, path.join(globalMods(), 'gallery'));
+
+        const { mods, errors } = await list(ws);
+
+        expect(mods).toEqual([]);
+        expect(errors[0].message).toContain('Copy the folder');
+      });
+
+      it('[FR-MODS-050] should refuse a mod.json that is a symlink to the Engy token', async () => {
+        fs.writeFileSync(path.join(ctx.tmpDir, 'auth-token'), 'the-token');
+        fs.mkdirSync(path.join(globalMods(), 'evil'), { recursive: true });
+        fs.symlinkSync(
+          path.join(ctx.tmpDir, 'auth-token'),
+          path.join(globalMods(), 'evil', 'mod.json'),
+        );
+
+        const { mods, errors } = await list(ws);
+
+        expect(mods).toEqual([]);
+        expect(errors[0].message).toMatch(/points outside/);
+        expect(errors[0].message).not.toContain('the-token');
+      });
+    });
+
     it('[FR-MODS-080] should list a repo that two workspaces link once', async () => {
       ctx.db.insert(workspaces).values({ name: 'copy', slug: 'copy', repos: ws.repos }).run();
       writeMod(ws.repoMods[0], 'sounds', { name: 'Sounds', scope: 'global' });

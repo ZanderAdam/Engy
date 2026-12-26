@@ -129,8 +129,11 @@ A mod is a folder in one of these places:
 | `<repo>/.engy/mods/<name>/` | Projects of the workspace that links the repo |
 | `<workspace dir>/mods/<name>/` | All projects of the workspace |
 | `<project dir>/mods/<name>/` | That project |
+| `~/.engy/mods/<name>/` | All projects of all workspaces |
 
 A mod with `"scope": "global"` shows in all projects of all workspaces instead, from any of these places. When a global mod and a mod of the open project have the same folder name, the project shows its own mod. A mod in the project dir replaces a workspace mod with the same folder name, and a workspace mod replaces a repo mod. When two linked repos have a mod with the same folder name, both show, with the repo name in the label.
+
+A mod in `~/.engy/mods/` is always global. Where this spec limits a mod to the repo, workspace dir or project dir that holds it, the limit for such a mod is its own folder.
 
 `mod.json`:
 

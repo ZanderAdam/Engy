@@ -4461,6 +4461,57 @@ describe('WsClient daemon path hardening', () => {
       expect(listed.dirs).toEqual(['data']);
     });
 
+    describe('of a global mod', () => {
+      let modDir: string;
+
+      beforeEach(() => {
+        modDir = nodePath.join(engyInRepo, 'mods/gallery');
+        nodeFs.mkdirSync(modDir, { recursive: true });
+        nodeFs.mkdirSync(nodePath.join(engyInRepo, 'mods/other'));
+        nodeFs.writeFileSync(nodePath.join(modDir, 'index.html'), 'page');
+        nodeFs.writeFileSync(nodePath.join(engyInRepo, 'mods/other/server.py'), 'other');
+        nodeFs.symlinkSync('../other', nodePath.join(modDir, 'sibling'));
+        nodeFs.symlinkSync('../../auth-token', nodePath.join(modDir, 'token'));
+      });
+
+      const escapes = ['../other/server.py', 'sibling/server.py', '../../auth-token', 'token'];
+      const readRange = (filePath: string) =>
+        call('FILE_READ_RANGE_REQUEST', { repoDir: modDir, filePath, offset: 0, length: 100 });
+
+      it('[FR-MODS-570] reads its own files', async () => {
+        expect((await readRange('index.html')).base64).toBe(Buffer.from('page').toString('base64'));
+      });
+
+      it.each(escapes)('[FR-MODS-570] refuses a read of %s', async (filePath) => {
+        const payload = await readRange(filePath);
+        expect(payload.error).toBeTruthy();
+        expect(payload.base64).toBeUndefined();
+      });
+
+      it.each(escapes)('[FR-MODS-570] refuses a write of %s', async (filePath) => {
+        const payload = await call('FILE_WRITE_REQUEST', {
+          repoDir: modDir,
+          filePath,
+          content: 'mine',
+          modGuard: { modDir },
+        });
+        expect(payload.error).toBeTruthy();
+        expect(nodeFs.readFileSync(nodePath.join(engyInRepo, 'auth-token'), 'utf-8')).toBe('token');
+        expect(nodeFs.readFileSync(nodePath.join(modDir, '../other/server.py'), 'utf-8')).toBe(
+          'other',
+        );
+      });
+
+      it.each(['..', '../..', 'sibling'])('[FR-MODS-570] refuses a list of %s', async (dir) => {
+        const payload = await call('DIR_LIST_REQUEST', {
+          dirPath: nodePath.join(modDir, dir),
+          containerDir: modDir,
+        });
+        expect(payload.error).toBeTruthy();
+        expect(payload.files).toBeUndefined();
+      });
+    });
+
     it('refuses the read of a token symlink that a sandboxed server made', async () => {
       const modDir = nodePath.join(repo, 'mod');
       const token = nodePath.join(engyInRepo, 'auth-token');

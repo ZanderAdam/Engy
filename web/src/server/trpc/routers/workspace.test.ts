@@ -91,6 +91,12 @@ describe('workspace router', () => {
       expect(second.slug).toBe('test-2');
     });
 
+    it('[FR-WORKSPACE-010] should not use the folder of the global mods', async () => {
+      const result = await caller.workspace.create({ name: 'Mods' });
+      expect(result.slug).toBe('mods-2');
+      expect(fs.existsSync(path.join(ctx.tmpDir, 'mods'))).toBe(false);
+    });
+
     it('[FR-WORKSPACE-020] should fail when repos provided but no daemon connected', async () => {
       await expect(caller.workspace.create({ name: 'WS', repos: ['/some/path'] })).rejects.toThrow(
         'No daemon connected',
@@ -472,6 +478,13 @@ describe('workspace router', () => {
     it('[FR-WORKSPACE-070] should reject invalid slug format', async () => {
       const ws = await caller.workspace.create({ name: 'Bad Slug' });
       await expect(caller.workspace.update({ id: ws.id, slug: 'Invalid Slug!' })).rejects.toThrow();
+    });
+
+    it('[FR-WORKSPACE-070] should reject the slug of the global mods folder', async () => {
+      const ws = await caller.workspace.create({ name: 'Tools' });
+      await expect(caller.workspace.update({ id: ws.id, slug: 'mods' })).rejects.toThrow(
+        'reserved',
+      );
     });
 
     it('[FR-WORKSPACE-070] should reject duplicate slug', async () => {

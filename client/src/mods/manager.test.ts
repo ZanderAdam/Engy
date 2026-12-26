@@ -219,6 +219,24 @@ describe.skipIf(!hasBwrap)('ModServerManager (skipped when bwrap is not installe
       expect(result.read).toEqual({ [token]: 'ENOENT', [other]: 'ok' });
     });
 
+    it('[FR-MODS-570] should give a global mod only its own folder in the Engy folder', async () => {
+      containerDir = modDir = path.join(engyDir, 'mods/gallery');
+      const page = seed(path.join(modDir, 'index.html'));
+      const token = seed(path.join(engyDir, 'auth-token'));
+      const otherMod = seed(path.join(engyDir, 'mods/other/server.py'));
+      const picks = path.join(modDir, 'data/picks.json');
+
+      const { result } = await runProbe(
+        { read: [page, token, otherMod], write: [picks, page, otherMod] },
+        { write: ['data'] },
+      );
+
+      expect(result.read).toEqual({ [page]: 'ok', [token]: 'ENOENT', [otherMod]: 'ENOENT' });
+      expect(result.write[picks]).toBe('ok');
+      expect(result.write[page]).toBe('EROFS');
+      expect(fs.readFileSync(otherMod, 'utf-8')).toBe('data');
+    });
+
     it('should keep a write folder writable inside a read folder', async () => {
       const { result } = await runProbe(
         { read: [], write: [path.join(modDir, 'data/x')] },

@@ -441,6 +441,25 @@ describe('mod host', () => {
       expect(answer.text).not.toContain('outside</');
     });
 
+    it('[FR-MODS-570] should serve a global mod only from its own folder', async () => {
+      writeFiles(ctx.tmpDir, {
+        'mods/board/mod.json': '{"name":"Board"}',
+        'mods/board/index.html': 'board page',
+        'mods/other/data.txt': 'other data',
+        'auth-token': 'the-token',
+      });
+      fs.symlinkSync('../other/data.txt', path.join(ctx.tmpDir, 'mods/board/sibling.txt'));
+      fs.symlinkSync('../../auth-token', path.join(ctx.tmpDir, 'mods/board/token.txt'));
+      const { mods } = await listMods(ctx.state, { workspaceId: 1, projectId: 1 });
+      const base = `/m/${mods.find((mod) => mod.name === 'Board')!.id}`;
+      const cookie = await openSession(`${base}/`);
+      const get = (file: string) => request(`${base}/${file}`, { headers: { cookie } });
+
+      expect((await get('')).text).toContain('board page');
+      expect((await get('sibling.txt')).status).toBe(403);
+      expect((await get('token.txt')).status).toBe(403);
+    });
+
     it('[FR-MODS-210] should answer 404 for a missing file and 405 for a write', async () => {
       const cookie = await openSession(`/m/${ids.Notes}/`);
 

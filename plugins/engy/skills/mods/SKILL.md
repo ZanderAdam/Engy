@@ -1,6 +1,6 @@
 ---
 name: mods
-description: "This skill should be used when the user wants a custom page or tool inside Engy, such as 'make a mod', 'add a tab that shows my balance runs', 'make a dashboard for this project', 'show these images so I can pick', 'make a review page', 'put this small web app in Engy', or 'fix/remove a mod'. It writes a mod folder with mod.json in a repo or in the Engy project dir, static or with a server, and checks it with listMods. Also use it before you start any http.server to show files to the user. Not for header buttons that run one command (use engy:actions)."
+description: "This skill should be used when the user wants a custom page or tool inside Engy, such as 'make a mod', 'add a tab that shows my balance runs', 'make a dashboard for this project', 'show these images so I can pick', 'make a review page', 'put this small web app in Engy', or 'fix/remove a mod'. It writes a mod folder with mod.json in a repo, in the Engy project dir or in the global mods folder, static or with a server, and checks it with listMods. Also use it before you start any http.server to show files to the user. Not for header buttons that run one command (use engy:actions)."
 ---
 
 # Engy Mods
@@ -14,10 +14,15 @@ A mod is a folder with `mod.json` and a page. Engy shows it as a tab of the proj
 | `<repo>/.engy/mods/<name>/` | Projects of the workspace that links the repo | The mod belongs to the code. The user commits it. |
 | `<project dir>/mods/<name>/` | That project | The repo must stay clean, or the mod is for this project only. |
 | `<workspace dir>/mods/<name>/` | All projects of the workspace | Several projects need it. |
+| `~/.engy/mods/<name>/` | All projects of all workspaces | The mod is a general tool that belongs to no repo. No `scope` needed. |
+
+Engy does not follow a symlink to a mod folder. Copy the folder.
 
 Engy reads repo mods only from the main checkout listed in `repos`, not from a worktree. Get the project dir from `getProjectDetails` (`paths.projectDir`) and the repos from `getWorkspaceDetails`.
 
-With the same folder name, project dir replaces workspace, and workspace replaces repo.
+With the same folder name, project dir replaces workspace, and workspace replaces repo. A mod of the open project replaces a global mod.
+
+The **container** of a mod is the repo, workspace dir or project dir that holds it. For a mod in `~/.engy/mods/` it is the mod folder itself.
 
 ## mod.json
 
@@ -36,22 +41,22 @@ With the same folder name, project dir replaces workspace, and workspace replace
 | `server.cwd` | Run folder. Default: the mod folder. |
 | `server.keepBasePath` | `true` keeps the `/m/<mod id>` prefix in requests. Default `false`. |
 | `server.write` | Folders the server may write, relative to the mod folder. Default none. |
-| `server.read` | Extra folders the server may read outside the repo, workspace dir or project dir. Absolute or `~/...`. Default none. |
+| `server.read` | Extra folders the server may read outside the container. Absolute or `~/...`. Default none. |
 | `internet` | Static mods only. `true` lets the page reach `https:` and `wss:`. Default `false`. A server mod with it is refused. |
 | `directSubmit` | `true` allows `engy.terminal.send(..., { submit: true })`. Default `false`. |
 
-`root` and `server.cwd` must stay inside the repo, workspace dir or project dir that holds the mod. Any other field makes the mod invalid.
+`root` and `server.cwd` must stay inside the container. Any other field makes the mod invalid.
 
 ## Sandbox
 
 Every server mod runs in a sandbox, and there is no off switch. Ask for the least that works.
 
-- The server can read the repo, workspace dir or project dir that holds the mod, and `server.read`. It cannot see the home folder, keys, the Engy data folder or other repos.
+- The server can read the container and `server.read`. It cannot see the home folder, keys, the Engy data folder or other repos.
 - It can write only its `server.write` folders. Engy creates a missing one. Use a subfolder such as `["data"]`. A folder that is or holds `.git`, a `mod.json`, a `mods` folder, the whole mod folder or other mods is refused. The command itself must not be in a write folder. A tool that writes a cache needs a write folder for it.
 - It has no network except its own `127.0.0.1`: no internet and no other service on this machine.
 - `server.read` refuses `/`, the home folder and folders with credentials such as `~/.ssh` and `~/.config`.
 - A mod page can load and call only its own mod path, plus `/engy.js`, `data:` and `blob:`. No CDN, no popups. A static mod with `internet: true` also gets `https:` and `wss:`.
-- A program outside `/usr` gets only its own file, or its whole toolchain or venv folder (`node`, Python, Rust). A script that needs files next to it must be inside the repo or in `server.read`.
+- A program outside `/usr` gets only its own file, or its whole toolchain or venv folder (`node`, Python, Rust). A script that needs files next to it must be inside the container or in `server.read`.
 - It needs `bwrap` on the machine. Without it the server fails.
 
 A change of `server`, `internet` or `directSubmit` needs one new click on **Start**. Tell the user what the mod asks for and why.
@@ -135,7 +140,7 @@ await engy.files.write('data/picks.json', JSON.stringify(picks));
 const taskId = await engy.tasks.create({ title: 'Fix run 42', description: '...' });
 ```
 
-File paths are relative to the repo, workspace dir or project dir that holds the mod, not to the mod folder. `send` only pastes the text. `submit: true` needs `"directSubmit": true` in mod.json; use it only when a click on the page clearly means "run this".
+File paths are relative to the container, not to the mod folder. `send` only pastes the text. `submit: true` needs `"directSubmit": true` in mod.json; use it only when a click on the page clearly means "run this".
 
 ## Check it
 

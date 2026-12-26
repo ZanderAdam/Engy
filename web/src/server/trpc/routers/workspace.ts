@@ -5,7 +5,7 @@ import { TRPCError } from '@trpc/server';
 import { router, publicProcedure } from '../trpc';
 import { getDb } from '../../db/client';
 import { workspaces, projects } from '../../db/schema';
-import { generateSlug, uniqueWorkspaceSlug } from '../utils';
+import { generateSlug, isReservedWorkspaceSlug, uniqueWorkspaceSlug } from '../utils';
 import {
   isAgentTypeId,
   isAgentModeId,
@@ -397,6 +397,12 @@ export const workspaceRouter = router({
           throw new TRPCError({
             code: 'BAD_REQUEST',
             message: `Invalid slug format. Use lowercase alphanumeric characters and hyphens (e.g., "${generateSlug(input.slug)}").`,
+          });
+        }
+        if (isReservedWorkspaceSlug(input.slug)) {
+          throw new TRPCError({
+            code: 'BAD_REQUEST',
+            message: `Slug "${input.slug}" is reserved for Engy. Use another one.`,
           });
         }
         const conflict = db.select().from(workspaces).where(eq(workspaces.slug, input.slug)).get();

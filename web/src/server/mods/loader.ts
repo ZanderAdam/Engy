@@ -1,5 +1,13 @@
 import { createHash } from 'node:crypto';
-import { closeSync, constants, openSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import {
+  closeSync,
+  constants,
+  lstatSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
@@ -45,7 +53,7 @@ const modFileSchema = z.strictObject({
     .optional(),
 });
 
-type ModSourceKind = 'repo' | 'workspace' | 'project';
+type ModSourceKind = 'global' | 'repo' | 'workspace' | 'project';
 
 export interface ModInfo {
   id: string;
@@ -78,7 +86,7 @@ interface ModError {
 interface ModSource {
   source: ModSourceKind;
   containerDir: string;
-  workspaceId: number;
+  workspaceId: number | null;
   projectId: number | null;
 }
 
@@ -88,7 +96,12 @@ interface SourceMods {
   errors: ModError[];
 }
 
-const OVERRIDE_RANK: Record<ModSourceKind, number> = { repo: 0, workspace: 1, project: 2 };
+const OVERRIDE_RANK: Record<ModSourceKind, number> = {
+  global: 0,
+  repo: 1,
+  workspace: 2,
+  project: 3,
+};
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -165,6 +178,10 @@ function resolveReadPath(value: string): string {
   return resolved;
 }
 
+function containerOf(origin: ModSource, dir: string): string {
+  return origin.source === 'global' ? dir : origin.containerDir;
+}
+
 function parseMod(content: string, dir: string, origin: ModSource): ModInfo {
   let json: unknown;
   try {
@@ -176,7 +193,8 @@ function parseMod(content: string, dir: string, origin: ModSource): ModInfo {
   if (!parsed.success) throw new Error(formatIssues(parsed.error));
 
   const { name, icon, scope, page, root, internet, directSubmit, server } = parsed.data;
-  const { containerDir, source } = origin;
+  const { source } = origin;
+  const containerDir = containerOf(origin, dir);
   if (server && internet) {
     throw new Error(
       'internet: a server mod has no internet access yet. Remove "internet": true, or make the mod static.',
@@ -187,7 +205,7 @@ function parseMod(content: string, dir: string, origin: ModSource): ModInfo {
     name,
     label: name,
     icon,
-    scope,
+    scope: source === 'global' ? 'global' : scope,
     kind: server ? 'server' : 'static',
     page: page ?? (server ? '/' : 'index.html'),
     dir,
@@ -221,6 +239,7 @@ export function modTrustHash({ server, internet, directSubmit }: ModInfo): strin
 }
 
 function modsDirOf({ source, containerDir }: ModSource): string {
+  if (source === 'global') return containerDir;
   return path.join(containerDir, source === 'repo' ? REPO_MODS_DIR : MODS_DIR);
 }
 
@@ -230,7 +249,7 @@ async function listModFolders(origin: ModSource, state: AppState): Promise<strin
     return (await dispatchModDirList(origin.containerDir, modsDir, state)).dirs;
   }
   return readdirSync(modsDir, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
+    .filter((entry) => entry.isDirectory() || entry.isSymbolicLink())
     .map((entry) => entry.name)
     .sort();
 }
@@ -251,7 +270,12 @@ function readLocalModFile(file: string, containerDir: string): string {
 
 async function readModFile(dir: string, origin: ModSource, state: AppState): Promise<string> {
   const file = path.join(dir, MOD_FILE);
-  if (origin.source !== 'repo') return readLocalModFile(file, origin.containerDir);
+  if (origin.source !== 'repo') {
+    if (lstatSync(dir).isSymbolicLink()) {
+      throw new Error(`${dir} is a link, and Engy does not follow it. Copy the folder here.`);
+    }
+    return readLocalModFile(file, containerOf(origin, dir));
+  }
   const relative = path.relative(origin.containerDir, file);
   return (await dispatchModFileRead(origin.containerDir, relative, state)).content;
 }
@@ -298,7 +322,13 @@ async function loadSource(origin: ModSource, state: AppState): Promise<SourceMod
 function listSources(): ModSource[] {
   const db = getDb();
   const allProjects = db.select().from(projects).all();
-  return db
+  const globalSource: ModSource = {
+    source: 'global',
+    containerDir: path.join(getEngyDir(), MODS_DIR),
+    workspaceId: null,
+    projectId: null,
+  };
+  const workspaceSources = db
     .select()
     .from(workspaces)
     .all()
@@ -324,6 +354,7 @@ function listSources(): ModSource[] {
           ),
       ];
     });
+  return [globalSource, ...workspaceSources];
 }
 
 function folderName(mod: ModInfo): string {
@@ -343,7 +374,8 @@ function applyOverrides(mods: ModInfo[]): ModInfo[] {
 function withUniqueLabels(mods: ModInfo[]): ModInfo[] {
   return mods.map((mod) => {
     const shared = mods.some((other) => other !== mod && folderName(other) === folderName(mod));
-    return shared ? { ...mod, label: `${mod.name} (${path.basename(mod.containerDir)})` } : mod;
+    const place = mod.source === 'global' ? 'global' : path.basename(mod.containerDir);
+    return shared ? { ...mod, label: `${mod.name} (${place})` } : mod;
   });
 }
 
@@ -385,7 +417,9 @@ export async function listMods(
 
   return {
     mods: withUniqueLabels([...unique.values()]),
-    errors: open.flatMap((s) => s.errors),
+    errors: loaded
+      .filter((s) => isOpen(s) || s.origin.source === 'global')
+      .flatMap((s) => s.errors),
   };
 }
 

@@ -24,7 +24,7 @@ A mod is a folder with a `mod.json` and a page. Engy shows it in a project, next
 
 ## Where mods come from
 
-Engy reads `<repo>/.engy/mods/<name>/`, `<workspace dir>/mods/<name>/` and `<project dir>/mods/<name>/`. The server reads repo mods through the daemon, so only from the repo paths of the workspace. The repo, workspace dir or project dir that holds a mod is its **container**. The container is the limit for what the mod can read and write.
+Engy reads `<repo>/.engy/mods/<name>/`, `<workspace dir>/mods/<name>/`, `<project dir>/mods/<name>/` and the global folder `{ENGY_DIR}/mods/<name>/`. The server reads repo mods through the daemon, so only from the repo paths of the workspace. The repo, workspace dir or project dir that holds a mod is its **container**. The container of a mod in the global folder is its own mod folder. The container is the limit for what the mod can read and write.
 
 ## The mod host
 
@@ -40,14 +40,14 @@ Mods are optional. A busy mod port writes an error and Engy keeps running.
 
 | ID | Requirement |
 |----|-------------|
-| FR-MODS-010 | WHEN the system lists the mods of a project, it SHALL read `mod.json` from each mod folder in the repos of the workspace (through the daemon), in the workspace dir and in the project dir, and SHALL skip a folder without `mod.json`. |
+| FR-MODS-010 | WHEN the system lists the mods of a project, it SHALL read `mod.json` from each mod folder in the repos of the workspace (through the daemon), in the workspace dir, in the project dir and in the global folder `{ENGY_DIR}/mods/`, and SHALL skip a folder without `mod.json`. |
 | FR-MODS-020 | The system SHALL require `name` in `mod.json`, default `scope` to `project`, `page` to `index.html` (static) or `/` (server), `internet` and `directSubmit` to `false`, and SHALL treat a mod with `server` as a server mod. |
 | FR-MODS-030 | IF a `mod.json` is not valid JSON, has an unknown field or a bad value, has a `root` or `server.cwd` outside the container, or cannot be read, THEN the system SHALL report the path and the reason and SHALL still list the other mods. |
 | FR-MODS-040 | IF `server.write` is outside the container, is inside `.git`, or holds the mod folder, `.engy` or the container, or `server.read` is not absolute, overlaps a credential folder or the Engy data folder, or holds the home folder, or a server mod sets `internet`, THEN the system SHALL refuse the mod with the reason. |
-| FR-MODS-050 | IF a workspace or project `mod.json` is a symlink that leaves its container, THEN the system SHALL refuse it. |
+| FR-MODS-050 | IF a global, workspace or project `mod.json` is a symlink that leaves its container, or its mod folder is a symlink, THEN the system SHALL refuse the mod with the reason. |
 | FR-MODS-060 | WHEN mods of the open project have the same folder name, the system SHALL show the project dir mod over the workspace mod, and the workspace mod over the repo mod. |
 | FR-MODS-070 | The system SHALL show a mod with `scope: "global"` in the projects of all workspaces, SHALL NOT show other mods of another project or workspace, and SHALL prefer a mod of the open project over a global mod with the same folder name. |
-| FR-MODS-080 | WHEN two listed mods have the same folder name, the system SHALL add the container name to their labels, and SHALL list one mod folder only once. |
+| FR-MODS-080 | WHEN two listed mods have the same folder name, the system SHALL add the container name (`global` for the global folder) to their labels, and SHALL list one mod folder only once. |
 | FR-MODS-090 | WHEN a mod is requested by id, the system SHALL use a mod list that is at most 2 seconds old. |
 | FR-MODS-100 | The project view SHALL show a tab for each mod and a `Mods` menu with all mods and the load errors, and the `goMods` shortcut SHALL open that menu. |
 | FR-MODS-110 | On mobile, the section menu and the header menu SHALL list the mods and the load errors. |
@@ -95,6 +95,8 @@ Mods are optional. A busy mod port writes an error and Engy keeps running.
 | FR-MODS-530 | WHEN the MCP tool `listMods` is called, the system SHALL return the mods and load errors of the project of the caller, or of `projectId`, with status, trust, page URL and the local URL of a running server. |
 | FR-MODS-540 | WHEN `startMod` is called, the system SHALL start only a mod that the user trusted and wait at most 60 seconds for its state; `stopMod` SHALL stop the server of a mod. |
 | FR-MODS-550 | WHEN `install-packages.sh` runs, it SHALL install with scripts off in a sandbox that writes only the mod folder and has no home, and SHALL refuse the home folder, a credential folder and a mod with no lock file unless `--update` is set. |
+| FR-MODS-560 | The system SHALL show each mod in `{ENGY_DIR}/mods/` as a global mod, whatever its `scope`, and SHALL show the load errors of that folder in every project. |
+| FR-MODS-570 | The container of a mod in `{ENGY_DIR}/mods/` SHALL be its own mod folder, so it cannot use the files of another global mod or other files of the Engy data folder. |
 
 ## Sources
 

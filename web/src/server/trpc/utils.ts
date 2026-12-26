@@ -10,6 +10,11 @@ export function generateSlug(name: string): string {
     .replace(/^-|-$/g, '');
 }
 
+/** `{ENGY_DIR}/mods` holds the global mods, so no workspace can use it as its folder. */
+export function isReservedWorkspaceSlug(slug: string): boolean {
+  return slug === 'mods';
+}
+
 export async function uniqueWorkspaceSlug(name: string): Promise<string> {
   const db = getDb();
   const base = generateSlug(name);
@@ -18,7 +23,7 @@ export async function uniqueWorkspaceSlug(name: string): Promise<string> {
 
   while (true) {
     const existing = db.select().from(workspaces).where(eq(workspaces.slug, slug)).get();
-    if (!existing) return slug;
+    if (!existing && !isReservedWorkspaceSlug(slug)) return slug;
     slug = `${base}-${counter}`;
     counter++;
   }
