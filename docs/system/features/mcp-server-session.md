@@ -68,7 +68,7 @@ attribution.
 `registerTerminalTools` (`web/src/server/mcp/terminal-tools.ts`) exposes the
 cross-terminal dispatch surface: `terminal_list_workers`, `terminal_dispatch`
 (async by default, sync-with-timeout optional), `terminal_collect`,
-`terminal_reply`, `terminal_status`, and `terminal_spawn`. These tools are
+`terminal_reply`, `terminal_status`, `terminal_rename`, and `terminal_spawn`. These tools are
 **agent-only by design** — the browser manages the connected-worker set and the
 orchestrator role via the `terminal` tRPC router, while agents are the only
 callers of dispatch/reply/collect/spawn. `terminal_list_workers` lists every
@@ -147,6 +147,8 @@ unsettled dispatches, destroyed broadcast — via the same
 `destroyTerminalSession` path as a browser kill), freeing the agent-spawn
 slot. User-opened and foreign-spawned terminals are refused.
 
+The orchestrator names terminals of its project with `terminal_rename`. It uses the same `renameTerminalSession` path as a rename in the UI, so the new name replaces an earlier manual one.
+
 ## Diff review tools
 
 `registerDiffReviewTools` (`web/src/server/mcp/diff-review-tools.ts`) lets a reviewing agent write its findings into the same `commentThreads` / `threadComments` tables the Diffs tab reads, so a review appears as inline comments on the diff rather than as text in a terminal. Four tools: `diff_review_comment` anchors one finding to a line, `diff_review_summary` writes the single unanchored summary — overview, risk, the change groups of the guided review and markdown notes — shown above the first file, `diff_review_list` reads back what is already on the diff — the agent's own findings and the human comments left on it — and `diff_review_resolve` closes a finding the agent itself filed. Resolve refuses any thread the agent did not write: closing a human's comment is the human's call.
@@ -220,6 +222,7 @@ Functional requirements in EARS notation. These are the single source of truth f
 | FR-MCP-365 | WHEN an identified caller without the orchestrator role calls `terminal_status`, the system SHALL return `outputTail` only for a connected terminal of the caller's own workspace that the caller spawned, dispatched to, or is, and only when the caller itself has a workspace; an anonymous caller keeps the connected-worker rule of FR-MCP-140. |
 | FR-MCP-375 | WHEN an identified caller calls `terminal_collect`, the system SHALL return the dispatch only when the caller sent it or received it, and SHALL return an error otherwise; an anonymous caller may collect any dispatch. |
 | FR-MCP-385 | WHEN `terminal_spawn` has a `cwd` inside the checkout of a fork pull request (a review worktree with `isCrossRepository`, compared after the daemon resolved symlinks in both paths), the system SHALL refuse every agent type except `claude`, and SHALL start `claude` with `--setting-sources user`, because only that agent can ignore config the fork author controls. |
+| FR-MCP-395 | WHEN a caller that holds the orchestrator role calls `terminal_rename` with the session id of a terminal in its own project (its own terminal included) and a `name`, the system SHALL store the name as the session's `renamedLabel` with control characters removed and whitespace collapsed, persist it, and broadcast `renamed` so that open browsers show it; `terminal_list_workers`, `terminal_status` and settled-notices SHALL then show that name as the worker description, until the user connects the terminal again with a new description. The system SHALL refuse a caller without the orchestrator role (anonymous included), an unknown session, a terminal outside the caller's project, and a name that is empty after cleanup or longer than 200 characters. |
 
 ## Sources
 

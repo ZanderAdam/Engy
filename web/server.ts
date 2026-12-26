@@ -14,13 +14,10 @@ import {
   isVoiceEnabledForWorkspace,
   isTtsEnabledForWorkspace,
 } from './src/server/ws/voice-server';
-import { broadcastTerminalSessionsChange } from './src/server/ws/broadcast';
+import { cleanTerminalName, renameTerminalSession } from './src/server/terminal-dispatch';
 import { listProjectActivity, listTerminalSessions } from './src/server/ws/terminal-session-list';
 import { handleTerminalRailGroupRequest } from './src/server/ws/terminal-rail-group';
-import {
-  loadPersistedTerminalSessions,
-  persistTerminalSession,
-} from './src/server/ws/terminal-session-store';
+import { loadPersistedTerminalSessions } from './src/server/ws/terminal-session-store';
 import { attachMCP, isMcpPath } from './src/server/mcp/index';
 import { handleGameFeedbackRequest, isGameFeedbackPath } from './src/server/game-feedback/http';
 import { handleMediaRequest, isMediaPath } from './src/server/media/http';
@@ -242,21 +239,17 @@ app.prepare().then(async () => {
             typeof sessionId !== 'string' ||
             !sessionId ||
             typeof newLabel !== 'string' ||
-            !newLabel.trim()
+            !cleanTerminalName(newLabel)
           ) {
             res.writeHead(400, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify({ error: 'sessionId and newLabel are required strings' }));
             return;
           }
-          const meta = state.terminalSessionMeta.get(sessionId);
-          if (!meta) {
+          if (!renameTerminalSession(state, sessionId, cleanTerminalName(newLabel))) {
             res.writeHead(404, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify({ error: 'Session not found' }));
             return;
           }
-          meta.renamedLabel = newLabel;
-          persistTerminalSession(sessionId, meta);
-          broadcastTerminalSessionsChange('renamed', sessionId, meta.groupKey, newLabel);
           res.writeHead(200, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ ok: true }));
         } catch {

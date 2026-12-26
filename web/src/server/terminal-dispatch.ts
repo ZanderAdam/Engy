@@ -155,20 +155,32 @@ interface WorkerInfo {
   groupKey?: string;
 }
 
+function workerDescription(
+  state: AppState,
+  sessionId: string,
+  meta: TerminalSessionMeta | undefined,
+): string {
+  return (
+    state.dispatchWorkers.get(sessionId)?.description ??
+    meta?.renamedLabel ??
+    meta?.scopeLabel ??
+    sessionId.slice(0, 8)
+  );
+}
+
 export function listWorkers(state: AppState): WorkerInfo[] {
   const workers: WorkerInfo[] = [];
   for (const [sessionId, meta] of state.terminalSessionMeta) {
     if (!meta.agentType || meta.dormant) continue;
-    const connection = state.dispatchWorkers.get(sessionId);
     workers.push({
       sessionId,
-      description: connection?.description ?? meta.renamedLabel ?? meta.scopeLabel,
+      description: workerDescription(state, sessionId, meta),
       agentType: meta.agentType,
       scopeLabel: meta.scopeLabel,
       workingDir: meta.workingDir,
       activityState: meta.activityState ?? 'idle',
       agentExited: meta.agentExited === true,
-      connected: connection !== undefined,
+      connected: state.dispatchWorkers.has(sessionId),
       orchestrator: meta.orchestrator === true,
       workspaceSlug: meta.workspaceSlug,
       projectSlug: meta.projectSlug,
@@ -552,11 +564,11 @@ function notifyOrigin(state: AppState, entry: DispatchEntry): void {
   const origin = entry.originSessionId;
   if (!origin || !state.terminalSessionMeta.has(origin)) return;
 
-  const worker = state.dispatchWorkers.get(entry.workerSessionId);
-  const label =
-    worker?.description ??
-    state.terminalSessionMeta.get(entry.workerSessionId)?.scopeLabel ??
-    entry.workerSessionId.slice(0, 8);
+  const label = workerDescription(
+    state,
+    entry.workerSessionId,
+    state.terminalSessionMeta.get(entry.workerSessionId),
+  );
   // Marker deliberately distinct from the [engy-dispatch] contract so the
   // origin agent cannot mistake the notice for a new dispatched request.
   const notice =
@@ -1004,6 +1016,24 @@ export function closeTerminalSession(state: AppState, sessionId: string): boolea
   daemon.send(JSON.stringify({ t: 'kill', sessionId } satisfies TerminalKillCmd));
   destroyTerminalSession(state, sessionId);
   console.log(`[dispatch] server-closed terminal ${sessionId.slice(0, 8)}`);
+  return true;
+}
+
+export function cleanTerminalName(name: string): string {
+  return name.replace(/\s+/g, ' ').replace(CONTROL_CHARS_RE, '').replace(/ {2,}/g, ' ').trim();
+}
+
+export function renameTerminalSession(
+  state: AppState,
+  sessionId: string,
+  newLabel: string,
+): boolean {
+  const meta = state.terminalSessionMeta.get(sessionId);
+  if (!meta) return false;
+  meta.renamedLabel = newLabel;
+  if (state.dispatchWorkers.has(sessionId)) connectWorker(state, sessionId, newLabel);
+  persistTerminalSession(sessionId, meta);
+  broadcastTerminalSessionsChange('renamed', sessionId, meta.groupKey, newLabel);
   return true;
 }
 

@@ -22,6 +22,8 @@ import {
   workspaces,
 } from '../db/schema';
 import type { TerminalSessionMeta } from '../trpc/context';
+import * as broadcast from '../ws/broadcast';
+import { loadPersistedTerminalSessions } from '../ws/terminal-session-store';
 import { installFakeDaemon, type FakeDaemon } from '../review/fake-daemon';
 
 vi.mock('../ws/server', async (importOriginal) => ({
@@ -1364,6 +1366,119 @@ describe('MCP terminal tools', () => {
 
       expect(isError).toBe(true);
       expect(String(data.error)).toContain('outside your project');
+    });
+
+    it('[FR-MCP-395] should let the orchestrator rename a terminal of its project', async () => {
+      const broadcastSpy = vi.spyOn(broadcast, 'broadcastTerminalSessionsChange');
+      addAgent('boss', { orchestrator: true, workspaceSlug: 'ws', projectSlug: 'alpha' });
+      addAgent('near', { workspaceSlug: 'ws', projectSlug: 'alpha', groupKey: 'dock' });
+      connectWorker(state, 'near', 'old description');
+      const mcp = makeMcp('boss');
+
+      const { data, isError } = await callTool(mcp, 'terminal_rename')({
+        sessionId: 'near',
+        name: ' auth\n\x1b worker ',
+      });
+
+      expect(isError).toBe(false);
+      expect(data).toEqual({ ok: true, sessionId: 'near', name: 'auth worker' });
+      expect(broadcastSpy).toHaveBeenCalledWith('renamed', 'near', 'dock', 'auth worker');
+      broadcastSpy.mockRestore();
+      const { data: listed } = await callTool(mcp, 'terminal_list_workers')();
+      expect(listed.workers).toContainEqual(
+        expect.objectContaining({
+          sessionId: 'near',
+          description: 'auth worker',
+          scopeLabel: 'label-near',
+        }),
+      );
+      const { data: status } = await callTool(mcp, 'terminal_status')({ workerSessionId: 'near' });
+      expect(status.description).toBe('auth worker');
+
+      state.terminalSessionMeta.clear();
+      loadPersistedTerminalSessions(state);
+      expect(state.terminalSessionMeta.get('near')?.renamedLabel).toBe('auth worker');
+    });
+
+    it('[FR-MCP-395] should refuse a rename without the role, outside the project, or of an unknown session', async () => {
+      addAgent('boss', { orchestrator: true, workspaceSlug: 'ws', projectSlug: 'alpha' });
+      addAgent('near', { workspaceSlug: 'ws', projectSlug: 'alpha' });
+      addAgent('far', { workspaceSlug: 'ws', projectSlug: 'beta' });
+      const cases = [
+        { caller: undefined, sessionId: 'near', error: 'orchestrator role' },
+        { caller: 'near', sessionId: 'near', error: 'orchestrator role' },
+        { caller: 'boss', sessionId: 'far', error: 'outside your project' },
+        { caller: 'boss', sessionId: 'ghost', error: 'Unknown or already-closed' },
+      ];
+
+      for (const { caller, sessionId, error } of cases) {
+        const { data, isError } = await callTool(makeMcp(caller), 'terminal_rename')({
+          sessionId,
+          name: 'new name',
+        });
+        expect(isError).toBe(true);
+        expect(String(data.error)).toContain(error);
+      }
+      expect(state.terminalSessionMeta.get('near')?.renamedLabel).toBeUndefined();
+      expect(state.terminalSessionMeta.get('far')?.renamedLabel).toBeUndefined();
+    });
+
+    it('[FR-MCP-395] should let the orchestrator rename its own terminal', async () => {
+      addAgent('boss', { orchestrator: true, workspaceSlug: 'ws', projectSlug: 'alpha' });
+      const { isError } = await callTool(makeMcp('boss'), 'terminal_rename')({
+        sessionId: 'boss',
+        name: 'release lead',
+      });
+      expect(isError).toBe(false);
+      expect(state.terminalSessionMeta.get('boss')?.renamedLabel).toBe('release lead');
+    });
+
+    it('[FR-MCP-395] should name a renamed worker in the settled-notice', async () => {
+      addAgent('boss', { orchestrator: true, workspaceSlug: 'ws', projectSlug: 'alpha' });
+      addAgent('near', { workspaceSlug: 'ws', projectSlug: 'alpha' });
+      connectWorker(state, 'near', 'old description');
+      const mcp = makeMcp('boss');
+      await callTool(mcp, 'terminal_rename')({ sessionId: 'near', name: 'auth worker' });
+      const { data } = await callTool(mcp, 'terminal_dispatch')({
+        workerSessionId: 'near',
+        message: 'hi',
+      });
+      sent.length = 0;
+
+      resolveDispatchReply(state, data.correlationId as string, 'done');
+
+      const input = sent.map((frame) => (JSON.parse(frame) as { d?: string }).d ?? '').join('');
+      expect(input).toContain('Worker "auth worker"');
+    });
+
+    it('[FR-MCP-395] should show the description of a later connect instead of the name', async () => {
+      addAgent('boss', { orchestrator: true, workspaceSlug: 'ws', projectSlug: 'alpha' });
+      addAgent('near', { workspaceSlug: 'ws', projectSlug: 'alpha' });
+      const mcp = makeMcp('boss');
+      await callTool(mcp, 'terminal_rename')({ sessionId: 'near', name: 'auth worker' });
+
+      connectWorker(state, 'near', 'reviews the auth PR');
+
+      const { data } = await callTool(mcp, 'terminal_status')({ workerSessionId: 'near' });
+      expect(data.description).toBe('reviews the auth PR');
+    });
+
+    it('[FR-MCP-395] should reject an empty name and a name over 200 characters', () => {
+      const tools = (
+        makeMcp('boss') as unknown as {
+          _registeredTools: Record<
+            string,
+            { inputSchema: { safeParse: (input: unknown) => { success: boolean } } }
+          >;
+        }
+      )._registeredTools;
+      const parse = (name: string) =>
+        tools.terminal_rename.inputSchema.safeParse({ sessionId: 'near', name }).success;
+
+      expect(parse('worker')).toBe(true);
+      expect(parse(' \x1b\n ')).toBe(false);
+      expect(parse('x'.repeat(200))).toBe(true);
+      expect(parse('x'.repeat(201))).toBe(false);
     });
 
     it('[FR-MCP-110] should expose no tool that grants the orchestrator role', () => {

@@ -6,6 +6,7 @@ import type { StoredEvidence } from '../db/schema';
 import {
   SPAWN_WARN_ABOVE,
   checkSpawnLimits,
+  cleanTerminalName,
   closeTerminalSession,
   countAgentSpawnedSessions,
   createDispatch,
@@ -13,6 +14,7 @@ import {
   getWorkerOutputTail,
   listWorkers,
   orchestratorMeta,
+  renameTerminalSession,
   resolveDispatchReply,
   resolveWorkerReply,
   sameProject,
@@ -128,6 +130,17 @@ const terminalStatusInput = {
 
 const terminalCloseInput = {
   sessionId: z.string().describe('Session id of a terminal you spawned via terminal_spawn'),
+};
+
+const terminalRenameInput = {
+  sessionId: z
+    .string()
+    .describe('Terminal session id in your project (from terminal_list_workers), or your own'),
+  name: z
+    .string()
+    .transform(cleanTerminalName)
+    .pipe(z.string().min(1).max(200))
+    .describe('New name, one short line of at most 200 characters (e.g. "auth API worker")'),
 };
 
 const terminalSpawnInput = {
@@ -381,6 +394,34 @@ export function registerTerminalTools(mcp: McpServer, callerTerminalSessionId?: 
         return mcpError('No terminal daemon connected — cannot kill the PTY, close refused.');
       }
       return mcpResult({ ok: true, sessionId, closed: meta.scopeLabel });
+    },
+  );
+
+  mcp.tool(
+    'terminal_rename',
+    'Rename a terminal of your project, your own included. Only for a caller that holds the orchestrator role. The new name shows in the Engy UI and as `description` in terminal_list_workers, and it replaces a name the user gave the terminal',
+    terminalRenameInput,
+    async ({ sessionId, name }) => {
+      const state = getAppState();
+      const orchestrator = orchestratorMeta(state, callerTerminalSessionId);
+      if (!orchestrator) {
+        return mcpError(
+          'terminal_rename requires the orchestrator role, and your terminal does not hold it (terminal_whoami shows it). Ask the user to start an orchestrator with the robot button in the terminal dock.',
+        );
+      }
+      const meta = state.terminalSessionMeta.get(sessionId);
+      if (!meta) {
+        return mcpError(
+          'Unknown or already-closed terminal session. Call terminal_list_workers for live agent terminals.',
+        );
+      }
+      if (!sameProject(orchestrator, meta)) {
+        return mcpError(
+          'That terminal is outside your project — an orchestrator renames only terminals in the project it runs in.',
+        );
+      }
+      renameTerminalSession(state, sessionId, name);
+      return mcpResult({ ok: true, sessionId, name });
     },
   );
 
